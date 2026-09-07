@@ -1374,7 +1374,7 @@ function renderTagManage() {
       ? "合并同名标签（发现 " + _dupTagGroups.length + " 组）"
       : "合并同名标签";
   $p.find("#ms-toolbar").html(
-    `<button class="ms-hbtn" id="ms-go-back"><i class="fa-solid fa-angle-left"></i></button><div class="ms-toolbar-actions"><button class="ms-tbtn" id="ms-tag-merge-dup" title="${escAttr(_dupTagBtnTitle)}"${_dupTagBtnStyle}><i class="fa-solid fa-object-group"></i></button><button class="ms-tbtn" id="ms-tag-mapping-mgr" title="管理标签映射组"><i class="fa-solid fa-link"></i></button><button class="ms-tbtn ${tagSelectMode ? "active" : ""}" id="ms-tag-select" title="多选"><i class="fa-solid fa-check-double"></i></button><button class="ms-tbtn" id="ms-tag-reorder" title="调整顺序"><i class="fa-solid fa-arrows-up-down"></i></button><button class="ms-tbtn" id="ms-tag-add-btn"><i class="fa-solid fa-plus"></i> 新建</button></div>`,
+        `<button class="ms-hbtn" id="ms-go-back"><i class="fa-solid fa-angle-left"></i></button><div class="ms-toolbar-actions"><button class="ms-tbtn" id="ms-tag-merge-dup" title="${escAttr(_dupTagBtnTitle)}"${_dupTagBtnStyle}><i class="fa-solid fa-fingerprint"></i></button><button class="ms-tbtn" id="ms-tag-mapping-mgr" title="管理标签映射组"><i class="fa-solid fa-link"></i></button><button class="ms-tbtn ${tagSelectMode ? "active" : ""}" id="ms-tag-select" title="多选"><i class="fa-solid fa-check-double"></i></button><button class="ms-tbtn" id="ms-tag-reorder" title="调整顺序"><i class="fa-solid fa-arrows-up-down"></i></button><button class="ms-tbtn" id="ms-tag-add-btn"><i class="fa-solid fa-plus"></i> 新建</button></div>`,
   );
   let expandedColorId = null;
   function buildTagsBody() {

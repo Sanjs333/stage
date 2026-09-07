@@ -517,6 +517,13 @@ function filterPrompts(list) {
     r = r.filter(function (p) {
       return !(p.usageCount || 0);
     });
+  } else if (_usageSt === "char-unused") {
+    var _curCharKeyForFilter = getCurrentCharKeySafe();
+    if (_curCharKeyForFilter) {
+      r = r.filter(function (p) {
+        return !(p.usageByCharacter && p.usageByCharacter[_curCharKeyForFilter]);
+      });
+    }
   }
   return r;
 }

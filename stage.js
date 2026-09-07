@@ -4207,6 +4207,13 @@ function filterPrompts(list) {
     r = r.filter(function (p) {
       return !(p.usageCount || 0);
     });
+  } else if (_usageSt === "char-unused") {
+    var _curCharKeyForFilter = getCurrentCharKeySafe();
+    if (_curCharKeyForFilter) {
+      r = r.filter(function (p) {
+        return !(p.usageByCharacter && p.usageByCharacter[_curCharKeyForFilter]);
+      });
+    }
   }
   return r;
 }
@@ -7973,11 +7980,19 @@ function buildFilterPanel() {
   }
 
   var _usageStatus = filterState.usageStatus || "all";
-  var _usageLabelMap = { all: "全部", used: "已使用", unused: "未使用" };
+  var _usageLabelMap = {
+    all: "全部",
+    used: "已使用",
+    unused: "未使用",
+    "char-unused": "当前角色未用",
+  };
   var _usageStyleMap = {
     all: "",
     used: "background:rgba(76,154,110,0.15);color:#4C9A6E;border-color:#4C9A6E;",
-    unused: "background:rgba(138,148,166,0.15);color:#8A94A6;border-color:#8A94A6;",
+    unused:
+      "background:rgba(138,148,166,0.15);color:#8A94A6;border-color:#8A94A6;",
+    "char-unused":
+      "background:rgba(var(--ms-accent-rgb),0.15);color:var(--ms-accent);border-color:var(--ms-accent);",
   };
   html +=
     '<div class="ms-filter-section" style="display:flex;align-items:center;gap:8px;">使用状态<button class="ms-filter-mode-btn" id="ms-usage-status-toggle" style="' +
@@ -10393,7 +10408,12 @@ function bindFilterEvents($p) {
     })
     .on("click.msf", "#ms-usage-status-toggle", function () {
       var _cur = filterState.usageStatus || "all";
-      filterState.usageStatus = _cur === "all" ? "used" : _cur === "used" ? "unused" : "all";
+      var _hasCurCharForUsage = !!getCurrentCharKeySafe();
+      var _usageStates = _hasCurCharForUsage
+        ? ["all", "used", "unused", "char-unused"]
+        : ["all", "used", "unused"];
+      var _usageIdx = _usageStates.indexOf(_cur);
+      filterState.usageStatus = _usageStates[(_usageIdx + 1) % _usageStates.length];
       $p.find("#ms-filter-panel").html(buildFilterPanel());
       bindFilterEvents($p);
       renderBodyOnly();
@@ -15818,7 +15838,7 @@ function renderTagManage() {
       ? "合并同名标签（发现 " + _dupTagGroups.length + " 组）"
       : "合并同名标签";
   $p.find("#ms-toolbar").html(
-    `<button class="ms-hbtn" id="ms-go-back"><i class="fa-solid fa-angle-left"></i></button><div class="ms-toolbar-actions"><button class="ms-tbtn" id="ms-tag-merge-dup" title="${escAttr(_dupTagBtnTitle)}"${_dupTagBtnStyle}><i class="fa-solid fa-object-group"></i></button><button class="ms-tbtn" id="ms-tag-mapping-mgr" title="管理标签映射组"><i class="fa-solid fa-link"></i></button><button class="ms-tbtn ${tagSelectMode ? "active" : ""}" id="ms-tag-select" title="多选"><i class="fa-solid fa-check-double"></i></button><button class="ms-tbtn" id="ms-tag-reorder" title="调整顺序"><i class="fa-solid fa-arrows-up-down"></i></button><button class="ms-tbtn" id="ms-tag-add-btn"><i class="fa-solid fa-plus"></i> 新建</button></div>`,
+        `<button class="ms-hbtn" id="ms-go-back"><i class="fa-solid fa-angle-left"></i></button><div class="ms-toolbar-actions"><button class="ms-tbtn" id="ms-tag-merge-dup" title="${escAttr(_dupTagBtnTitle)}"${_dupTagBtnStyle}><i class="fa-solid fa-fingerprint"></i></button><button class="ms-tbtn" id="ms-tag-mapping-mgr" title="管理标签映射组"><i class="fa-solid fa-link"></i></button><button class="ms-tbtn ${tagSelectMode ? "active" : ""}" id="ms-tag-select" title="多选"><i class="fa-solid fa-check-double"></i></button><button class="ms-tbtn" id="ms-tag-reorder" title="调整顺序"><i class="fa-solid fa-arrows-up-down"></i></button><button class="ms-tbtn" id="ms-tag-add-btn"><i class="fa-solid fa-plus"></i> 新建</button></div>`,
   );
   let expandedColorId = null;
   function buildTagsBody() {

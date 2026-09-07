@@ -817,7 +817,12 @@ function bindFilterEvents($p) {
     })
     .on("click.msf", "#ms-usage-status-toggle", function () {
       var _cur = filterState.usageStatus || "all";
-      filterState.usageStatus = _cur === "all" ? "used" : _cur === "used" ? "unused" : "all";
+      var _hasCurCharForUsage = !!getCurrentCharKeySafe();
+      var _usageStates = _hasCurCharForUsage
+        ? ["all", "used", "unused", "char-unused"]
+        : ["all", "used", "unused"];
+      var _usageIdx = _usageStates.indexOf(_cur);
+      filterState.usageStatus = _usageStates[(_usageIdx + 1) % _usageStates.length];
       $p.find("#ms-filter-panel").html(buildFilterPanel());
       bindFilterEvents($p);
       renderBodyOnly();

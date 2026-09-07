@@ -727,11 +727,19 @@ function buildFilterPanel() {
   }
 
   var _usageStatus = filterState.usageStatus || "all";
-  var _usageLabelMap = { all: "全部", used: "已使用", unused: "未使用" };
+  var _usageLabelMap = {
+    all: "全部",
+    used: "已使用",
+    unused: "未使用",
+    "char-unused": "当前角色未用",
+  };
   var _usageStyleMap = {
     all: "",
     used: "background:rgba(76,154,110,0.15);color:#4C9A6E;border-color:#4C9A6E;",
-    unused: "background:rgba(138,148,166,0.15);color:#8A94A6;border-color:#8A94A6;",
+    unused:
+      "background:rgba(138,148,166,0.15);color:#8A94A6;border-color:#8A94A6;",
+    "char-unused":
+      "background:rgba(var(--ms-accent-rgb),0.15);color:var(--ms-accent);border-color:var(--ms-accent);",
   };
   html +=
     '<div class="ms-filter-section" style="display:flex;align-items:center;gap:8px;">使用状态<button class="ms-filter-mode-btn" id="ms-usage-status-toggle" style="' +
