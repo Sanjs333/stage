@@ -9,7 +9,7 @@ const STORAGE_KEY = "miniStage_data";
 const PANEL_ID = "mini-stage-panel";
 const STYLE_ID = "mini-stage-styles";
 const SUBGROUP_NONE = "_nosub";
-const SCRIPT_VERSION = "3.8.1";
+const SCRIPT_VERSION = "3.8.2";
 const GROUP_COLORS = [
   "#D6A2A2",
   "#DDAA90",
@@ -32,7 +32,7 @@ const GROUP_COLORS = [
   "#8b5b8c",
 ];
 const TAG_COLORS = GROUP_COLORS;
-var GUIDE_VERSION = "3.8.1";
+var GUIDE_VERSION = "3.8.2";
 var GUIDE_REMOTE_URLS = {
   guide:
     "https://gist.githubusercontent.com/Sanjs333/c45460dc2bb5908ff53b5769088b122d/raw/guide.md",
@@ -79,6 +79,7 @@ let filterState = {
   groupId: null,
   subGroupId: null,
   onlyCurrentChar: false,
+  usageStatus: "all",
 };
 let panelVisible = false;
 var _searchTimer = null;
@@ -4197,6 +4198,16 @@ function filterPrompts(list) {
         })
       : [];
   }
+  var _usageSt = filterState.usageStatus || "all";
+  if (_usageSt === "used") {
+    r = r.filter(function (p) {
+      return (p.usageCount || 0) > 0;
+    });
+  } else if (_usageSt === "unused") {
+    r = r.filter(function (p) {
+      return !(p.usageCount || 0);
+    });
+  }
   return r;
 }
 
@@ -6395,165 +6406,168 @@ function buildTransferSnapshot() {
   };
 }
 
-  function currentView() {
-    return viewStack[viewStack.length - 1];
-  }
+function currentView() {
+  return viewStack[viewStack.length - 1];
+}
 
-  function navigateTo(view, reset) {
-    if (
-      currentView().name === "edit" &&
-      editDirty &&
-      view.name !== "quick-phrases"
-    ) {
-      msConfirm("编辑内容尚未保存，确定要离开吗？", {
-        title: "未保存的改动",
-        type: "warning",
-        okText: "离开",
-      }).then(function (ok) {
-        if (!ok) return;
-        editDirty = false;
-        clearDraft();
-        navigateTo(view, reset);
-      });
-      return;
-    }
-    if (currentView().name === "group-edit" && groupEditDirty) {
-      if (typeof flushGroupEdit === "function") flushGroupEdit();
-      if (!groupEditDirty) return navigateTo(view, reset);
-      msConfirm("分组设置尚未保存，确定要离开吗？", {
-        title: "未保存的改动",
-        type: "warning",
-        okText: "离开",
-      }).then(function (ok) {
-        if (!ok) return;
-        groupEditDirty = false;
-        navigateTo(view, reset);
-      });
-      return;
-    }
-    if (
-      currentView().name === "group-edit" &&
-      typeof flushGroupEdit === "function"
-    )
-      flushGroupEdit();
-    editDirty = false;
-    closeActiveDropdown();
-    if (typeof _searchTimer !== "undefined" && _searchTimer) {
-      clearTimeout(_searchTimer);
-      _searchTimer = null;
-    }
-    $("#" + PANEL_ID).off("keydown.ms-preview-nav");
-    exitFocusMode();
-    groupSelectMode = false;
-    selectedGroupIds.clear();
-    tagSelectMode = false;
-    selectedTagIds.clear();
-    if (!reset) {
-      currentView()._savedSearch = searchQuery;
-      currentView()._savedFilter = JSON.parse(JSON.stringify(filterState));
-      var $scrollBody = $("#" + PANEL_ID + " #ms-body");
-      if ($scrollBody.length) {
-        currentView()._savedScrollTop = $scrollBody.scrollTop();
-      }
-      var _openSeries = [];
-      $("#" + PANEL_ID + " .ms-series-body.open").each(function () {
-        _openSeries.push(this.id);
-      });
-      currentView()._expandedSeries = _openSeries;
-      currentView()._filterPanelOpen = $(
-        "#" + PANEL_ID + " #ms-filter-panel",
-      ).hasClass("open");
-    }
-    if (view.name === "preview" && !view._siblingIds) {
-      view._siblingIds = getVisiblePromptIds();
-    }
-    if (reset) {
-      viewStack = [view];
-      exitSelectMode();
-    } else viewStack.push(view);
-    searchQuery = "";
-    filterState = {
-      includeTags: [],
-      excludeTags: [],
-      tagSelectMode: "include",
-      groupId: null,
-      subGroupId: null,
-      onlyCurrentChar: false,
-    };
-    shiftKeyActive = false;
-    shiftAnchor = -1;
-    renderView();
+function navigateTo(view, reset) {
+  if (
+    currentView().name === "edit" &&
+    editDirty &&
+    view.name !== "quick-phrases"
+  ) {
+    msConfirm("编辑内容尚未保存，确定要离开吗？", {
+      title: "未保存的改动",
+      type: "warning",
+      okText: "离开",
+    }).then(function (ok) {
+      if (!ok) return;
+      editDirty = false;
+      clearDraft();
+      navigateTo(view, reset);
+    });
+    return;
   }
+  if (currentView().name === "group-edit" && groupEditDirty) {
+    if (typeof flushGroupEdit === "function") flushGroupEdit();
+    if (!groupEditDirty) return navigateTo(view, reset);
+    msConfirm("分组设置尚未保存，确定要离开吗？", {
+      title: "未保存的改动",
+      type: "warning",
+      okText: "离开",
+    }).then(function (ok) {
+      if (!ok) return;
+      groupEditDirty = false;
+      navigateTo(view, reset);
+    });
+    return;
+  }
+  if (
+    currentView().name === "group-edit" &&
+    typeof flushGroupEdit === "function"
+  )
+    flushGroupEdit();
+  editDirty = false;
+  closeActiveDropdown();
+  if (typeof _searchTimer !== "undefined" && _searchTimer) {
+    clearTimeout(_searchTimer);
+    _searchTimer = null;
+  }
+  $("#" + PANEL_ID).off("keydown.ms-preview-nav");
+  exitFocusMode();
+  groupSelectMode = false;
+  selectedGroupIds.clear();
+  tagSelectMode = false;
+  selectedTagIds.clear();
+  if (!reset) {
+    currentView()._savedSearch = searchQuery;
+    currentView()._savedFilter = JSON.parse(JSON.stringify(filterState));
+    var $scrollBody = $("#" + PANEL_ID + " #ms-body");
+    if ($scrollBody.length) {
+      currentView()._savedScrollTop = $scrollBody.scrollTop();
+    }
+    var _openSeries = [];
+    $("#" + PANEL_ID + " .ms-series-body.open").each(function () {
+      _openSeries.push(this.id);
+    });
+    currentView()._expandedSeries = _openSeries;
+    currentView()._filterPanelOpen = $(
+      "#" + PANEL_ID + " #ms-filter-panel",
+    ).hasClass("open");
+  }
+  if (view.name === "preview" && !view._siblingIds) {
+    view._siblingIds = getVisiblePromptIds();
+  }
+  if (reset) {
+    viewStack = [view];
+    exitSelectMode();
+  } else viewStack.push(view);
+  searchQuery = "";
+  filterState = {
+    includeTags: [],
+    excludeTags: [],
+    tagSelectMode: "include",
+    groupId: null,
+    subGroupId: null,
+    onlyCurrentChar: false,
+    usageStatus: "all",
+  };
+  shiftKeyActive = false;
+  shiftAnchor = -1;
+  renderView();
+}
 
-  function navigateBack() {
-    if (currentView().name === "edit" && editDirty) {
-      msConfirm("编辑内容尚未保存，确定要离开吗？", {
-        title: "未保存的改动",
-        type: "warning",
-        okText: "离开",
-      }).then(function (ok) {
-        if (!ok) return;
-        editDirty = false;
-        clearDraft();
-        navigateBack();
-      });
-      return;
-    }
-    if (currentView().name === "group-edit" && groupEditDirty) {
-      if (typeof flushGroupEdit === "function") flushGroupEdit();
-      if (!groupEditDirty) return navigateBack();
-      msConfirm("分组设置尚未保存，确定要离开吗？", {
-        title: "未保存的改动",
-        type: "warning",
-        okText: "离开",
-      }).then(function (ok) {
-        if (!ok) return;
-        groupEditDirty = false;
-        navigateBack();
-      });
-      return;
-    }
-    if (
-      currentView().name === "group-edit" &&
-      typeof flushGroupEdit === "function"
-    )
-      flushGroupEdit();
-    editDirty = false;
-    closeActiveDropdown();
-    $("#" + PANEL_ID).off("keydown.ms-preview-nav");
-    exitFocusMode();
-    groupSelectMode = false;
-    selectedGroupIds.clear();
-    tagSelectMode = false;
-    selectedTagIds.clear();
-    if (viewStack.length > 1) {
-      var leavingView = viewStack.pop();
-      if (leavingView.name === "preview" && leavingView.promptId) {
-        viewStack[viewStack.length - 1]._lastViewedId = leavingView.promptId;
-      }
-      if (leavingView.name === "edit" && leavingView.promptId) {
-        viewStack[viewStack.length - 1]._lastViewedId = leavingView.promptId;
-      }
-    }
-    var restoredView = viewStack[viewStack.length - 1];
-    searchQuery = restoredView._savedSearch || "";
-    filterState = restoredView._savedFilter || {
-      includeTags: [],
-      excludeTags: [],
-      tagSelectMode: "include",
-      groupId: null,
-      subGroupId: null,
-      onlyCurrentChar: false,
-    };
-    shiftKeyActive = false;
-    shiftAnchor = -1;
-    renderView();
+function navigateBack() {
+  if (currentView().name === "edit" && editDirty) {
+    msConfirm("编辑内容尚未保存，确定要离开吗？", {
+      title: "未保存的改动",
+      type: "warning",
+      okText: "离开",
+    }).then(function (ok) {
+      if (!ok) return;
+      editDirty = false;
+      clearDraft();
+      navigateBack();
+    });
+    return;
   }
+  if (currentView().name === "group-edit" && groupEditDirty) {
+    if (typeof flushGroupEdit === "function") flushGroupEdit();
+    if (!groupEditDirty) return navigateBack();
+    msConfirm("分组设置尚未保存，确定要离开吗？", {
+      title: "未保存的改动",
+      type: "warning",
+      okText: "离开",
+    }).then(function (ok) {
+      if (!ok) return;
+      groupEditDirty = false;
+      navigateBack();
+    });
+    return;
+  }
+  if (
+    currentView().name === "group-edit" &&
+    typeof flushGroupEdit === "function"
+  )
+    flushGroupEdit();
+  editDirty = false;
+  closeActiveDropdown();
+  $("#" + PANEL_ID).off("keydown.ms-preview-nav");
+  exitFocusMode();
+  groupSelectMode = false;
+  selectedGroupIds.clear();
+  tagSelectMode = false;
+  selectedTagIds.clear();
+  if (viewStack.length > 1) {
+    var leavingView = viewStack.pop();
+    if (leavingView.name === "preview" && leavingView.promptId) {
+      viewStack[viewStack.length - 1]._lastViewedId = leavingView.promptId;
+    }
+    if (leavingView.name === "edit" && leavingView.promptId) {
+      viewStack[viewStack.length - 1]._lastViewedId = leavingView.promptId;
+    }
+  }
+  var restoredView = viewStack[viewStack.length - 1];
+  searchQuery = restoredView._savedSearch || "";
+  filterState = restoredView._savedFilter || {
+    includeTags: [],
+    excludeTags: [],
+    tagSelectMode: "include",
+    groupId: null,
+    subGroupId: null,
+    onlyCurrentChar: false,
+    usageStatus: "all",
+  };
+  if (!filterState.usageStatus) filterState.usageStatus = "all";
+  shiftKeyActive = false;
+  shiftAnchor = -1;
+  renderView();
+}
 
-  function countStats(text) {
-    if (!text) return { chars: 0, lines: 0 };
-    return { chars: text.length, lines: text.split("\n").length };
-  }
+function countStats(text) {
+  if (!text) return { chars: 0, lines: 0 };
+  return { chars: text.length, lines: text.split("\n").length };
+}
 
 function getCSS() {
   return `
@@ -6775,7 +6789,7 @@ function getCSS() {
 .ms-tag-toggle .ms-tag-x{margin-left:2px;font-size:9px;opacity:0.6;}
 .ms-add-tag-btn{padding:3px 8px;border-radius:12px;font-size:11px;cursor:pointer;border:1px dashed var(--SmartThemeBorderColor,#444);color:var(--SmartThemeQuoteColor,#666);background:transparent;}
 .ms-add-tag-btn:hover{border-color:var(--SmartThemeQuoteColor,#888);color:var(--SmartThemeBodyColor,#aaa);}
-.ms-filter-panel{padding:8px 12px;border-bottom:1px solid var(--SmartThemeBorderColor,#333);display:none;flex-direction:column;gap:6px;flex-shrink:0;max-height:42vh;overflow-y:auto;}
+.ms-filter-panel{padding:8px 12px;border-bottom:1px solid var(--SmartThemeBorderColor,#333);display:none;flex-direction:column;gap:6px;}
 .ms-filter-panel.open{display:flex;}
 .ms-filter-section{font-size:10px;color:var(--SmartThemeQuoteColor,#666);font-weight:600;text-transform:uppercase;margin-top:2px;}
 .ms-gitem{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid rgba(255,255,255,0.03);}
@@ -7242,7 +7256,6 @@ function getPanelHTML() {
         <div class="ms-title-note-panel" id="ms-title-note-panel"></div>
       </div>
       <div class="ms-toolbar" id="ms-toolbar"></div>
-      <div class="ms-filter-panel" id="ms-filter-panel"></div>
       <div class="ms-body" id="ms-body"></div>
       <div class="ms-footer" id="ms-footer"></div>
       <div class="ms-dropdown" id="ms-dropdown"></div>
@@ -7337,8 +7350,7 @@ function renderView() {
     });
   }
   if (v._filterPanelOpen) {
-    $p.find("#ms-filter-panel").html(buildFilterPanel()).addClass("open");
-    bindFilterEvents($p);
+    injectFilterPanel($p);
   }
   if (v._savedScrollTop !== undefined && v._savedScrollTop > 0) {
     $scrollBody.scrollTop(v._savedScrollTop);
@@ -7402,15 +7414,18 @@ function renderBodyOnly() {
     _openSeries.push(this.id);
   });
   var _scrollTop = $body.scrollTop();
+  var _wasFilterOpen = $p.find("#ms-filter-panel").length > 0;
   if (v.name === "list") {
     $body.html(buildListBody());
+    if (_wasFilterOpen) injectFilterPanel($p);
     if (selectMode) {
       $p.find("#ms-footer").html(buildBatchFooter()).show();
     } else if (
       searchQuery ||
       filterState.includeTags.length > 0 ||
       filterState.excludeTags.length > 0 ||
-      filterState.groupId
+      filterState.groupId ||
+      (filterState.usageStatus || "all") !== "all"
     ) {
       var filteredList = sortPrompts(
         filterPrompts(searchPrompts(data.prompts, searchQuery)),
@@ -7462,6 +7477,7 @@ function renderBodyOnly() {
         ? _applyPagedRender(getPromptCardBlocks(f, true))
         : `<div class="ms-empty"><i class="fa-solid fa-star"></i>还没有收藏</div>`;
     $body.html(buildRangeModeHint() + _sf);
+    if (_wasFilterOpen) injectFilterPanel($p);
 
     $p.find("#ms-footer")
       .html(selectMode ? buildBatchFooter() : `<span>${f.length} 条收藏</span>`)
@@ -7475,6 +7491,7 @@ function renderBodyOnly() {
         ? _applyPagedRender(getPromptCardBlocks(list, true))
         : `<div class="ms-empty"><i class="fa-solid fa-clock-rotate-left"></i>还没有记录</div>`;
     $body.html(buildRangeModeHint() + _rf);
+    if (_wasFilterOpen) injectFilterPanel($p);
 
     $p.find("#ms-footer")
       .find("span:first")
@@ -7561,7 +7578,8 @@ function buildListBody() {
     searchQuery ||
     filterState.includeTags.length > 0 ||
     filterState.excludeTags.length > 0 ||
-    filterState.groupId
+    filterState.groupId ||
+    (filterState.usageStatus || "all") !== "all"
   ) {
     let list = sortPrompts(
       filterPrompts(searchPrompts(data.prompts, searchQuery)),
@@ -7894,7 +7912,8 @@ function buildFilterPanel() {
     filterState.includeTags.length > 0 ||
     filterState.excludeTags.length > 0 ||
     filterState.groupId ||
-    filterState.subGroupId;
+    filterState.subGroupId ||
+    (filterState.usageStatus || "all") !== "all";
   var _visibleTagIds = null;
   if (v.name === "group" || v.name === "character" || v.name === "subgroup") {
     var _scopeList;
@@ -7953,6 +7972,19 @@ function buildFilterPanel() {
     }
   }
 
+  var _usageStatus = filterState.usageStatus || "all";
+  var _usageLabelMap = { all: "全部", used: "已使用", unused: "未使用" };
+  var _usageStyleMap = {
+    all: "",
+    used: "background:rgba(76,154,110,0.15);color:#4C9A6E;border-color:#4C9A6E;",
+    unused: "background:rgba(138,148,166,0.15);color:#8A94A6;border-color:#8A94A6;",
+  };
+  html +=
+    '<div class="ms-filter-section" style="display:flex;align-items:center;gap:8px;">使用状态<button class="ms-filter-mode-btn" id="ms-usage-status-toggle" style="' +
+    _usageStyleMap[_usageStatus] +
+    '">' +
+    _usageLabelMap[_usageStatus] +
+    "</button></div>";
   if (_tagsToShow.length > 0) {
     var modeLabel =
       data.settings.filterTagMode === "and" ? "全部匹配" : "任一匹配";
@@ -8063,6 +8095,15 @@ function buildFilterPanel() {
   return html;
 }
 
+function injectFilterPanel($p) {
+  $p.find("#ms-filter-panel").remove();
+  var $body = $p.find("#ms-body");
+  if (!$body.length) return;
+  var $fp = $('<div class="ms-filter-panel open" id="ms-filter-panel"></div>');
+  $fp.html(buildFilterPanel());
+  $body.prepend($fp);
+  bindFilterEvents($p);
+}
 function getPromptCardBlocks(list, showGroupLabel) {
   if (list.length === 0) return [];
   var blocks = [];
@@ -9655,10 +9696,10 @@ function bindAllEvents() {
   });
   $toolbar.on("click.ms", "#ms-btn-filter", () => {
     const $fp = $p.find("#ms-filter-panel");
-    if ($fp.hasClass("open")) $fp.removeClass("open");
-    else {
-      $fp.html(buildFilterPanel()).addClass("open");
-      bindFilterEvents($p);
+    if ($fp.length && $fp.hasClass("open")) {
+      $fp.remove();
+    } else {
+      injectFilterPanel($p);
     }
   });
   $body.on("pointerdown.ms", ".ms-nav-item[data-nav='group']", function (e) {
@@ -10350,11 +10391,19 @@ function bindFilterEvents($p) {
       $p.find("#ms-filter-panel").html(buildFilterPanel());
       bindFilterEvents($p);
     })
+    .on("click.msf", "#ms-usage-status-toggle", function () {
+      var _cur = filterState.usageStatus || "all";
+      filterState.usageStatus = _cur === "all" ? "used" : _cur === "used" ? "unused" : "all";
+      $p.find("#ms-filter-panel").html(buildFilterPanel());
+      bindFilterEvents($p);
+      renderBodyOnly();
+    })
     .on("click.msf", "#ms-clear-filter", function () {
       filterState.includeTags = [];
       filterState.excludeTags = [];
       filterState.groupId = null;
       filterState.subGroupId = null;
+      filterState.usageStatus = "all";
       $p.find("#ms-filter-panel").html(buildFilterPanel());
       bindFilterEvents($p);
       renderBodyOnly();
@@ -10541,7 +10590,8 @@ function renderGroup(v) {
     !filterState.subGroupId &&
     filterState.includeTags.length === 0 &&
     filterState.excludeTags.length === 0 &&
-    !filterState.onlyCurrentChar;
+    !filterState.onlyCurrentChar &&
+    (filterState.usageStatus || "all") === "all";
 
   if (isIP && !searchQuery) {
     var memberH =
@@ -10682,7 +10732,8 @@ function renderGroup(v) {
     filterState.includeTags.length > 0 ||
     filterState.excludeTags.length > 0 ||
     filterState.subGroupId ||
-    filterState.onlyCurrentChar
+    filterState.onlyCurrentChar ||
+    (filterState.usageStatus || "all") !== "all"
   );
   var _gNoneCnt = 0;
   if (!isU && isSubGroupEnabled(g)) {
@@ -10917,7 +10968,8 @@ function renderSubGroup(v) {
     searchQuery ||
     filterState.includeTags.length > 0 ||
     filterState.excludeTags.length > 0 ||
-    filterState.onlyCurrentChar
+    filterState.onlyCurrentChar ||
+    (filterState.usageStatus || "all") !== "all"
   );
   var _sgCntText = _sgHasFilter
     ? filtered.length + "/" + list.length + " 条"
@@ -11267,7 +11319,8 @@ function renderCharacter(v) {
   var _cHasFilter = !!(
     searchQuery ||
     filterState.includeTags.length > 0 ||
-    filterState.excludeTags.length > 0
+    filterState.excludeTags.length > 0 ||
+    (filterState.usageStatus || "all") !== "all"
   );
   var _cCntText = _cHasFilter
     ? filtered.length + "/" + list.length + " 条"

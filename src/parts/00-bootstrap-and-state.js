@@ -3,7 +3,7 @@ const STORAGE_KEY = "miniStage_data";
 const PANEL_ID = "mini-stage-panel";
 const STYLE_ID = "mini-stage-styles";
 const SUBGROUP_NONE = "_nosub";
-const SCRIPT_VERSION = "3.8.1";
+const SCRIPT_VERSION = "3.8.2";
 const GROUP_COLORS = [
   "#D6A2A2",
   "#DDAA90",
@@ -26,7 +26,7 @@ const GROUP_COLORS = [
   "#8b5b8c",
 ];
 const TAG_COLORS = GROUP_COLORS;
-var GUIDE_VERSION = "3.8.1";
+var GUIDE_VERSION = "3.8.2";
 var GUIDE_REMOTE_URLS = {
   guide:
     "https://gist.githubusercontent.com/Sanjs333/c45460dc2bb5908ff53b5769088b122d/raw/guide.md",
@@ -73,6 +73,7 @@ let filterState = {
   groupId: null,
   subGroupId: null,
   onlyCurrentChar: false,
+  usageStatus: "all",
 };
 let panelVisible = false;
 var _searchTimer = null;

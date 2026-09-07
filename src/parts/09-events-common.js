@@ -120,10 +120,10 @@ function bindAllEvents() {
   });
   $toolbar.on("click.ms", "#ms-btn-filter", () => {
     const $fp = $p.find("#ms-filter-panel");
-    if ($fp.hasClass("open")) $fp.removeClass("open");
-    else {
-      $fp.html(buildFilterPanel()).addClass("open");
-      bindFilterEvents($p);
+    if ($fp.length && $fp.hasClass("open")) {
+      $fp.remove();
+    } else {
+      injectFilterPanel($p);
     }
   });
   $body.on("pointerdown.ms", ".ms-nav-item[data-nav='group']", function (e) {
@@ -815,11 +815,19 @@ function bindFilterEvents($p) {
       $p.find("#ms-filter-panel").html(buildFilterPanel());
       bindFilterEvents($p);
     })
+    .on("click.msf", "#ms-usage-status-toggle", function () {
+      var _cur = filterState.usageStatus || "all";
+      filterState.usageStatus = _cur === "all" ? "used" : _cur === "used" ? "unused" : "all";
+      $p.find("#ms-filter-panel").html(buildFilterPanel());
+      bindFilterEvents($p);
+      renderBodyOnly();
+    })
     .on("click.msf", "#ms-clear-filter", function () {
       filterState.includeTags = [];
       filterState.excludeTags = [];
       filterState.groupId = null;
       filterState.subGroupId = null;
+      filterState.usageStatus = "all";
       $p.find("#ms-filter-panel").html(buildFilterPanel());
       bindFilterEvents($p);
       renderBodyOnly();

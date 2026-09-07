@@ -124,7 +124,8 @@ function renderGroup(v) {
     !filterState.subGroupId &&
     filterState.includeTags.length === 0 &&
     filterState.excludeTags.length === 0 &&
-    !filterState.onlyCurrentChar;
+    !filterState.onlyCurrentChar &&
+    (filterState.usageStatus || "all") === "all";
 
   if (isIP && !searchQuery) {
     var memberH =
@@ -265,7 +266,8 @@ function renderGroup(v) {
     filterState.includeTags.length > 0 ||
     filterState.excludeTags.length > 0 ||
     filterState.subGroupId ||
-    filterState.onlyCurrentChar
+    filterState.onlyCurrentChar ||
+    (filterState.usageStatus || "all") !== "all"
   );
   var _gNoneCnt = 0;
   if (!isU && isSubGroupEnabled(g)) {
@@ -500,7 +502,8 @@ function renderSubGroup(v) {
     searchQuery ||
     filterState.includeTags.length > 0 ||
     filterState.excludeTags.length > 0 ||
-    filterState.onlyCurrentChar
+    filterState.onlyCurrentChar ||
+    (filterState.usageStatus || "all") !== "all"
   );
   var _sgCntText = _sgHasFilter
     ? filtered.length + "/" + list.length + " 条"
@@ -850,7 +853,8 @@ function renderCharacter(v) {
   var _cHasFilter = !!(
     searchQuery ||
     filterState.includeTags.length > 0 ||
-    filterState.excludeTags.length > 0
+    filterState.excludeTags.length > 0 ||
+    (filterState.usageStatus || "all") !== "all"
   );
   var _cCntText = _cHasFilter
     ? filtered.length + "/" + list.length + " 条"

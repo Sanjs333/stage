@@ -10,7 +10,6 @@ function getPanelHTML() {
         <div class="ms-title-note-panel" id="ms-title-note-panel"></div>
       </div>
       <div class="ms-toolbar" id="ms-toolbar"></div>
-      <div class="ms-filter-panel" id="ms-filter-panel"></div>
       <div class="ms-body" id="ms-body"></div>
       <div class="ms-footer" id="ms-footer"></div>
       <div class="ms-dropdown" id="ms-dropdown"></div>
@@ -105,8 +104,7 @@ function renderView() {
     });
   }
   if (v._filterPanelOpen) {
-    $p.find("#ms-filter-panel").html(buildFilterPanel()).addClass("open");
-    bindFilterEvents($p);
+    injectFilterPanel($p);
   }
   if (v._savedScrollTop !== undefined && v._savedScrollTop > 0) {
     $scrollBody.scrollTop(v._savedScrollTop);
@@ -170,15 +168,18 @@ function renderBodyOnly() {
     _openSeries.push(this.id);
   });
   var _scrollTop = $body.scrollTop();
+  var _wasFilterOpen = $p.find("#ms-filter-panel").length > 0;
   if (v.name === "list") {
     $body.html(buildListBody());
+    if (_wasFilterOpen) injectFilterPanel($p);
     if (selectMode) {
       $p.find("#ms-footer").html(buildBatchFooter()).show();
     } else if (
       searchQuery ||
       filterState.includeTags.length > 0 ||
       filterState.excludeTags.length > 0 ||
-      filterState.groupId
+      filterState.groupId ||
+      (filterState.usageStatus || "all") !== "all"
     ) {
       var filteredList = sortPrompts(
         filterPrompts(searchPrompts(data.prompts, searchQuery)),
@@ -230,6 +231,7 @@ function renderBodyOnly() {
         ? _applyPagedRender(getPromptCardBlocks(f, true))
         : `<div class="ms-empty"><i class="fa-solid fa-star"></i>还没有收藏</div>`;
     $body.html(buildRangeModeHint() + _sf);
+    if (_wasFilterOpen) injectFilterPanel($p);
 
     $p.find("#ms-footer")
       .html(selectMode ? buildBatchFooter() : `<span>${f.length} 条收藏</span>`)
@@ -243,6 +245,7 @@ function renderBodyOnly() {
         ? _applyPagedRender(getPromptCardBlocks(list, true))
         : `<div class="ms-empty"><i class="fa-solid fa-clock-rotate-left"></i>还没有记录</div>`;
     $body.html(buildRangeModeHint() + _rf);
+    if (_wasFilterOpen) injectFilterPanel($p);
 
     $p.find("#ms-footer")
       .find("span:first")
@@ -329,7 +332,8 @@ function buildListBody() {
     searchQuery ||
     filterState.includeTags.length > 0 ||
     filterState.excludeTags.length > 0 ||
-    filterState.groupId
+    filterState.groupId ||
+    (filterState.usageStatus || "all") !== "all"
   ) {
     let list = sortPrompts(
       filterPrompts(searchPrompts(data.prompts, searchQuery)),
@@ -662,7 +666,8 @@ function buildFilterPanel() {
     filterState.includeTags.length > 0 ||
     filterState.excludeTags.length > 0 ||
     filterState.groupId ||
-    filterState.subGroupId;
+    filterState.subGroupId ||
+    (filterState.usageStatus || "all") !== "all";
   var _visibleTagIds = null;
   if (v.name === "group" || v.name === "character" || v.name === "subgroup") {
     var _scopeList;
@@ -721,6 +726,19 @@ function buildFilterPanel() {
     }
   }
 
+  var _usageStatus = filterState.usageStatus || "all";
+  var _usageLabelMap = { all: "全部", used: "已使用", unused: "未使用" };
+  var _usageStyleMap = {
+    all: "",
+    used: "background:rgba(76,154,110,0.15);color:#4C9A6E;border-color:#4C9A6E;",
+    unused: "background:rgba(138,148,166,0.15);color:#8A94A6;border-color:#8A94A6;",
+  };
+  html +=
+    '<div class="ms-filter-section" style="display:flex;align-items:center;gap:8px;">使用状态<button class="ms-filter-mode-btn" id="ms-usage-status-toggle" style="' +
+    _usageStyleMap[_usageStatus] +
+    '">' +
+    _usageLabelMap[_usageStatus] +
+    "</button></div>";
   if (_tagsToShow.length > 0) {
     var modeLabel =
       data.settings.filterTagMode === "and" ? "全部匹配" : "任一匹配";
@@ -831,6 +849,15 @@ function buildFilterPanel() {
   return html;
 }
 
+function injectFilterPanel($p) {
+  $p.find("#ms-filter-panel").remove();
+  var $body = $p.find("#ms-body");
+  if (!$body.length) return;
+  var $fp = $('<div class="ms-filter-panel open" id="ms-filter-panel"></div>');
+  $fp.html(buildFilterPanel());
+  $body.prepend($fp);
+  bindFilterEvents($p);
+}
 function getPromptCardBlocks(list, showGroupLabel) {
   if (list.length === 0) return [];
   var blocks = [];

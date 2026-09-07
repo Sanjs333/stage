@@ -508,6 +508,16 @@ function filterPrompts(list) {
         })
       : [];
   }
+  var _usageSt = filterState.usageStatus || "all";
+  if (_usageSt === "used") {
+    r = r.filter(function (p) {
+      return (p.usageCount || 0) > 0;
+    });
+  } else if (_usageSt === "unused") {
+    r = r.filter(function (p) {
+      return !(p.usageCount || 0);
+    });
+  }
   return r;
 }
 
