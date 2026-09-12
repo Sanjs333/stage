@@ -3,7 +3,7 @@ const STORAGE_KEY = "miniStage_data";
 const PANEL_ID = "mini-stage-panel";
 const STYLE_ID = "mini-stage-styles";
 const SUBGROUP_NONE = "_nosub";
-const SCRIPT_VERSION = "3.8.2";
+const SCRIPT_VERSION = "3.8.3";
 const GROUP_COLORS = [
   "#D6A2A2",
   "#DDAA90",
@@ -26,7 +26,7 @@ const GROUP_COLORS = [
   "#8b5b8c",
 ];
 const TAG_COLORS = GROUP_COLORS;
-var GUIDE_VERSION = "3.8.2";
+var GUIDE_VERSION = "3.8.3";
 var GUIDE_REMOTE_URLS = {
   guide:
     "https://gist.githubusercontent.com/Sanjs333/c45460dc2bb5908ff53b5769088b122d/raw/guide.md",
@@ -1624,18 +1624,32 @@ function syncThemeBackground() {
         b = _bgParsed.b,
         a = _bgParsed.a;
       var minAlpha = 0.75;
-      if (a < minAlpha) {
+      var _bgLuma = (0.2126 * parseInt(r, 10) + 0.7152 * parseInt(g, 10) + 0.0722 * parseInt(b, 10)) / 255;
+      var _fgLuma = null;
+      try {
+        if (samples.length > 0) {
+          _fgLuma = _msColorLuminance(win.getComputedStyle(samples[0]).color);
+        }
+      } catch (e) {}
+      if (_fgLuma !== null && _bgLuma < 0.5 && _fgLuma < 0.5) {
+        $p.css("background-color", "rgba(255,255,255,0.88)");
+        $p[0].style.setProperty("--ms-popup-bg", "rgba(255,255,255,0.95)");
+      } else if (a < minAlpha) {
         $p.css(
           "background-color",
           "rgba(" + r + "," + g + "," + b + "," + minAlpha + ")",
         );
+        $p[0].style.setProperty(
+          "--ms-popup-bg",
+          "rgba(" + r + "," + g + "," + b + ",0.95)",
+        );
       } else {
         $p[0].style.removeProperty("background-color");
+        $p[0].style.setProperty(
+          "--ms-popup-bg",
+          "rgba(" + r + "," + g + "," + b + ",0.95)",
+        );
       }
-      $p[0].style.setProperty(
-        "--ms-popup-bg",
-        "rgba(" + r + "," + g + "," + b + ",0.95)",
-      );
     } else {
       $p[0].style.removeProperty("background-color");
       $p[0].style.removeProperty("--ms-popup-bg");
