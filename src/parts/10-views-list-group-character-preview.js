@@ -1096,7 +1096,7 @@ function renderPreview(v) {
       '<div class="ms-preview-send" style="border:none;padding:0;width:100%;gap:4px;">' +
         '<button class="ms-send-btn" data-action="send-input"><i class="fa-solid fa-right-to-bracket"></i>填入输入框</button>' +
         _injectBtnH +
-        '<button class="ms-send-btn" data-action="send-gen" style="background:rgba(var(--ms-accent-rgb),0.1);border-color:var(--ms-accent);color:var(--ms-accent);"><i class="fa-solid fa-paper-plane"></i>发送并生成</button>' +
+        '<button class="ms-send-btn" data-action="send-gen" style="background:rgba(var(--ms-accent-rgb),0.1);border-color:var(--ms-accent);color:var(--ms-accent);">' + STAGE_SEND_ICON + '发送并生成</button>' +
         "</div>",
     )
     .show();

@@ -177,7 +177,8 @@ function getCSS() {
 .ms-preview-send{display:flex;gap:4px;padding:8px 10px;border-top:1px solid var(--SmartThemeBorderColor,#333);flex-shrink:0;}
 .ms-send-btn{flex:1;padding:8px 4px;border:1px solid var(--SmartThemeBorderColor,#444);background:rgba(255,255,255,0.03);color:var(--SmartThemeBodyColor,#ccc);border-radius:8px;cursor:pointer;font-size:13px;font-family:inherit;text-align:center;transition:background 0.15s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;}
 .ms-send-btn:hover{background:rgba(255,255,255,0.08);}
-.ms-send-btn i{margin-right:3px;}
+.ms-send-icon{pointer-events:none;vertical-align:-.125em;}
+.ms-send-btn i,.ms-send-btn .ms-send-icon{margin-right:3px;}
 .ms-form{padding:12px 14px;display:flex;flex-direction:column;gap:10px;}
 .ms-form-edit{padding:10px 14px;display:flex;flex-direction:column;gap:8px;overflow-y:auto;min-height:0;flex:1;}
 .ms-edit-fields{display:flex;flex-direction:column;gap:inherit;min-width:0;}

@@ -8,7 +8,12 @@ const STORAGE_KEY = "miniStage_data";
 const PANEL_ID = "mini-stage-panel";
 const STYLE_ID = "mini-stage-styles";
 const SUBGROUP_NONE = "_nosub";
-const SCRIPT_VERSION = "3.9";
+const SCRIPT_VERSION = "3.9.0";
+/*! Paper Plane (Solid), Font Awesome Free 6.7.2, copyright 2024 Fonticons, Inc. (https://fontawesome.com).
+ * CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Inline sizing and accessibility attributes added; path unchanged. */
+const STAGE_SEND_ICON =
+  '<svg class="ms-send-icon" viewBox="0 0 512 512" width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false">' +
+  '<path d="M498.1 5.6c10.1 7 15.4 19.1 13.5 31.2l-64 416c-1.5 9.7-7.4 18.2-16 23s-18.9 5.4-28 1.6L284 427.7l-68.5 74.1c-8.9 9.7-22.9 12.9-35.2 8.1S160 493.2 160 480l0-83.6c0-4 1.5-7.8 4.2-10.8L331.8 202.8c5.8-6.3 5.6-16-.4-22s-15.7-6.4-22-.7L106 360.8 17.7 316.6C7.1 311.3 .3 300.7 0 288.9s5.9-22.8 16.1-28.7l448-256c10.7-6.1 23.9-5.5 34 1.4z"/></svg>';
 const GROUP_COLORS = [
   "#D6A2A2",
   "#DDAA90",
@@ -413,22 +418,46 @@ function resetStageOverlayFit(panel) {
 
 function fitStageFloatingOverlay(panel, outerHeight) {
   resetStageOverlayFit(panel);
-  if (panel.matches(".ms-panel-fullscreen,.ms-collapsed,.ms-focus-mode,.ms-fs-editor-mode,.ms-bd-editor-mode,.ms-modal-expand-mode") || !panel.offsetHeight) return;
+  if (
+    panel.matches(
+      ".ms-panel-fullscreen,.ms-collapsed,.ms-focus-mode,.ms-fs-editor-mode,.ms-bd-editor-mode,.ms-modal-expand-mode",
+    ) ||
+    !panel.offsetHeight
+  )
+    return;
   const band = msGetVisibleBand(panel);
   const style = getComputedStyle(panel);
   const zoom = parseFloat(style.zoom) || 1;
   const gutter = 6;
-  const limit = band.height > 2 * gutter ? Math.floor((band.height - 2 * gutter) / zoom) : outerHeight;
+  const limit =
+    band.height > 2 * gutter
+      ? Math.floor((band.height - 2 * gutter) / zoom)
+      : outerHeight;
   const desired = Math.min(Math.ceil(outerHeight), limit);
   if (desired > panel.offsetHeight) {
-    const box = style.boxSizing === "border-box" ? 0 : panel.offsetHeight - panel.clientHeight +
-      parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
-    panel.style.setProperty("--ms-overlay-panel-height", Math.max(0, desired - box) + "px");
+    const box =
+      style.boxSizing === "border-box"
+        ? 0
+        : panel.offsetHeight -
+          panel.clientHeight +
+          parseFloat(style.paddingTop) +
+          parseFloat(style.paddingBottom);
+    panel.style.setProperty(
+      "--ms-overlay-panel-height",
+      Math.max(0, desired - box) + "px",
+    );
   }
   if (band.height <= 2 * gutter) return;
   const rect = panel.getBoundingClientRect();
-  const top = Math.max(band.top + gutter, Math.min(rect.top, band.top + band.height - gutter - rect.height));
-  if (Math.abs(top - rect.top) > 0.5) panel.style.setProperty("--ms-overlay-panel-shift", (top - rect.top) / zoom + "px");
+  const top = Math.max(
+    band.top + gutter,
+    Math.min(rect.top, band.top + band.height - gutter - rect.height),
+  );
+  if (Math.abs(top - rect.top) > 0.5)
+    panel.style.setProperty(
+      "--ms-overlay-panel-shift",
+      (top - rect.top) / zoom + "px",
+    );
 }
 
 function watchStageOverlayLayout(panel, overlay, layout) {
@@ -444,10 +473,19 @@ function watchStageOverlayLayout(panel, overlay, layout) {
     zoom = getComputedStyle(panel).zoom;
   }
   function schedule() {
-    if (!raf) raf = win.requestAnimationFrame(() => { raf = 0; update(); });
+    if (!raf)
+      raf = win.requestAnimationFrame(() => {
+        raf = 0;
+        update();
+      });
   }
   const resize = new ResizeObserver(() => {
-    if (panel.clientWidth !== width || panel.clientHeight !== height || getComputedStyle(panel).zoom !== zoom) schedule();
+    if (
+      panel.clientWidth !== width ||
+      panel.clientHeight !== height ||
+      getComputedStyle(panel).zoom !== zoom
+    )
+      schedule();
   });
   const removal = new MutationObserver(() => {
     if (overlay.parentElement === panel && panel.isConnected) return;
@@ -457,7 +495,12 @@ function watchStageOverlayLayout(panel, overlay, layout) {
     win.removeEventListener("resize", schedule);
     vv?.removeEventListener("resize", schedule);
     vv?.removeEventListener("scroll", schedule);
-    if (!panel.querySelector(":scope > .ms-fit-panel, :scope > .ms-bi-group-popup")) resetStageOverlayFit(panel);
+    if (
+      !panel.querySelector(
+        ":scope > .ms-fit-panel, :scope > .ms-bi-group-popup",
+      )
+    )
+      resetStageOverlayFit(panel);
   });
   update();
   resize.observe(panel);
@@ -479,7 +522,11 @@ function showModal(opts) {
     var didExpandForModal = false;
     var savedPosForModal = null;
     var viewName = currentView()?.name || "";
-    var fitImportModal = !$p.hasClass("ms-collapsed") && (viewName === "import-menu" || viewName === "library-organize" || /^batch-import(?:-|$)/.test(viewName));
+    var fitImportModal =
+      !$p.hasClass("ms-collapsed") &&
+      (viewName === "import-menu" ||
+        viewName === "library-organize" ||
+        /^batch-import(?:-|$)/.test(viewName));
     function expandPanelForModal() {
       if (didExpandForModal) return;
       if (
@@ -490,7 +537,8 @@ function showModal(opts) {
         $p.hasClass("ms-fs-editor-mode")
       )
         return;
-      if ($p[0].getAttribute("data-ms-kb") === "2") clearPanelSoftKeyboardClamp($p[0]);
+      if ($p[0].getAttribute("data-ms-kb") === "2")
+        clearPanelSoftKeyboardClamp($p[0]);
       savedPosForModal = {
         left: $p[0].style.getPropertyValue("left"),
         top: $p[0].style.getPropertyValue("top"),
@@ -555,7 +603,9 @@ function showModal(opts) {
     });
     if (buttons.length) footerHtml += "</div>";
     var html =
-      '<div class="ms-modal-overlay' + (fitImportModal ? ' ms-fit-panel' : '') + '"><div class="ms-modal" style="' +
+      '<div class="ms-modal-overlay' +
+      (fitImportModal ? " ms-fit-panel" : "") +
+      '"><div class="ms-modal" style="' +
       (opts.modalStyle || "") +
       '">' +
       headerHtml +
@@ -574,7 +624,8 @@ function showModal(opts) {
       const modal = overlay.querySelector(".ms-modal");
       fitModalLayout = watchStageOverlayLayout(panel, overlay, () => {
         overlay.classList.add("ms-measuring");
-        const height = modal.offsetHeight + 24 + panel.offsetHeight - panel.clientHeight;
+        const height =
+          modal.offsetHeight + 24 + panel.offsetHeight - panel.clientHeight;
         overlay.classList.remove("ms-measuring");
         fitStageFloatingOverlay(panel, height);
       });
@@ -1247,7 +1298,9 @@ function getParentWindowSafe() {
 }
 
 function getThemeScopeStyle(win) {
-  return win.getComputedStyle(win.document.body || win.document.documentElement);
+  return win.getComputedStyle(
+    win.document.body || win.document.documentElement,
+  );
 }
 
 function getThemeVarWin() {
@@ -1712,7 +1765,11 @@ function syncThemeBackground(inheritedBodyColor = "") {
         b = _bgParsed.b,
         a = _bgParsed.a;
       var minAlpha = 0.75;
-      var _bgLuma = (0.2126 * parseInt(r, 10) + 0.7152 * parseInt(g, 10) + 0.0722 * parseInt(b, 10)) / 255;
+      var _bgLuma =
+        (0.2126 * parseInt(r, 10) +
+          0.7152 * parseInt(g, 10) +
+          0.0722 * parseInt(b, 10)) /
+        255;
       var _fgLuma = null;
       try {
         if (samples.length > 0) {
@@ -1750,9 +1807,19 @@ function syncStageTheme() {
   if (!panel) return;
   const themeWin = getThemeVarWin();
   // Theme variables inherit in the tavern document, but not across an iframe boundary.
-  const names = ["BlurTint", "Border", "Em", "Fav", "Quote", "Shadow", "Underline"];
-  const theme = themeWin.document !== panel.ownerDocument
-    ? getThemeScopeStyle(themeWin) : null;
+  const names = [
+    "BlurTint",
+    "Border",
+    "Em",
+    "Fav",
+    "Quote",
+    "Shadow",
+    "Underline",
+  ];
+  const theme =
+    themeWin.document !== panel.ownerDocument
+      ? getThemeScopeStyle(themeWin)
+      : null;
   names.forEach(function (name) {
     const key = "--SmartTheme" + name + "Color";
     const value = theme?.getPropertyValue(key).trim();
@@ -1821,7 +1888,10 @@ function applyUICustomization() {
     var zoomScale = String(data.settings.uiFontSize / 14);
     el.style.setProperty("zoom", zoomScale);
     el.style.setProperty("--ms-ui-zoom", zoomScale);
-    el.style.setProperty("--ms-ui-panel-width", data.settings.uiPanelWidth + "px");
+    el.style.setProperty(
+      "--ms-ui-panel-width",
+      data.settings.uiPanelWidth + "px",
+    );
     el.style.setProperty(
       "max-height",
       data.settings.uiPanelHeight + "vh",
@@ -1953,7 +2023,10 @@ function syncThemeColors() {
         $p[0].style.setProperty("--ms-themed-input-image", style.bgImage);
         $p[0].style.setProperty("--ms-themed-input-bg-size", style.bgSize);
         $p[0].style.setProperty("--ms-themed-input-bg-repeat", style.bgRepeat);
-        $p[0].style.setProperty("--ms-themed-input-bg-position", style.bgPosition);
+        $p[0].style.setProperty(
+          "--ms-themed-input-bg-position",
+          style.bgPosition,
+        );
       }
       if (style.border)
         $p[0].style.setProperty("--ms-themed-input-border", style.border);
@@ -7256,7 +7329,8 @@ function getCSS() {
 .ms-preview-send{display:flex;gap:4px;padding:8px 10px;border-top:1px solid var(--SmartThemeBorderColor,#333);flex-shrink:0;}
 .ms-send-btn{flex:1;padding:8px 4px;border:1px solid var(--SmartThemeBorderColor,#444);background:rgba(255,255,255,0.03);color:var(--SmartThemeBodyColor,#ccc);border-radius:8px;cursor:pointer;font-size:13px;font-family:inherit;text-align:center;transition:background 0.15s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;}
 .ms-send-btn:hover{background:rgba(255,255,255,0.08);}
-.ms-send-btn i{margin-right:3px;}
+.ms-send-icon{pointer-events:none;vertical-align:-.125em;}
+.ms-send-btn i,.ms-send-btn .ms-send-icon{margin-right:3px;}
 .ms-form{padding:12px 14px;display:flex;flex-direction:column;gap:10px;}
 .ms-form-edit{padding:10px 14px;display:flex;flex-direction:column;gap:8px;overflow-y:auto;min-height:0;flex:1;}
 .ms-edit-fields{display:flex;flex-direction:column;gap:inherit;min-width:0;}
@@ -8965,7 +9039,7 @@ function getPromptCardBlocks(list, showGroupLabel) {
       if (_bottomRowH) cardHtml += _bottomRowH;
       cardHtml += `</div>`;
     } else {
-      cardHtml += `<div class="ms-card${isStageTarget ? " ms-stage-injecting" : ""}" data-pid="${p.id}"><span class="ms-card-star ${starCls}" data-pid="${p.id}"><i class="${starIcon} fa-star"></i></span>${pinH}<div class="ms-card-info">${seriesAboveH}<div class="ms-card-title">${titleH}</div><div class="ms-card-preview${searchQuery ? " ms-has-search" : ""}">${prevH}</div></div><div class="ms-card-quick"><button class="ms-card-qbtn" data-qaction="send" data-pid="${p.id}" title="填入输入框"><i class="fa-solid fa-right-to-bracket"></i></button><button class="ms-card-qbtn" data-qaction="send-gen" data-pid="${p.id}" title="发送并生成"><i class="fa-solid fa-paper-plane"></i></button></div><i class="fa-solid fa-angle-right" style="color:var(--SmartThemeQuoteColor,#555);font-size:10px;flex-shrink:0;"></i>`;
+      cardHtml += `<div class="ms-card${isStageTarget ? " ms-stage-injecting" : ""}" data-pid="${p.id}"><span class="ms-card-star ${starCls}" data-pid="${p.id}"><i class="${starIcon} fa-star"></i></span>${pinH}<div class="ms-card-info">${seriesAboveH}<div class="ms-card-title">${titleH}</div><div class="ms-card-preview${searchQuery ? " ms-has-search" : ""}">${prevH}</div></div><div class="ms-card-quick"><button class="ms-card-qbtn" data-qaction="send" data-pid="${p.id}" title="填入输入框"><i class="fa-solid fa-right-to-bracket"></i></button><button class="ms-card-qbtn" data-qaction="send-gen" data-pid="${p.id}" title="发送并生成">${STAGE_SEND_ICON}</button></div><i class="fa-solid fa-angle-right" style="color:var(--SmartThemeQuoteColor,#555);font-size:10px;flex-shrink:0;"></i>`;
       if (_bottomRowH) cardHtml += _bottomRowH;
       cardHtml += `</div>`;
     }
@@ -12304,7 +12378,7 @@ function renderPreview(v) {
       '<div class="ms-preview-send" style="border:none;padding:0;width:100%;gap:4px;">' +
         '<button class="ms-send-btn" data-action="send-input"><i class="fa-solid fa-right-to-bracket"></i>填入输入框</button>' +
         _injectBtnH +
-        '<button class="ms-send-btn" data-action="send-gen" style="background:rgba(var(--ms-accent-rgb),0.1);border-color:var(--ms-accent);color:var(--ms-accent);"><i class="fa-solid fa-paper-plane"></i>发送并生成</button>' +
+        '<button class="ms-send-btn" data-action="send-gen" style="background:rgba(var(--ms-accent-rgb),0.1);border-color:var(--ms-accent);color:var(--ms-accent);">' + STAGE_SEND_ICON + '发送并生成</button>' +
         "</div>",
     )
     .show();
@@ -17007,7 +17081,7 @@ function renderStats() {
 
   let html = `<div class="ms-stats-grid">
       <div class="ms-stats-card"><span class="ms-stat-icon"><i class="fa-solid fa-masks-theater"></i></span><span class="ms-stat-value">${totalPrompts}</span><span class="ms-stat-label">总剧场数</span></div>
-      <div class="ms-stats-card"><span class="ms-stat-icon"><i class="fa-solid fa-paper-plane"></i></span><span class="ms-stat-value">${totalUsage}</span><span class="ms-stat-label">总使用次数</span></div>
+      <div class="ms-stats-card"><span class="ms-stat-icon">${STAGE_SEND_ICON}</span><span class="ms-stat-value">${totalUsage}</span><span class="ms-stat-label">总使用次数</span></div>
       <div class="ms-stats-card"><span class="ms-stat-icon"><i class="fa-solid fa-star"></i></span><span class="ms-stat-value">${starredCount}</span><span class="ms-stat-label">收藏数</span></div>
       <div class="ms-stats-card"><span class="ms-stat-icon"><i class="fa-solid fa-chart-line"></i></span><span class="ms-stat-value">${avgUsage}</span><span class="ms-stat-label">平均使用次数</span></div>
     </div>`;
@@ -18614,6 +18688,45 @@ function renderSettingsTransfer() {
   });
 }
 
+const STAGE_SCRIPT_RELEASE_URL = "https://sanjs333.github.io/stage/stage.js";
+const STAGE_SCRIPT_IMPORT = "import('" + STAGE_SCRIPT_RELEASE_URL + "?t=' + Date.now());";
+
+function compareStageScriptVersions(a, b) {
+  const left = a.split(".").map(Number);
+  const right = b.split(".").map(Number);
+  for (let i = 0; i < Math.max(left.length, right.length); i++) {
+    const diff = (left[i] ?? 0) - (right[i] ?? 0);
+    if (diff) return Math.sign(diff);
+  }
+  return 0;
+}
+
+async function fetchStageReleaseVersion() {
+  const response = await msFetch(
+    STAGE_SCRIPT_RELEASE_URL + "?t=" + Date.now(),
+    { cache: "no-store", credentials: "omit" },
+    15000,
+  );
+  if (!response.ok) throw new Error("HTTP " + response.status);
+  const source = await response.text();
+  const version = source.match(/^const SCRIPT_VERSION = "(\d{1,9}(?:\.\d{1,9})*)";\r?$/m)?.[1];
+  if (!version) throw new Error("未读到有效的脚本版本号");
+  return version;
+}
+
+async function copyStageScriptImport() {
+  try {
+    await copyToClipboard(STAGE_SCRIPT_IMPORT);
+    toast("success", "已复制，请替换酒馆助手里小剧场的旧 import");
+  } catch (e) {
+    await showModal({
+      title: "脚本加载代码",
+      body: '<div class="ms-modal-message">请手动复制下方代码，替换酒馆助手里小剧场的旧 import：</div><code style="display:block;user-select:text;overflow-wrap:anywhere;">' + esc(STAGE_SCRIPT_IMPORT) + "</code>",
+      buttons: [{ text: "关闭", value: null }],
+    });
+  }
+}
+
 function renderSettingsAbout() {
   var $p = setupPage("关于与更新");
   var html = "";
@@ -18625,13 +18738,19 @@ function renderSettingsAbout() {
     value: "v" + SCRIPT_VERSION,
   });
 
-  html += _msSetHead("更新", "刷新浏览器缓存并重载脚本，获取最新版本");
+  html += _msSetHead("更新");
   html += _msSetRow({
     act: "check-update",
     id: "ms-update-script",
     icon: "fa-arrows-rotate",
     title: "检查脚本更新",
-    desc: "完成后会自动刷新页面",
+    desc: "对比当前版本与线上版本",
+  });
+  html += _msSetRow({
+    act: "copy-script-import",
+    icon: "fa-code",
+    title: "复制脚本加载代码",
+    desc: "替换酒馆助手里的旧 import，避免浏览器继续使用缓存的脚本",
   });
   html += _msSetRow({
     act: "changelog",
@@ -18671,34 +18790,52 @@ function renderSettingsAbout() {
       toast("warning", "找不到使用说明，可先重新生成");
     }
   });
+  $body.on("click.ms", "[data-set-act='copy-script-import']", copyStageScriptImport);
   $body.on("click.ms", "[data-set-act='check-update']", async function () {
-    var $row = $(this);
-    var $title = $row.find(".ms-set-title");
-    var $desc = $row.find(".ms-set-desc");
+    const $row = $(this);
+    const $title = $row.find(".ms-set-title");
+    const $desc = $row.find(".ms-set-desc");
     if ($row.data("ms-busy")) return;
     $row.data("ms-busy", true);
-    $title.html('<i class="fa-solid fa-spinner fa-spin" style="margin-right:6px;"></i>正在刷新缓存...');
+    $title.html('<i class="fa-solid fa-spinner fa-spin" style="margin-right:6px;"></i>正在检查版本...');
     try {
-      await msFetch(
-        "https://cdn.jsdelivr.net/gh/Sanjs333/stage/stage.js",
-        { cache: "reload" },
-        15000,
-      );
-      $desc.text("缓存已刷新，即将重载页面");
-      toast("success", "缓存已刷新，即将刷新页面");
-      setTimeout(function () {
-        try {
-          triggerSlash("/reload-page");
-        } catch (e2) {
-          window.location.reload();
+      const online = await fetchStageReleaseVersion();
+      const order = compareStageScriptVersions(online, SCRIPT_VERSION);
+      if (order <= 0) {
+        const message = order === 0
+          ? "当前版本与线上版本号一致（v" + online + "）"
+          : "线上版本 v" + online + "，低于当前版本";
+        $desc.text(message);
+        toast("info", message);
+        return;
+      }
+      $desc.text("发现新版本 v" + online);
+      $title.text("检查脚本更新");
+      const action = await showModal({
+        title: "发现新版本 v" + online,
+        body: '<div class="ms-modal-message">当前 v' + esc(SCRIPT_VERSION) + '，线上 v' + esc(online) + '。<br>如果酒馆助手里仍在用旧的固定地址 import，请先复制并替换加载代码，再刷新酒馆页面。</div>',
+        buttons: [
+          { text: "稍后", value: null },
+          { text: "复制加载代码", value: "copy" },
+          { text: "刷新酒馆", cls: "primary", primary: true, value: "reload" },
+        ],
+      });
+      if (action === "copy") await copyStageScriptImport();
+      if (action === "reload") {
+        if (!await flushSave()) {
+          toast("warning", "还有改动未保存，未刷新酒馆。请先保存或导出备份。");
+          return;
         }
-      }, 2000);
+        (stageStorageHost() || window).location.reload();
+      }
     } catch (e) {
-      if (isShutdownFetchError(e)) return;
-      toast("error", "更新失败: " + e.message);
+      if (_msShuttingDown) return;
+      const message = e.name === "AbortError" ? "请求超时，请重试" : e.message;
+      $desc.text("检查失败，可点击重试");
+      toast("error", "检查更新失败：" + message);
+    } finally {
       $row.data("ms-busy", false);
       $title.text("检查脚本更新");
-      $desc.text("完成后会自动刷新页面");
     }
   });
   $body.on("click.ms", "[data-set-act='changelog']", async function () {
@@ -27356,7 +27493,6 @@ function previewBdMessage(charKey, charName, year, versionData) {
         "」看看效果吗？";
     msConfirm(confirmMsg, {
       title: "预览网页祝福",
-      icon: "fa-paper-plane",
       okText: "推送预览",
     }).then(function (ok) {
       if (!ok) return;

@@ -1005,6 +1005,45 @@ function renderSettingsTransfer() {
   });
 }
 
+const STAGE_SCRIPT_RELEASE_URL = "https://sanjs333.github.io/stage/stage.js";
+const STAGE_SCRIPT_IMPORT = "import('" + STAGE_SCRIPT_RELEASE_URL + "?t=' + Date.now());";
+
+function compareStageScriptVersions(a, b) {
+  const left = a.split(".").map(Number);
+  const right = b.split(".").map(Number);
+  for (let i = 0; i < Math.max(left.length, right.length); i++) {
+    const diff = (left[i] ?? 0) - (right[i] ?? 0);
+    if (diff) return Math.sign(diff);
+  }
+  return 0;
+}
+
+async function fetchStageReleaseVersion() {
+  const response = await msFetch(
+    STAGE_SCRIPT_RELEASE_URL + "?t=" + Date.now(),
+    { cache: "no-store", credentials: "omit" },
+    15000,
+  );
+  if (!response.ok) throw new Error("HTTP " + response.status);
+  const source = await response.text();
+  const version = source.match(/^const SCRIPT_VERSION = "(\d{1,9}(?:\.\d{1,9})*)";\r?$/m)?.[1];
+  if (!version) throw new Error("未读到有效的脚本版本号");
+  return version;
+}
+
+async function copyStageScriptImport() {
+  try {
+    await copyToClipboard(STAGE_SCRIPT_IMPORT);
+    toast("success", "已复制，请替换酒馆助手里小剧场的旧 import");
+  } catch (e) {
+    await showModal({
+      title: "脚本加载代码",
+      body: '<div class="ms-modal-message">请手动复制下方代码，替换酒馆助手里小剧场的旧 import：</div><code style="display:block;user-select:text;overflow-wrap:anywhere;">' + esc(STAGE_SCRIPT_IMPORT) + "</code>",
+      buttons: [{ text: "关闭", value: null }],
+    });
+  }
+}
+
 function renderSettingsAbout() {
   var $p = setupPage("关于与更新");
   var html = "";
@@ -1016,13 +1055,19 @@ function renderSettingsAbout() {
     value: "v" + SCRIPT_VERSION,
   });
 
-  html += _msSetHead("更新", "刷新浏览器缓存并重载脚本，获取最新版本");
+  html += _msSetHead("更新");
   html += _msSetRow({
     act: "check-update",
     id: "ms-update-script",
     icon: "fa-arrows-rotate",
     title: "检查脚本更新",
-    desc: "完成后会自动刷新页面",
+    desc: "对比当前版本与线上版本",
+  });
+  html += _msSetRow({
+    act: "copy-script-import",
+    icon: "fa-code",
+    title: "复制脚本加载代码",
+    desc: "替换酒馆助手里的旧 import，避免浏览器继续使用缓存的脚本",
   });
   html += _msSetRow({
     act: "changelog",
@@ -1062,34 +1107,52 @@ function renderSettingsAbout() {
       toast("warning", "找不到使用说明，可先重新生成");
     }
   });
+  $body.on("click.ms", "[data-set-act='copy-script-import']", copyStageScriptImport);
   $body.on("click.ms", "[data-set-act='check-update']", async function () {
-    var $row = $(this);
-    var $title = $row.find(".ms-set-title");
-    var $desc = $row.find(".ms-set-desc");
+    const $row = $(this);
+    const $title = $row.find(".ms-set-title");
+    const $desc = $row.find(".ms-set-desc");
     if ($row.data("ms-busy")) return;
     $row.data("ms-busy", true);
-    $title.html('<i class="fa-solid fa-spinner fa-spin" style="margin-right:6px;"></i>正在刷新缓存...');
+    $title.html('<i class="fa-solid fa-spinner fa-spin" style="margin-right:6px;"></i>正在检查版本...');
     try {
-      await msFetch(
-        "https://cdn.jsdelivr.net/gh/Sanjs333/stage/stage.js",
-        { cache: "reload" },
-        15000,
-      );
-      $desc.text("缓存已刷新，即将重载页面");
-      toast("success", "缓存已刷新，即将刷新页面");
-      setTimeout(function () {
-        try {
-          triggerSlash("/reload-page");
-        } catch (e2) {
-          window.location.reload();
+      const online = await fetchStageReleaseVersion();
+      const order = compareStageScriptVersions(online, SCRIPT_VERSION);
+      if (order <= 0) {
+        const message = order === 0
+          ? "当前版本与线上版本号一致（v" + online + "）"
+          : "线上版本 v" + online + "，低于当前版本";
+        $desc.text(message);
+        toast("info", message);
+        return;
+      }
+      $desc.text("发现新版本 v" + online);
+      $title.text("检查脚本更新");
+      const action = await showModal({
+        title: "发现新版本 v" + online,
+        body: '<div class="ms-modal-message">当前 v' + esc(SCRIPT_VERSION) + '，线上 v' + esc(online) + '。<br>如果酒馆助手里仍在用旧的固定地址 import，请先复制并替换加载代码，再刷新酒馆页面。</div>',
+        buttons: [
+          { text: "稍后", value: null },
+          { text: "复制加载代码", value: "copy" },
+          { text: "刷新酒馆", cls: "primary", primary: true, value: "reload" },
+        ],
+      });
+      if (action === "copy") await copyStageScriptImport();
+      if (action === "reload") {
+        if (!await flushSave()) {
+          toast("warning", "还有改动未保存，未刷新酒馆。请先保存或导出备份。");
+          return;
         }
-      }, 2000);
+        (stageStorageHost() || window).location.reload();
+      }
     } catch (e) {
-      if (isShutdownFetchError(e)) return;
-      toast("error", "更新失败: " + e.message);
+      if (_msShuttingDown) return;
+      const message = e.name === "AbortError" ? "请求超时，请重试" : e.message;
+      $desc.text("检查失败，可点击重试");
+      toast("error", "检查更新失败：" + message);
+    } finally {
       $row.data("ms-busy", false);
       $title.text("检查脚本更新");
-      $desc.text("完成后会自动刷新页面");
     }
   });
   $body.on("click.ms", "[data-set-act='changelog']", async function () {

@@ -524,7 +524,6 @@ function previewBdMessage(charKey, charName, year, versionData) {
         "」看看效果吗？";
     msConfirm(confirmMsg, {
       title: "预览网页祝福",
-      icon: "fa-paper-plane",
       okText: "推送预览",
     }).then(function (ok) {
       if (!ok) return;

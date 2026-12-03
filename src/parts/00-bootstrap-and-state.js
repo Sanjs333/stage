@@ -2,7 +2,12 @@ const STORAGE_KEY = "miniStage_data";
 const PANEL_ID = "mini-stage-panel";
 const STYLE_ID = "mini-stage-styles";
 const SUBGROUP_NONE = "_nosub";
-const SCRIPT_VERSION = "3.9";
+const SCRIPT_VERSION = "3.9.0";
+/*! Paper Plane (Solid), Font Awesome Free 6.7.2, copyright 2024 Fonticons, Inc. (https://fontawesome.com).
+ * CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Inline sizing and accessibility attributes added; path unchanged. */
+const STAGE_SEND_ICON =
+  '<svg class="ms-send-icon" viewBox="0 0 512 512" width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false">' +
+  '<path d="M498.1 5.6c10.1 7 15.4 19.1 13.5 31.2l-64 416c-1.5 9.7-7.4 18.2-16 23s-18.9 5.4-28 1.6L284 427.7l-68.5 74.1c-8.9 9.7-22.9 12.9-35.2 8.1S160 493.2 160 480l0-83.6c0-4 1.5-7.8 4.2-10.8L331.8 202.8c5.8-6.3 5.6-16-.4-22s-15.7-6.4-22-.7L106 360.8 17.7 316.6C7.1 311.3 .3 300.7 0 288.9s5.9-22.8 16.1-28.7l448-256c10.7-6.1 23.9-5.5 34 1.4z"/></svg>';
 const GROUP_COLORS = [
   "#D6A2A2",
   "#DDAA90",
@@ -407,22 +412,46 @@ function resetStageOverlayFit(panel) {
 
 function fitStageFloatingOverlay(panel, outerHeight) {
   resetStageOverlayFit(panel);
-  if (panel.matches(".ms-panel-fullscreen,.ms-collapsed,.ms-focus-mode,.ms-fs-editor-mode,.ms-bd-editor-mode,.ms-modal-expand-mode") || !panel.offsetHeight) return;
+  if (
+    panel.matches(
+      ".ms-panel-fullscreen,.ms-collapsed,.ms-focus-mode,.ms-fs-editor-mode,.ms-bd-editor-mode,.ms-modal-expand-mode",
+    ) ||
+    !panel.offsetHeight
+  )
+    return;
   const band = msGetVisibleBand(panel);
   const style = getComputedStyle(panel);
   const zoom = parseFloat(style.zoom) || 1;
   const gutter = 6;
-  const limit = band.height > 2 * gutter ? Math.floor((band.height - 2 * gutter) / zoom) : outerHeight;
+  const limit =
+    band.height > 2 * gutter
+      ? Math.floor((band.height - 2 * gutter) / zoom)
+      : outerHeight;
   const desired = Math.min(Math.ceil(outerHeight), limit);
   if (desired > panel.offsetHeight) {
-    const box = style.boxSizing === "border-box" ? 0 : panel.offsetHeight - panel.clientHeight +
-      parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
-    panel.style.setProperty("--ms-overlay-panel-height", Math.max(0, desired - box) + "px");
+    const box =
+      style.boxSizing === "border-box"
+        ? 0
+        : panel.offsetHeight -
+          panel.clientHeight +
+          parseFloat(style.paddingTop) +
+          parseFloat(style.paddingBottom);
+    panel.style.setProperty(
+      "--ms-overlay-panel-height",
+      Math.max(0, desired - box) + "px",
+    );
   }
   if (band.height <= 2 * gutter) return;
   const rect = panel.getBoundingClientRect();
-  const top = Math.max(band.top + gutter, Math.min(rect.top, band.top + band.height - gutter - rect.height));
-  if (Math.abs(top - rect.top) > 0.5) panel.style.setProperty("--ms-overlay-panel-shift", (top - rect.top) / zoom + "px");
+  const top = Math.max(
+    band.top + gutter,
+    Math.min(rect.top, band.top + band.height - gutter - rect.height),
+  );
+  if (Math.abs(top - rect.top) > 0.5)
+    panel.style.setProperty(
+      "--ms-overlay-panel-shift",
+      (top - rect.top) / zoom + "px",
+    );
 }
 
 function watchStageOverlayLayout(panel, overlay, layout) {
@@ -438,10 +467,19 @@ function watchStageOverlayLayout(panel, overlay, layout) {
     zoom = getComputedStyle(panel).zoom;
   }
   function schedule() {
-    if (!raf) raf = win.requestAnimationFrame(() => { raf = 0; update(); });
+    if (!raf)
+      raf = win.requestAnimationFrame(() => {
+        raf = 0;
+        update();
+      });
   }
   const resize = new ResizeObserver(() => {
-    if (panel.clientWidth !== width || panel.clientHeight !== height || getComputedStyle(panel).zoom !== zoom) schedule();
+    if (
+      panel.clientWidth !== width ||
+      panel.clientHeight !== height ||
+      getComputedStyle(panel).zoom !== zoom
+    )
+      schedule();
   });
   const removal = new MutationObserver(() => {
     if (overlay.parentElement === panel && panel.isConnected) return;
@@ -451,7 +489,12 @@ function watchStageOverlayLayout(panel, overlay, layout) {
     win.removeEventListener("resize", schedule);
     vv?.removeEventListener("resize", schedule);
     vv?.removeEventListener("scroll", schedule);
-    if (!panel.querySelector(":scope > .ms-fit-panel, :scope > .ms-bi-group-popup")) resetStageOverlayFit(panel);
+    if (
+      !panel.querySelector(
+        ":scope > .ms-fit-panel, :scope > .ms-bi-group-popup",
+      )
+    )
+      resetStageOverlayFit(panel);
   });
   update();
   resize.observe(panel);
@@ -473,7 +516,11 @@ function showModal(opts) {
     var didExpandForModal = false;
     var savedPosForModal = null;
     var viewName = currentView()?.name || "";
-    var fitImportModal = !$p.hasClass("ms-collapsed") && (viewName === "import-menu" || viewName === "library-organize" || /^batch-import(?:-|$)/.test(viewName));
+    var fitImportModal =
+      !$p.hasClass("ms-collapsed") &&
+      (viewName === "import-menu" ||
+        viewName === "library-organize" ||
+        /^batch-import(?:-|$)/.test(viewName));
     function expandPanelForModal() {
       if (didExpandForModal) return;
       if (
@@ -484,7 +531,8 @@ function showModal(opts) {
         $p.hasClass("ms-fs-editor-mode")
       )
         return;
-      if ($p[0].getAttribute("data-ms-kb") === "2") clearPanelSoftKeyboardClamp($p[0]);
+      if ($p[0].getAttribute("data-ms-kb") === "2")
+        clearPanelSoftKeyboardClamp($p[0]);
       savedPosForModal = {
         left: $p[0].style.getPropertyValue("left"),
         top: $p[0].style.getPropertyValue("top"),
@@ -549,7 +597,9 @@ function showModal(opts) {
     });
     if (buttons.length) footerHtml += "</div>";
     var html =
-      '<div class="ms-modal-overlay' + (fitImportModal ? ' ms-fit-panel' : '') + '"><div class="ms-modal" style="' +
+      '<div class="ms-modal-overlay' +
+      (fitImportModal ? " ms-fit-panel" : "") +
+      '"><div class="ms-modal" style="' +
       (opts.modalStyle || "") +
       '">' +
       headerHtml +
@@ -568,7 +618,8 @@ function showModal(opts) {
       const modal = overlay.querySelector(".ms-modal");
       fitModalLayout = watchStageOverlayLayout(panel, overlay, () => {
         overlay.classList.add("ms-measuring");
-        const height = modal.offsetHeight + 24 + panel.offsetHeight - panel.clientHeight;
+        const height =
+          modal.offsetHeight + 24 + panel.offsetHeight - panel.clientHeight;
         overlay.classList.remove("ms-measuring");
         fitStageFloatingOverlay(panel, height);
       });
@@ -1241,7 +1292,9 @@ function getParentWindowSafe() {
 }
 
 function getThemeScopeStyle(win) {
-  return win.getComputedStyle(win.document.body || win.document.documentElement);
+  return win.getComputedStyle(
+    win.document.body || win.document.documentElement,
+  );
 }
 
 function getThemeVarWin() {
@@ -1706,7 +1759,11 @@ function syncThemeBackground(inheritedBodyColor = "") {
         b = _bgParsed.b,
         a = _bgParsed.a;
       var minAlpha = 0.75;
-      var _bgLuma = (0.2126 * parseInt(r, 10) + 0.7152 * parseInt(g, 10) + 0.0722 * parseInt(b, 10)) / 255;
+      var _bgLuma =
+        (0.2126 * parseInt(r, 10) +
+          0.7152 * parseInt(g, 10) +
+          0.0722 * parseInt(b, 10)) /
+        255;
       var _fgLuma = null;
       try {
         if (samples.length > 0) {
@@ -1744,9 +1801,19 @@ function syncStageTheme() {
   if (!panel) return;
   const themeWin = getThemeVarWin();
   // Theme variables inherit in the tavern document, but not across an iframe boundary.
-  const names = ["BlurTint", "Border", "Em", "Fav", "Quote", "Shadow", "Underline"];
-  const theme = themeWin.document !== panel.ownerDocument
-    ? getThemeScopeStyle(themeWin) : null;
+  const names = [
+    "BlurTint",
+    "Border",
+    "Em",
+    "Fav",
+    "Quote",
+    "Shadow",
+    "Underline",
+  ];
+  const theme =
+    themeWin.document !== panel.ownerDocument
+      ? getThemeScopeStyle(themeWin)
+      : null;
   names.forEach(function (name) {
     const key = "--SmartTheme" + name + "Color";
     const value = theme?.getPropertyValue(key).trim();
@@ -1815,7 +1882,10 @@ function applyUICustomization() {
     var zoomScale = String(data.settings.uiFontSize / 14);
     el.style.setProperty("zoom", zoomScale);
     el.style.setProperty("--ms-ui-zoom", zoomScale);
-    el.style.setProperty("--ms-ui-panel-width", data.settings.uiPanelWidth + "px");
+    el.style.setProperty(
+      "--ms-ui-panel-width",
+      data.settings.uiPanelWidth + "px",
+    );
     el.style.setProperty(
       "max-height",
       data.settings.uiPanelHeight + "vh",
@@ -1947,7 +2017,10 @@ function syncThemeColors() {
         $p[0].style.setProperty("--ms-themed-input-image", style.bgImage);
         $p[0].style.setProperty("--ms-themed-input-bg-size", style.bgSize);
         $p[0].style.setProperty("--ms-themed-input-bg-repeat", style.bgRepeat);
-        $p[0].style.setProperty("--ms-themed-input-bg-position", style.bgPosition);
+        $p[0].style.setProperty(
+          "--ms-themed-input-bg-position",
+          style.bgPosition,
+        );
       }
       if (style.border)
         $p[0].style.setProperty("--ms-themed-input-border", style.border);
