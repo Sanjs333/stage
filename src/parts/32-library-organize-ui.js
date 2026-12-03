@@ -322,6 +322,7 @@ function confirmStageLibraryOrganize(rows) {
   const folder = rows.some((row) => !row.folderId && scopes.get(row.groupId).folders.length);
   const series = rows.some((row) => !row.series.trim() && scopes.get(row.groupId).series.length);
   const newSeries = rows.some((row) => !row.series.trim() && scopes.get(row.groupId).seriesEligible);
+  const prefix = "ms-lo";
   const switches = [
     ["folders", "建议文件夹", "只匹配各自分组内的文件夹，不替换已有设置。", folder],
     ["series", "建议已有系列", "只匹配各自分组内的系列，不替换已有设置。", series],
@@ -330,23 +331,22 @@ function confirmStageLibraryOrganize(rows) {
   return showModal({
     title: `AI 整理 · ${rows.length} 条`, iconType: "question", submitOnEnter: false, cancelValue: null,
     body: `<div class="ms-modal-message">所选剧场会发送给酒馆当前连接的 API 模型，整理后先预览，不会直接修改原剧场。</div>
-      <div class="ms-bi-recognize-options" role="group" aria-label="整理选项">
-        ${switches.map(([key, title, desc, available]) => _msSetRow({title, desc, sw: `ms-lo-${key}`, disabled: !available})).join("")}
-        ${renderBatchStageAiTags(tags)}
-      </div>
+      ${renderStageAiOrganizeOptions(prefix, switches, tags)}
       <div class="ms-field ms-bi-ai-notes"><label for="ms-lo-notes">对剧场内容的额外整理要求（可选）</label>
         <div class="ms-import-opt-desc" id="ms-lo-notes-help">注意：填写此项时，模型会改写剧场提示词内容。留空则保留原文。</div>
         <textarea id="ms-lo-notes" class="ms-modal-textarea" rows="2" aria-describedby="ms-lo-notes-help" placeholder="例如：精简重复段落，保留角色设定"></textarea></div>
       <div class="ms-import-opt-desc ms-bi-ai-error" id="ms-lo-error" role="alert"></div>`,
     onShow: ($modal, _close, fit) => bindBatchStageAiTags($modal, fit),
     buttons: [{text: "取消", value: null}, {text: "开始整理", primary: true, cls: "primary", action: ($modal) => {
-      const checked = (key) => $modal.find("#" + key).prop("checked") === true;
+      const {preferences, tags: selectedTags} = readStageAiOrganizeOptions($modal, prefix, switches, tags);
       const plan = planStageLibraryOrganize(rows, {
-        scopes, tags: checked("ms-batch-recognize-tags") ? tags.filter((_, i) => checked(`ms-batch-ai-tag-${i}`)) : [],
-        sendFolders: folder && checked("ms-lo-folders"), sendSeries: series && checked("ms-lo-series"),
-        allowNewSeries: newSeries && checked("ms-lo-new-series"), notes: String($modal.find("#ms-lo-notes").val() || "").trim(),
+        scopes, tags: selectedTags, sendFolders: preferences.folders === true, sendSeries: preferences.series === true,
+        allowNewSeries: preferences["new-series"] === true, notes: String($modal.find("#ms-lo-notes").val() || "").trim(),
       });
-      if (!plan.issue) return plan;
+      if (!plan.issue) {
+        rememberStageAiOrganizePreferences(preferences);
+        return plan;
+      }
       $modal.find("#ms-lo-error").text("请开启一项可用的整理选项，或填写正文整理要求。未发送请求。");
       return false;
     }}],

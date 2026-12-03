@@ -33362,19 +33362,52 @@ function batchStageLocalSuggestions(session, selected, withSources = false) {
   return {rows, groupId, choices: {...choices, canSuggestTitles: rows.some(batchStageDraftNeedsTitle)}};
 }
 
-function renderBatchStageAiTags(tags) {
+function stageAiOrganizePreferences() {
+  const saved = data.settings.aiOrganizePreferences;
+  return stageIsObject(saved) ? saved : {};
+}
+
+function rememberStageAiOrganizePreferences(changes) {
+  const previous = stageAiOrganizePreferences();
+  const next = {...previous, ...changes};
+  if (JSON.stringify(previous) === JSON.stringify(next)) return;
+  data.settings.aiOrganizePreferences = next;
+  saveData();
+}
+
+function readStageAiOrganizeOptions($modal, prefix, switches, tags) {
+  const checked = (id) => $modal.find(`#${id}`).prop("checked") === true;
+  const preferences = Object.fromEntries(switches.filter(([, , , available]) => available)
+    .map(([key]) => [key, checked(`${prefix}-${key}`)]));
+  const sendTags = tags.length > 0 && checked("ms-batch-recognize-tags");
+  const selected = tags.filter((_, i) => checked(`ms-batch-ai-tag-${i}`));
+  if (tags.length) Object.assign(preferences, {sendTags, tagIds: selected.map(({id}) => id)});
+  return {preferences, sendTags, tags: sendTags ? selected : []};
+}
+
+function renderStageAiOrganizeOptions(prefix, switches, tags) {
+  const prefs = stageAiOrganizePreferences();
+  return `<div class="ms-bi-recognize-options" role="group" aria-label="整理选项">${switches.map(([key, title, desc, available]) => _msSetRow({
+    title, desc, sw: `${prefix}-${key}`, on: available && prefs[key] === true, disabled: !available,
+  })).join("")}${renderBatchStageAiTags(tags, prefs)}</div>`;
+}
+
+function renderBatchStageAiTags(tags, prefs) {
   const toggle = `ms-batch-recognize-tags`;
   const total = tags.length;
-  const row = _msSetRow({title: "发送已有标签", sw: toggle, disabled: !total,
+  const remembered = Array.isArray(prefs.tagIds) ? new Set(prefs.tagIds) : null;
+  const selected = tags.map(({id}) => !remembered || remembered.has(id));
+  const count = selected.filter(Boolean).length;
+  const row = _msSetRow({title: "发送已有标签", sw: toggle, on: total > 0 && prefs.sendTags === true, disabled: !total,
     desc: total ? "「通用」等泛用标签不发送" : "暂无可发送的内容标签",
-    value: total ? `<button type="button" class="ms-tbtn ms-bi-ai-tag-disclosure" aria-controls="ms-batch-ai-tag-panel" aria-expanded="false" aria-label="选择发送的标签，已选 ${total} / ${total}">
-      <span>${total}/${total}</span><i class="fa-solid fa-angle-down" aria-hidden="true"></i></button>` : "",
+    value: total ? `<button type="button" class="ms-tbtn ms-bi-ai-tag-disclosure" aria-controls="ms-batch-ai-tag-panel" aria-expanded="false" aria-label="选择发送的标签，已选 ${count} / ${total}">
+      <span>${count}/${total}</span><i class="fa-solid fa-angle-down" aria-hidden="true"></i></button>` : "",
   });
   if (!total) return row;
   return row + `<div id="ms-batch-ai-tag-panel" class="ms-bi-ai-tag-panel" hidden>
     <div class="ms-bi-ai-tag-tools"><button type="button" class="ms-tbtn" data-batch-ai-tags="all">全选</button><button type="button" class="ms-tbtn" data-batch-ai-tags="none">清空</button></div>
     <div class="ms-tag-row ms-bi-ai-tag-list" role="group" aria-label="选择要发送的标签">${tags.map(({name}, i) => `<label class="ms-tag-toggle ms-bi-ai-tag">
-      <input type="checkbox" id="ms-batch-ai-tag-${i}" checked><i class="fa-solid fa-check" aria-hidden="true"></i><span>${esc(name)}</span></label>`).join("")}</div>
+      <input type="checkbox" id="ms-batch-ai-tag-${i}"${selected[i] ? " checked" : ""}><i class="fa-solid fa-check" aria-hidden="true"></i><span>${esc(name)}</span></label>`).join("")}</div>
   </div>`;
 }
 
@@ -33404,20 +33437,15 @@ function bindBatchStageAiTags($modal, fitLayout) {
 function confirmBatchStageAi({recognize = false, offerPreview = false, batch, groupName, choices, makePlan}) {
   const groupLabel = `「${esc(groupName)}」`;
   const noEligibleSeries = "当前归属没有可整理系列的条目";
-  const fields = [
-    {key: "folders", title: "建议文件夹", desc: `仅使用${groupLabel}中已有的文件夹`},
-    {key: "series", title: "建议已有系列", desc: !choices.seriesEligible ? noEligibleSeries : choices.series.length ?
-      `发送${groupLabel}中可匹配的已有系列` : `${groupLabel}中暂无可推荐的已有系列`},
+  const prefix = "ms-batch-recognize";
+  const allowTitle = recognize || choices.canSuggestTitles;
+  const switches = [
+    ...allowTitle ? [["new-title", "为缺少标题的条目起标题", "只补标题，不替换已有标题", true]] : [],
+    ...choices.folders.length ? [["folders", "建议文件夹", `仅使用${groupLabel}中已有的文件夹`, true]] : [],
+    ["series", "建议已有系列", !choices.seriesEligible ? noEligibleSeries : choices.series.length ?
+      `发送${groupLabel}中可匹配的已有系列` : `${groupLabel}中暂无可推荐的已有系列`, choices.series.length > 0],
+    ["new-series", "允许建议新系列", choices.seriesEligible ? "可与已有系列同时开启，没有合适的已有系列时按剧情或设定建议" : noEligibleSeries, choices.seriesEligible],
   ];
-  const switches = fields.filter(({key}) => key === "series" || choices[key].length).map(({key, title, desc}) => _msSetRow({
-    title, desc, sw: `ms-batch-recognize-${key}`, disabled: !choices[key].length,
-  })).join("") + _msSetRow({
-    title: "允许建议新系列", sw: "ms-batch-recognize-new-series", disabled: !choices.seriesEligible,
-    desc: choices.seriesEligible ? "可与已有系列同时开启，没有合适的已有系列时按剧情或设定建议" : noEligibleSeries,
-  });
-  const titleSwitch = recognize || choices.canSuggestTitles ? _msSetRow({
-    title: "为缺少标题的条目起标题", sw: "ms-batch-recognize-new-title", desc: "只补标题，不替换已有标题",
-  }) : "";
   const message = recognize ? "待识别的内容会发送给酒馆当前连接的API模型，由AI辅助整理。" :
     (offerPreview ? "已识别出剧场条目，可以直接预览。" : "") + "开始整理后，内容会发送给酒馆当前连接的API模型。";
   return showModal({
@@ -33427,7 +33455,7 @@ function confirmBatchStageAi({recognize = false, offerPreview = false, batch, gr
       batch.rows ? `按所选选项整理最多 ${batch.rows} 条已有草稿` : "",
     ].filter(Boolean).join("，")}。同一次请求返回。</div>${batch.pendingJson ?
       `<div class="ms-import-opt-desc">${batch.pendingJson} 份 JSON 尚未映射，不会随本次发送。若要一起整理，请先完成映射。</div>` : ""}` : ""}
-      <div class="ms-bi-recognize-options" role="group" aria-label="整理选项">${titleSwitch}${switches}${renderBatchStageAiTags(choices.tags)}</div>
+      ${renderStageAiOrganizeOptions(prefix, switches, choices.tags)}
       <div class="ms-field ms-bi-ai-notes"><label for="ms-batch-ai-notes">对剧场内容的额外整理要求（可选）</label>
         <div class="ms-import-opt-desc" id="ms-batch-ai-notes-help">注意：填写此项时，模型会改写剧场提示词内容。留空则保留原文。</div>
         <textarea id="ms-batch-ai-notes" class="ms-modal-textarea" rows="2" aria-describedby="ms-batch-ai-notes-help" placeholder="例如：精简重复段落，保留角色设定"></textarea></div>
@@ -33436,14 +33464,17 @@ function confirmBatchStageAi({recognize = false, offerPreview = false, batch, gr
     buttons: [
       {text: offerPreview ? "直接预览" : "取消", value: null},
       {text: batch || offerPreview ? "开始整理" : recognize ? "开始识别" : "获取建议", primary: true, cls: "primary", action: ($modal) => {
-        const chosen = Object.fromEntries(fields.map(({key}) => [key, $modal.find(`#ms-batch-recognize-${key}`).prop("checked") ? choices[key] : []]));
-        const sendTags = $modal.find("#ms-batch-recognize-tags").prop("checked") === true;
-        chosen.tags = sendTags ? choices.tags.filter((_, i) => $modal.find(`#ms-batch-ai-tag-${i}`).prop("checked")) : [];
-        chosen.allowNewSeries = choices.seriesEligible && $modal.find("#ms-batch-recognize-new-series").prop("checked") === true;
-        chosen.allowNewTitle = (recognize || choices.canSuggestTitles) && $modal.find("#ms-batch-recognize-new-title").prop("checked") === true;
+        const {preferences, sendTags, tags} = readStageAiOrganizeOptions($modal, prefix, switches, choices.tags);
+        const chosen = {
+          folders: preferences.folders ? choices.folders : [], series: preferences.series ? choices.series : [], tags,
+          allowNewSeries: preferences["new-series"] === true, allowNewTitle: preferences["new-title"] === true,
+        };
         const notes = String($modal.find("#ms-batch-ai-notes").val() || "").trim();
         const plan = makePlan(chosen, notes);
-        if (!plan.issue) return {plan, ...chosen};
+        if (!plan.issue) {
+          rememberStageAiOrganizePreferences(preferences);
+          return {plan, ...chosen};
+        }
         const error = recognize ? "没有可识别的内容。未发送请求。" : sendTags && !chosen.tags.length ?
           "请选择要发送的标签，或开启其他整理选项。未发送请求。" : "请开启一项整理建议，或填写正文整理要求。未发送请求。";
         $modal.find("#ms-batch-recognize-error").text(error);
@@ -34953,6 +34984,7 @@ function confirmStageLibraryOrganize(rows) {
   const folder = rows.some((row) => !row.folderId && scopes.get(row.groupId).folders.length);
   const series = rows.some((row) => !row.series.trim() && scopes.get(row.groupId).series.length);
   const newSeries = rows.some((row) => !row.series.trim() && scopes.get(row.groupId).seriesEligible);
+  const prefix = "ms-lo";
   const switches = [
     ["folders", "建议文件夹", "只匹配各自分组内的文件夹，不替换已有设置。", folder],
     ["series", "建议已有系列", "只匹配各自分组内的系列，不替换已有设置。", series],
@@ -34961,23 +34993,22 @@ function confirmStageLibraryOrganize(rows) {
   return showModal({
     title: `AI 整理 · ${rows.length} 条`, iconType: "question", submitOnEnter: false, cancelValue: null,
     body: `<div class="ms-modal-message">所选剧场会发送给酒馆当前连接的 API 模型，整理后先预览，不会直接修改原剧场。</div>
-      <div class="ms-bi-recognize-options" role="group" aria-label="整理选项">
-        ${switches.map(([key, title, desc, available]) => _msSetRow({title, desc, sw: `ms-lo-${key}`, disabled: !available})).join("")}
-        ${renderBatchStageAiTags(tags)}
-      </div>
+      ${renderStageAiOrganizeOptions(prefix, switches, tags)}
       <div class="ms-field ms-bi-ai-notes"><label for="ms-lo-notes">对剧场内容的额外整理要求（可选）</label>
         <div class="ms-import-opt-desc" id="ms-lo-notes-help">注意：填写此项时，模型会改写剧场提示词内容。留空则保留原文。</div>
         <textarea id="ms-lo-notes" class="ms-modal-textarea" rows="2" aria-describedby="ms-lo-notes-help" placeholder="例如：精简重复段落，保留角色设定"></textarea></div>
       <div class="ms-import-opt-desc ms-bi-ai-error" id="ms-lo-error" role="alert"></div>`,
     onShow: ($modal, _close, fit) => bindBatchStageAiTags($modal, fit),
     buttons: [{text: "取消", value: null}, {text: "开始整理", primary: true, cls: "primary", action: ($modal) => {
-      const checked = (key) => $modal.find("#" + key).prop("checked") === true;
+      const {preferences, tags: selectedTags} = readStageAiOrganizeOptions($modal, prefix, switches, tags);
       const plan = planStageLibraryOrganize(rows, {
-        scopes, tags: checked("ms-batch-recognize-tags") ? tags.filter((_, i) => checked(`ms-batch-ai-tag-${i}`)) : [],
-        sendFolders: folder && checked("ms-lo-folders"), sendSeries: series && checked("ms-lo-series"),
-        allowNewSeries: newSeries && checked("ms-lo-new-series"), notes: String($modal.find("#ms-lo-notes").val() || "").trim(),
+        scopes, tags: selectedTags, sendFolders: preferences.folders === true, sendSeries: preferences.series === true,
+        allowNewSeries: preferences["new-series"] === true, notes: String($modal.find("#ms-lo-notes").val() || "").trim(),
       });
-      if (!plan.issue) return plan;
+      if (!plan.issue) {
+        rememberStageAiOrganizePreferences(preferences);
+        return plan;
+      }
       $modal.find("#ms-lo-error").text("请开启一项可用的整理选项，或填写正文整理要求。未发送请求。");
       return false;
     }}],
