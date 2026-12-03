@@ -1,15 +1,95 @@
-function renderEdit(v) {
-  if (v.promptId && !getPrompt(v.promptId)) {
+function buildStageGroupPickerTrigger(g, sg, name = "未分组") {
+  var h = g
+    ? '<span class="ms-gp-trig-dot" style="background:' +
+      escAttr(g.color || "#888") +
+      ';"></span>'
+    : '<span class="ms-gp-trig-dot none"></span>';
+  h +=
+    '<span class="ms-gp-trig-main"><span class="ms-gp-trig-name">' +
+    esc(g ? g.name : name) +
+    "</span>";
+  if (sg) {
+    h +=
+      '<span class="ms-gp-trig-sub" title="文件夹：' +
+      escAttr(sg.name) +
+      '"><i class="fa-solid fa-folder"></i><span>' +
+      esc(sg.name) +
+      "</span></span>";
+  }
+  h += '</span><i class="fa-solid fa-angle-down ms-gp-trig-chev"></i>';
+  return h;
+}
+
+function buildStageGroupPickerPopup(groupsOnly = false, canCreate = true) {
+  var title = groupsOnly ? "选择分组" : "选择分组 / 文件夹";
+  var placeholder = groupsOnly ? "搜索分组..." : "搜索分组或文件夹...";
+  return (
+    '<div id="ms-gp-popup"' + (groupsOnly ? ' class="ms-bi-group-popup"' : "") + ' role="dialog" aria-label="' + title + '">' +
+      '<div class="ms-gp-head"><div class="ms-gp-head-t"><i class="fa-solid fa-layer-group"></i>' + title + '</div>' +
+      '<span class="ms-gp-head-n" id="ms-gp-summary"></span>' +
+      '<button type="button" class="ms-gp-x" id="ms-gp-close" title="关闭"><i class="fa-solid fa-xmark"></i></button></div>' +
+      '<div class="ms-gp-searchwrap"><input type="text" class="ms-gp-search" id="ms-gp-search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" inputmode="search" enterkeyhint="search" placeholder="' + placeholder + '"></div>' +
+      '<div class="ms-gp-list" id="ms-gp-list"></div>' +
+      (canCreate ? '<div class="ms-gp-foot"><button type="button" class="ms-gp-newgroup" id="ms-gp-newgroup"><i class="fa-solid fa-plus"></i>新建分组</button></div>' : "") +
+      "</div>"
+  );
+}
+
+function positionStageGroupPicker($p, $trig) {
+  const pop = $p.find("#ms-gp-popup")[0];
+  const trigger = $trig[0];
+  const panel = $p[0];
+  if (!pop || !trigger) return;
+  const list = pop.querySelector("#ms-gp-list");
+  // DOM rects include the panel's zoom. The popup uses layout coordinates in the panel's padding box.
+  const zoom = parseFloat(getComputedStyle(panel).zoom) || 1;
+  function anchor() {
+    const p = panel.getBoundingClientRect();
+    const t = trigger.getBoundingClientRect();
+    return {
+      top: (t.top - p.top) / zoom - panel.clientTop,
+      bottom: (t.bottom - p.top) / zoom - panel.clientTop,
+      left: (t.left - p.left) / zoom - panel.clientLeft,
+      width: t.width / zoom,
+    };
+  }
+  const edge = 6;
+  const gap = 5;
+  let box = anchor();
+  pop.style.width = Math.max(0, Math.min(box.width, panel.clientWidth - 2 * edge)) + "px";
+  list.style.removeProperty("max-height");
+  if (pop.classList.contains("ms-bi-group-popup")) {
+    fitStageFloatingOverlay(panel, box.bottom + gap + pop.offsetHeight + edge + panel.offsetHeight - panel.clientHeight);
+    box = anchor();
+    pop.style.width = Math.max(0, Math.min(box.width, panel.clientWidth - 2 * edge)) + "px";
+  }
+  const below = panel.clientHeight - box.bottom - gap - edge;
+  const above = box.top - gap - edge;
+  const openUp = pop.offsetHeight > below && above > below;
+  const chrome = pop.offsetHeight - list.offsetHeight;
+  const room = Math.min(panel.clientHeight - 2 * edge, Math.max(openUp ? above : below, chrome + Math.min(48, list.offsetHeight)));
+  if (pop.offsetHeight > room) list.style.maxHeight = Math.max(0, room - chrome) + "px";
+  const top = openUp ? box.top - pop.offsetHeight - gap : box.bottom + gap;
+  pop.style.top = Math.max(edge, Math.min(top, panel.clientHeight - pop.offsetHeight - edge)) + "px";
+  pop.style.left = Math.max(edge, Math.min(box.left, panel.clientWidth - pop.offsetWidth - edge)) + "px";
+}
+
+// Draft adapters reuse the form and pickers, not the standalone edit lifecycle.
+function renderEdit(v, draftMode = null) {
+  if (!draftMode && v.promptId && !getPrompt(v.promptId)) {
     toast("warning", "这条剧场不存在了，可能已被删除");
     navigateBack();
     return;
   }
-  var pr = v.promptId ? getPrompt(v.promptId) : null,
+  const pendingGroup = draftMode?.pendingGroup;
+  const resolveGroup = (id) => id && id === pendingGroup?.id ? pendingGroup : id ? getGroup(id) : null;
+  const renderEditMarkdown = draftMode?.renderMarkdown || renderMd;
+  var pr = draftMode ? draftMode.prompt : v.promptId ? getPrompt(v.promptId) : null,
     isNew = !pr;
   const title = isNew ? "" : pr.title,
     content = isNew ? "" : pr.content;
   const groupId = isNew ? v.defaultGroupId || "" : pr.groupId || "";
-  const g = groupId ? getGroup(groupId) : null;
+  const g = resolveGroup(groupId);
   var editSubGroupId = isNew ? v.defaultSubGroupId || null : pr.subGroupId || null;
   var _lastEditGid = groupId;
   const author = isNew
@@ -19,7 +99,7 @@ function renderEdit(v) {
     : pr.author || "";
   const series = isNew ? v.defaultSeries || "" : pr.series || "";
   const promptTags = isNew ? [] : pr.tags || [];
-  if (!v._savedEditState && !v._draftChecked) {
+  if (!draftMode && !v._savedEditState && !v._draftChecked) {
     v._draftChecked = true;
     var draft = loadDraft();
     if (
@@ -44,35 +124,37 @@ function renderEdit(v) {
     }
   }
 
-  editDirty = false;
-  editSnapshot = JSON.stringify({
-    title,
-    content,
-    groupId,
-    author,
-    series,
-    tags: promptTags,
-    character: isNew ? v.defaultCharacter || "" : pr.character || "",
-    subGroupId: editSubGroupId,
-  });
-  var $p = setupPage(
-    isNew ? "新建小剧场" : "编辑",
-    isNew ? "新建小剧场" : "编辑小剧场",
-  );
+  if (!draftMode) {
+    editDirty = false;
+    editSnapshot = JSON.stringify({
+      title,
+      content,
+      groupId,
+      author,
+      series,
+      tags: promptTags,
+      character: isNew ? v.defaultCharacter || "" : pr.character || "",
+      subGroupId: editSubGroupId,
+    });
+  }
+  const pageTitle = draftMode ? "编辑导入条目" : isNew ? "新建小剧场" : "编辑小剧场";
+  var $p = setupPage(isNew || draftMode ? pageTitle : "编辑", pageTitle);
+  if (draftMode) $p.find("#ms-count").text("导入预览");
   var _editInitialTitleText = isNew ? "新建小剧场" : pr.title || "未命名";
   $p.find("#ms-toolbar").html(
-    '<button class="ms-hbtn" id="ms-go-back"><i class="fa-solid fa-angle-left"></i></button>' +
+    (draftMode
+      ? '<button type="button" class="ms-hbtn" id="ms-edit-draft-back" title="返回预览" aria-label="返回预览"><i class="fa-solid fa-angle-left"></i></button>'
+      : '<button class="ms-hbtn" id="ms-go-back"><i class="fa-solid fa-angle-left"></i></button>') +
       '<span class="ms-edit-current-title" id="ms-edit-current-title" style="flex:1;min-width:0;font-size:13px;font-weight:600;color:var(--SmartThemeBodyColor,#ddd);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6px;">' +
       esc(_editInitialTitleText) +
       "</span>",
   );
   var editCharacter = isNew ? v.defaultCharacter || "" : pr.character || "";
-  var editCharacterIsLost = editCharacter && !isLocalCharKey(editCharacter);
   function buildCharBindUI() {
     var curKey = getCurrentCharKeySafe();
     var curName = curKey ? getCharDisplayName(curKey) : "";
     var h = "";
-    if (editCharacter && editCharacterIsLost) {
+    if (editCharacter && !isLocalCharKey(editCharacter)) {
       var lostName = String(editCharacter).replace(/\.[^.]+$/, "");
       h +=
         '<span class="ms-tag-toggle" style="background:rgba(var(--ms-danger-rgb),0.15);color:var(--ms-danger);border-color:var(--ms-danger);cursor:default;" title="本地找不到这张卡，建议去「失联角色」处理"><i class="fa-solid fa-user-slash" style="margin-right:3px;"></i>失联：' +
@@ -80,8 +162,7 @@ function renderEdit(v) {
         "</span>";
       h +=
         '<button class="ms-tbtn" id="ms-char-unbind" style="padding:3px 8px;font-size:11px;"><i class="fa-solid fa-xmark"></i> 解绑</button>';
-    }
-    if (editCharacter) {
+    } else if (editCharacter) {
       var bn = getCharDisplayName(editCharacter);
       var bnTip = String(editCharacter).replace(/\.[^.]+$/, "");
       var _editAp = getCharAvatarPathSafe(editCharacter);
@@ -182,27 +263,9 @@ function renderEdit(v) {
 
   function buildGroupTriggerHTML() {
     var gid = getEditGid();
-    var g = gid ? getGroup(gid) : null;
-    var sg = g && editSubGroupId ? getSubGroup(gid, editSubGroupId) : null;
-    var h = g
-      ? '<span class="ms-gp-trig-dot" style="background:' +
-        escAttr(g.color || "#888") +
-        ';"></span>'
-      : '<span class="ms-gp-trig-dot none"></span>';
-    h +=
-      '<span class="ms-gp-trig-main"><span class="ms-gp-trig-name">' +
-      esc(g ? g.name : "未分组") +
-      "</span>";
-    if (sg) {
-      h +=
-        '<span class="ms-gp-trig-sub" title="文件夹：' +
-        escAttr(sg.name) +
-        '"><i class="fa-solid fa-folder"></i><span>' +
-        esc(sg.name) +
-        "</span></span>";
-    }
-    h += '</span><i class="fa-solid fa-angle-down ms-gp-trig-chev"></i>';
-    return h;
+    var g = resolveGroup(gid);
+    var sg = g && g !== pendingGroup && editSubGroupId ? getSubGroup(gid, editSubGroupId) : null;
+    return buildStageGroupPickerTrigger(g, sg, draftMode && gid ? "分组已不存在" : "未分组");
   }
 
   function refreshGroupTrigger() {
@@ -234,7 +297,7 @@ function renderEdit(v) {
     $p.off("pointerdown.ms-gp");
     $p.off("keydown.ms-gp");
     $p.find("#ms-body").off("scroll.ms-gp");
-    $p.find("#ms-edit-group-trigger").removeClass("open");
+    $p.find("#ms-edit-group-trigger").removeClass("open").attr("aria-expanded", "false");
   }
 
   function _gpRenderList() {
@@ -243,12 +306,13 @@ function renderEdit(v) {
     var counts = _gpCollectCounts();
     var lkw = _gpKw.trim().toLowerCase();
     var curGid = getEditGid();
+    var groups = pendingGroup ? data.groups.concat(pendingGroup) : data.groups;
     var totalFolders = 0;
     data.groups.forEach(function (g) {
       totalFolders += getSubGroups(g).length;
     });
     $p.find("#ms-gp-summary").text(
-      data.groups.length + " 组 · " + totalFolders + " 文件夹",
+      groups.length + " 组 · " + totalFolders + " 文件夹",
     );
     var h = "";
     var matched = 0;
@@ -267,8 +331,9 @@ function renderEdit(v) {
         (noneSel ? '<i class="fa-solid fa-check ms-gp-check"></i>' : "") +
         "</div>";
     }
-    data.groups.forEach(function (g) {
-      var subs = getSubGroups(g);
+    groups.forEach(function (g) {
+      var pending = g === pendingGroup;
+      var subs = pending ? [] : getSubGroups(g);
       var gHit = !lkw || (g.name || "").toLowerCase().indexOf(lkw) >= 0;
       var subHits = subs.filter(function (sg) {
         return !lkw || (sg.name || "").toLowerCase().indexOf(lkw) >= 0;
@@ -277,7 +342,7 @@ function renderEdit(v) {
       matched++;
       var st = _gpGroupStat(g, counts);
       var isCurG = curGid === g.id;
-      var expanded = _gpExpanded.has(g.id) || (!!lkw && subHits.length > 0);
+      var expanded = !pending && (_gpExpanded.has(g.id) || (!!lkw && subHits.length > 0));
       h +=
         '<div class="ms-gp-row' +
         (isCurG ? " sel" : "") +
@@ -300,10 +365,10 @@ function renderEdit(v) {
           : '<span style="opacity:0.6;"><i class="fa-regular fa-folder-open"></i>无文件夹</span>') +
         (isIPGroup(g) ? '<span class="ms-gp-ipbadge">IP</span>' : "") +
         "</div></div>" +
-        (isCurG && !editSubGroupId
+        (isCurG && (pending || !editSubGroupId)
           ? '<i class="fa-solid fa-check ms-gp-check"></i>'
           : "") +
-        (lkw
+        (lkw || pending || (draftMode && !st.folders)
           ? ""
           : '<button type="button" class="ms-gp-exp' +
             (expanded ? " open" : "") +
@@ -335,18 +400,19 @@ function renderEdit(v) {
           '<span class="ms-gp-scnt">' +
           c +
           "</span>" +
-          '<div class="ms-gp-sacts">' +
-          '<button type="button" class="ms-gp-sbtn" data-gp-ren="' +
-          escAttr(sg.id) +
-          '" data-gp-g="' +
-          escAttr(g.id) +
-          '" title="重命名文件夹"><i class="fa-solid fa-pen"></i></button>' +
-          '<button type="button" class="ms-gp-sbtn del" data-gp-del="' +
-          escAttr(sg.id) +
-          '" data-gp-g="' +
-          escAttr(g.id) +
-          '" title="删除文件夹"><i class="fa-solid fa-trash"></i></button>' +
-          "</div>" +
+          (draftMode ? ""
+            : '<div class="ms-gp-sacts">' +
+            '<button type="button" class="ms-gp-sbtn" data-gp-ren="' +
+            escAttr(sg.id) +
+            '" data-gp-g="' +
+            escAttr(g.id) +
+            '" title="重命名文件夹"><i class="fa-solid fa-pen"></i></button>' +
+            '<button type="button" class="ms-gp-sbtn del" data-gp-del="' +
+            escAttr(sg.id) +
+            '" data-gp-g="' +
+            escAttr(g.id) +
+            '" title="删除文件夹"><i class="fa-solid fa-trash"></i></button>' +
+            "</div>") +
           (sSel ? '<i class="fa-solid fa-check ms-gp-check"></i>' : "") +
           "</div>";
       });
@@ -365,7 +431,7 @@ function renderEdit(v) {
           "</span>" +
           (looseSel ? '<i class="fa-solid fa-check ms-gp-check"></i>' : "") +
           "</div>";
-        h +=
+        if (!draftMode) h +=
           '<button type="button" class="ms-gp-addfold" data-gp-addfold="' +
           escAttr(g.id) +
           '"><i class="fa-solid fa-folder-plus"></i>在此分组新建文件夹</button>';
@@ -375,7 +441,7 @@ function renderEdit(v) {
     if (matched === 0) {
       h +=
         '<div class="ms-gp-empty"><i class="fa-solid fa-magnifying-glass"></i>没有匹配的分组或文件夹</div>';
-    } else if (!lkw && data.groups.length === 0) {
+    } else if (!draftMode && !lkw && groups.length === 0) {
       h +=
         '<div class="ms-gp-empty" style="padding:12px 10px;"><i class="fa-regular fa-folder-open"></i>还没有任何分组，点下方按钮新建</div>';
     }
@@ -383,44 +449,7 @@ function renderEdit(v) {
   }
 
   function _gpPosition() {
-    var $pop = $p.find("#ms-gp-popup");
-    var $trig = $p.find("#ms-edit-group-trigger");
-    if (!$pop.length || !$trig.length) return;
-    var tr = $trig[0].getBoundingClientRect();
-    var pr = $p[0].getBoundingClientRect();
-    var $list = $pop.find("#ms-gp-list");
-    // 面板本身 overflow:hidden，浮层必须夹在面板可视区内，否则会被裁掉
-    $list.css("max-height", "");
-    /* rect 是视口像素（已乘过面板的 zoom），而 offsetHeight/offsetWidth 和写回
-       css 的 top/left 都是布局像素。两者混用会让浮层在开了「自定义字号与尺寸」
-       （zoom ≠ 1）时整体偏移，所以先把 rect 换算回布局像素。 */
-    var _z = 1;
-    try {
-      _z = parseFloat(getComputedStyle($p[0]).zoom) || 1;
-    } catch (e) {}
-    var trTop = (tr.top - pr.top) / _z;
-    var trBottom = (tr.bottom - pr.top) / _z;
-    var trLeft = (tr.left - pr.left) / _z;
-    var prH = pr.height / _z;
-    var prW = pr.width / _z;
-    var below = prH - trBottom - 11;
-    var above = trTop - 11;
-    var openUp = false;
-    if ($pop[0].offsetHeight > below && above > below) openUp = true;
-    var room = Math.max(96, openUp ? above : below);
-    var chrome = $pop[0].offsetHeight - ($list[0].offsetHeight || 0);
-    if ($pop[0].offsetHeight > room) {
-      $list.css("max-height", Math.max(64, room - chrome) + "px");
-    }
-    var popH = $pop[0].offsetHeight;
-    var popW = $pop[0].offsetWidth || 296;
-    var left = trLeft;
-    var maxLeft = prW - popW - 8;
-    if (left > maxLeft) left = maxLeft;
-    if (left < 8) left = 8;
-    var top = openUp ? trTop - popH - 5 : trBottom + 5;
-    if (top < 6) top = 6;
-    $pop.css({ top: top + "px", left: left + "px" });
+    positionStageGroupPicker($p, $p.find("#ms-edit-group-trigger"));
   }
 
   function openGroupPicker() {
@@ -430,20 +459,11 @@ function renderEdit(v) {
     _gpKw = "";
     var curGid = getEditGid();
     if (curGid) _gpExpanded.add(curGid);
-    $p.append(
-      '<div id="ms-gp-popup">' +
-        '<div class="ms-gp-head"><div class="ms-gp-head-t"><i class="fa-solid fa-layer-group"></i>选择分组 / 文件夹</div>' +
-        '<span class="ms-gp-head-n" id="ms-gp-summary"></span>' +
-        '<button type="button" class="ms-gp-x" id="ms-gp-close" title="关闭"><i class="fa-solid fa-xmark"></i></button></div>' +
-        '<div class="ms-gp-searchwrap"><input type="text" class="ms-gp-search" id="ms-gp-search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" inputmode="search" enterkeyhint="search" placeholder="搜索分组或文件夹..."></div>' +
-        '<div class="ms-gp-list" id="ms-gp-list"></div>' +
-        '<div class="ms-gp-foot"><button type="button" class="ms-gp-newgroup" id="ms-gp-newgroup"><i class="fa-solid fa-plus"></i>新建分组</button></div>' +
-        "</div>",
-    );
-    $p.find("#ms-edit-group-trigger").addClass("open");
+    $p.append(buildStageGroupPickerPopup(false, !draftMode));
+    $p.find("#ms-edit-group-trigger").addClass("open").attr("aria-expanded", "true");
     _gpRenderList();
-    _gpPosition();
     var $pop = $p.find("#ms-gp-popup");
+    watchStageOverlayLayout($p[0], $pop[0], _gpPosition);
     $pop.addClass("visible");
     var $selRow = $pop.find(".ms-gp-row.sel").first();
     if ($selRow.length) {
@@ -480,6 +500,7 @@ function renderEdit(v) {
       closeGroupPicker();
     });
     $pop.on("click", "[data-gp-ren]", function (e) {
+      if (draftMode) return;
       e.stopPropagation();
       var sgid = $(this).attr("data-gp-ren");
       var gid = $(this).attr("data-gp-g");
@@ -503,6 +524,7 @@ function renderEdit(v) {
       });
     });
     $pop.on("click", "[data-gp-del]", function (e) {
+      if (draftMode) return;
       e.stopPropagation();
       var sgid = $(this).attr("data-gp-del");
       var gid = $(this).attr("data-gp-g");
@@ -535,6 +557,7 @@ function renderEdit(v) {
       });
     });
     $pop.on("click", "[data-gp-addfold]", function (e) {
+      if (draftMode) return;
       e.stopPropagation();
       var gid = $(this).attr("data-gp-addfold");
       msPrompt("", {
@@ -556,6 +579,7 @@ function renderEdit(v) {
       });
     });
     $pop.on("click", "#ms-gp-newgroup", function (e) {
+      if (draftMode) return;
       e.stopPropagation();
       msPrompt("", {
         title: "新建分组",
@@ -575,27 +599,27 @@ function renderEdit(v) {
         toast("success", "已新建分组并选中");
       });
     });
-    setTimeout(function () {
-      $p.on("pointerdown.ms-gp", function (ev) {
-        if (
-          $(ev.target).closest(
-            "#ms-gp-popup, #ms-edit-group-trigger, .ms-modal-overlay",
-          ).length
-        )
-          return;
+    $p.on("pointerdown.ms-gp", function (ev) {
+      if (
+        $(ev.target).closest(
+          "#ms-gp-popup, #ms-edit-group-trigger, .ms-modal-overlay",
+        ).length
+      )
+        return;
+      closeGroupPicker();
+    });
+    const body = $p.find("#ms-body")[0];
+    const scrollTop = body.scrollTop;
+    $(body).on("scroll.ms-gp", function () {
+      if (body.scrollTop !== scrollTop) closeGroupPicker();
+    });
+    $p.on("keydown.ms-gp", function (ev) {
+      if (ev.key === "Escape" || ev.key === "Esc") {
+        ev.stopPropagation();
         closeGroupPicker();
-      });
-      $p.find("#ms-body").on("scroll.ms-gp", function () {
-        closeGroupPicker();
-      });
-      $p.on("keydown.ms-gp", function (ev) {
-        if (ev.key === "Escape" || ev.key === "Esc") {
-          ev.stopPropagation();
-          closeGroupPicker();
-          $p.find("#ms-edit-group-trigger").focus();
-        }
-      });
-    }, 50);
+        $p.find("#ms-edit-group-trigger").focus();
+      }
+    });
   }
   var _spKw = "";
 
@@ -656,12 +680,13 @@ function renderEdit(v) {
         item.count +
         " 条</span></span>"
       : '<span class="ms-gp-trig-sub" title="本组内还没有其它剧场用这个系列名"><i class="fa-solid fa-plus"></i><span>新系列</span></span>';
+    const seriesLabel = formatStageSeriesName(cur);
     return (
       '<span class="ms-gp-trig-dot" style="background:var(--ms-accent);"></span>' +
       '<span class="ms-gp-trig-main"><span class="ms-gp-trig-name" title="' +
-      escAttr(cur) +
+      escAttr(seriesLabel) +
       '">' +
-      esc(cur) +
+      esc(seriesLabel) +
       "</span>" +
       badge +
       '</span><i class="fa-solid fa-angle-down ms-gp-trig-chev"></i>'
@@ -686,14 +711,14 @@ function renderEdit(v) {
     $p.off("pointerdown.ms-sp");
     $p.off("keydown.ms-sp");
     $p.find("#ms-body").off("scroll.ms-sp");
-    $p.find("#ms-edit-series-trigger").removeClass("open");
+    $p.find("#ms-edit-series-trigger").removeClass("open").attr("aria-expanded", "false");
   }
 
   function _spRenderList() {
     var $list = $p.find("#ms-sp-list");
     if (!$list.length) return;
     var gid = getEditGid();
-    var g = gid ? getGroup(gid) : null;
+    var g = resolveGroup(gid);
     var info = _spCollectSeries();
     var cur = getEditSeries();
     var names = info.order.slice();
@@ -735,6 +760,7 @@ function renderEdit(v) {
       var cnt = item ? item.count : 0;
       var isSel = cur === sn;
       var subLabel = item ? _spSubLabel(gid, item.subs) : "";
+      const seriesLabel = formatStageSeriesName(sn);
       h +=
         '<div class="ms-gp-row' +
         (isSel ? " sel" : "") +
@@ -743,9 +769,9 @@ function renderEdit(v) {
         '">' +
         '<div class="ms-gp-ico" style="color:var(--ms-accent);"><i class="fa-solid fa-layer-group"></i></div>' +
         '<div class="ms-gp-info"><div class="ms-gp-name" title="' +
-        escAttr(sn) +
+        escAttr(seriesLabel) +
         '">' +
-        esc(sn) +
+        esc(seriesLabel) +
         "</div>" +
         '<div class="ms-gp-meta">' +
         (cnt > 0
@@ -759,7 +785,7 @@ function renderEdit(v) {
             "</span>"
           : "") +
         "</div></div>" +
-        (cnt > 0
+        (!draftMode && cnt > 0
           ? '<div class="ms-gp-sacts">' +
             '<button type="button" class="ms-gp-sbtn" data-sp-ren="' +
             escAttr(sn) +
@@ -794,9 +820,7 @@ function renderEdit(v) {
     var pr = $p[0].getBoundingClientRect();
     var $list = $pop.find("#ms-sp-list");
     $list.css("max-height", "");
-    /* rect 是视口像素（已乘过面板的 zoom），而 offsetHeight/offsetWidth 和写回
-       css 的 top/left 都是布局像素。两者混用会让浮层在开了「自定义字号与尺寸」
-       （zoom ≠ 1）时整体偏移，所以先把 rect 换算回布局像素。 */
+    // DOM rect 已包含面板 zoom，写入 top/left 前须换回布局像素。
     var _z = 1;
     try {
       _z = parseFloat(getComputedStyle($p[0]).zoom) || 1;
@@ -832,7 +856,7 @@ function renderEdit(v) {
     $p.find("#ms-char-search-popup").remove();
     _spKw = "";
     $p.append(
-      '<div id="ms-sp-popup">' +
+      '<div id="ms-sp-popup" role="dialog" aria-label="选择系列">' +
         '<div class="ms-gp-head"><div class="ms-gp-head-t"><i class="fa-solid fa-layer-group"></i>选择系列</div>' +
         '<span class="ms-gp-head-n" id="ms-sp-summary"></span>' +
         '<button type="button" class="ms-gp-x" id="ms-sp-close" title="关闭"><i class="fa-solid fa-xmark"></i></button></div>' +
@@ -841,7 +865,7 @@ function renderEdit(v) {
         '<div class="ms-gp-foot"><button type="button" class="ms-gp-newgroup" id="ms-sp-newseries"><i class="fa-solid fa-plus"></i>新建系列</button></div>' +
         "</div>",
     );
-    $p.find("#ms-edit-series-trigger").addClass("open");
+    $p.find("#ms-edit-series-trigger").addClass("open").attr("aria-expanded", "true");
     _spRenderList();
     _spPosition();
     var $pop = $p.find("#ms-sp-popup");
@@ -886,6 +910,7 @@ function renderEdit(v) {
       closeSeriesPicker();
     });
     $pop.on("click", "[data-sp-ren]", function (e) {
+      if (draftMode) return;
       e.stopPropagation();
       var src = $(this).attr("data-sp-ren");
       var gid = getEditGid();
@@ -918,6 +943,7 @@ function renderEdit(v) {
       });
     });
     $pop.on("click", "[data-sp-clr]", function (e) {
+      if (draftMode) return;
       e.stopPropagation();
       var src = $(this).attr("data-sp-clr");
       var gid = getEditGid();
@@ -931,7 +957,7 @@ function renderEdit(v) {
           affected.length +
           " 条剧场会移出这个系列，变成「无系列」。剧场内容不会被删除。",
         {
-          title: "移除系列「" + truncate(src, 14) + "」？",
+          title: "移除系列" + formatStageSeriesName(truncate(unwrapStageName(src), 14)) + "？",
           type: "danger",
           dangerous: true,
           okText: "移除",
@@ -962,31 +988,32 @@ function renderEdit(v) {
         },
       }).then(function (name) {
         if (!name || !name.trim()) return;
+        if (draftMode && !isDraftEditorCurrent()) return;
         applySeriesPick(name.trim());
         closeSeriesPicker();
       });
     });
-    setTimeout(function () {
-      $p.on("pointerdown.ms-sp", function (ev) {
-        if (
-          $(ev.target).closest(
-            "#ms-sp-popup, #ms-edit-series-trigger, .ms-modal-overlay",
-          ).length
-        )
-          return;
+    $p.on("pointerdown.ms-sp", function (ev) {
+      if (
+        $(ev.target).closest(
+          "#ms-sp-popup, #ms-edit-series-trigger, .ms-modal-overlay",
+        ).length
+      )
+        return;
+      closeSeriesPicker();
+    });
+    const body = $p.find("#ms-body")[0];
+    const scrollTop = body.scrollTop;
+    $(body).on("scroll.ms-sp", function () {
+      if (body.scrollTop !== scrollTop) closeSeriesPicker();
+    });
+    $p.on("keydown.ms-sp", function (ev) {
+      if (ev.key === "Escape" || ev.key === "Esc") {
+        ev.stopPropagation();
         closeSeriesPicker();
-      });
-      $p.find("#ms-body").on("scroll.ms-sp", function () {
-        closeSeriesPicker();
-      });
-      $p.on("keydown.ms-sp", function (ev) {
-        if (ev.key === "Escape" || ev.key === "Esc") {
-          ev.stopPropagation();
-          closeSeriesPicker();
-          $p.find("#ms-edit-series-trigger").focus();
-        }
-      });
-    }, 50);
+        $p.find("#ms-edit-series-trigger").focus();
+      }
+    });
   }
   let editTags = [...promptTags];
   const stats = countStats(content);
@@ -1089,13 +1116,13 @@ function renderEdit(v) {
     h +=
       '<button class="ms-tbtn ms-edit-tag-tab' +
       (_editTagTab === "used" ? " active" : "") +
-      '" data-tag-tab="used" style="padding:2px 8px;font-size:10px;"><i class="fa-solid fa-check-circle" style="margin-right:3px;font-size:9px;"></i>本组 (' +
+      '" aria-pressed="' + (_editTagTab === "used") + '" data-tag-tab="used" style="padding:2px 8px;font-size:10px;"><i class="fa-solid fa-check-circle" style="margin-right:3px;font-size:9px;"></i>本组 (' +
       usedCount +
       ")</button>";
     h +=
       '<button class="ms-tbtn ms-edit-tag-tab' +
       (_editTagTab === "global" ? " active" : "") +
-      '" data-tag-tab="global" style="padding:2px 8px;font-size:10px;"><i class="fa-solid fa-tags" style="margin-right:3px;font-size:9px;"></i>全局 (' +
+      '" aria-pressed="' + (_editTagTab === "global") + '" data-tag-tab="global" style="padding:2px 8px;font-size:10px;"><i class="fa-solid fa-tags" style="margin-right:3px;font-size:9px;"></i>全局 (' +
       globalCount +
       ")</button>";
     return h;
@@ -1139,29 +1166,31 @@ function renderEdit(v) {
       }
     });
 
-    h +=
+    if (!h && _editTagTab === "global") h = '<span class="ms-edit-tags-empty">暂无其他全局标签</span>';
+    if (!draftMode) h +=
       '<span class="ms-add-tag-btn" id="ms-quick-add-tag"><i class="fa-solid fa-plus"></i></span>';
 
     $p.find("#ms-edit-tags-tabs").html(buildTagsTabsHTML());
     return h;
   }
 
-  function markDirty() {
-    const cur = JSON.stringify({
+  function readEditForm() {
+    return {
       title: $p.find("#ms-edit-title").val() || "",
       content: $p.find("#ms-edit-content").val() || "",
       groupId: $p.find("#ms-edit-group").val() || "",
       author: $p.find("#ms-edit-author").val() || "",
       series: $p.find("#ms-edit-series").val() || "",
-      tags: editTags,
+      tags: [...editTags],
       character: editCharacter,
       subGroupId: editSubGroupId,
-    });
-    editDirty = cur !== editSnapshot;
-    /* 原先只有正文的 input 会排草稿。改系列/文件夹/标签/角色后若页面被关掉，
-       恢复出来的草稿会把这些字段退回改动之前，而 banner 只说「已恢复草稿」。
-       必须带 dirty 判断：markDirty 也会在「从子页面返回」这类净无改动的场合被
-       调用，无条件排草稿会留下一份幽灵草稿，下次进来白弹一个恢复横幅。 */
+    };
+  }
+
+  function markDirty() {
+    if (draftMode) return;
+    editDirty = JSON.stringify(readEditForm()) !== editSnapshot;
+    // 元数据改动也需要保存草稿；从子页面返回时没有改动则不保存。
     if (editDirty) {
       scheduleDraftSave();
     } else if (_editDraftTimer) {
@@ -1170,7 +1199,7 @@ function renderEdit(v) {
     }
   }
   var _draftBannerH = "";
-  if (v._pendingDraft) {
+  if (!draftMode && v._pendingDraft) {
     var _d = v._pendingDraft;
     var _dAge = Math.round((Date.now() - _d.savedAt) / 60000);
     var _dTimeStr =
@@ -1185,9 +1214,9 @@ function renderEdit(v) {
         : "（来自另一条剧场「" + esc(truncate(_d.title, 15)) + "」）") +
       '</span><button class="ms-tbtn" id="ms-draft-restore" style="padding:3px 10px;font-size:11px;color:var(--ms-accent);border-color:var(--ms-accent);"><i class="fa-solid fa-rotate-left" style="margin-right:3px;"></i>恢复</button><button class="ms-tbtn" id="ms-draft-discard" style="padding:3px 10px;font-size:11px;"><i class="fa-solid fa-xmark" style="margin-right:3px;"></i>丢弃</button></div>';
   }
-  $p.find("#ms-body").html(`<div class="ms-form-edit">${_draftBannerH}
-      <div class="ms-form-row"><div class="ms-field" style="flex:1;"><label>标题</label><input type="text" id="ms-edit-title" placeholder="小剧场名字" value="${esc(title)}"></div><div class="ms-field" style="flex:1;"><label>系列 <span style="font-weight:350;opacity:0.5;">(同系列自动聚合)</span></label><input type="hidden" id="ms-edit-series" value="${escAttr(series)}"><div class="ms-gp-trigger" id="ms-edit-series-trigger" tabindex="0" role="button" title="点击选择或新建系列"></div></div></div>
-      <div class="ms-form-row ms-row-nowrap"><div class="ms-field" style="flex:1.35;"><label>分组 / 文件夹</label><input type="hidden" id="ms-edit-group" value="${escAttr(groupId || "")}"><div class="ms-gp-trigger" id="ms-edit-group-trigger" tabindex="0" role="button" title="点击选择分组或文件夹"></div></div><div class="ms-field ms-field-author" style="flex:1;"><label>作者</label><input type="text" id="ms-edit-author" placeholder="署名" value="${esc(author)}"></div></div>
+  $p.find("#ms-body").html(`<div class="ms-form-edit"><div class="ms-edit-fields">${_draftBannerH}${draftMode?.notices || ""}
+      <div class="ms-form-row"><div class="ms-field" style="flex:1;"><label>标题</label><input type="text" id="ms-edit-title" placeholder="小剧场名字" value="${esc(title)}"></div><div class="ms-field" style="flex:1;"><label>系列 <span style="font-weight:350;opacity:0.5;">(同系列自动聚合)</span></label><input type="hidden" id="ms-edit-series" value="${escAttr(series)}"><div class="ms-gp-trigger" id="ms-edit-series-trigger" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" title="点击选择或新建系列"></div></div></div>
+      <div class="ms-form-row ms-row-nowrap"><div class="ms-field" style="flex:1.35;"><label>分组 / 文件夹</label><input type="hidden" id="ms-edit-group" value="${escAttr(groupId || "")}"><div class="ms-gp-trigger" id="ms-edit-group-trigger" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" title="点击选择分组或文件夹"></div></div><div class="ms-field ms-field-author" style="flex:1;"><label>作者</label><input type="text" id="ms-edit-author" placeholder="署名" value="${esc(author)}"></div></div>
       <div class="ms-field"><label>绑定角色 <span style="font-weight:350;opacity:0.5;">(可选，绑定后会出现在角色专属页)</span></label><div id="ms-edit-char-wrap" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"></div></div>
       <div class="ms-field"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><label style="margin:0;">标签</label><div id="ms-edit-tags-tabs" style="display:flex;gap:4px;">${buildTagsTabsHTML()}</div></div><div class="ms-tag-row" id="ms-edit-tags">${buildTagsUI()}</div></div>
       <div class="ms-field ms-content-field">
@@ -1218,7 +1247,8 @@ function renderEdit(v) {
           <span class="ms-md-sep"></span>
           <button class="ms-md-btn" data-md="preview-toggle" title="预览"><i class="fa-solid fa-eye"></i></button>
           <span class="ms-md-sep"></span>
-          <button class="ms-md-btn" data-md="focus" title="专注编辑"><i class="fa-solid fa-expand"></i></button></div>
+          ${draftMode ? '<button type="button" class="ms-md-btn" data-md="draft-split" title="在光标处拆成两条" aria-label="在光标处拆成两条"><i class="fa-solid fa-scissors"></i></button>'
+            : '<button class="ms-md-btn" data-md="focus" title="专注编辑"><i class="fa-solid fa-expand"></i></button>'}</div>
         <div class="ms-find-bar" id="ms-find-bar" style="display:none;">
           <input type="text" id="ms-find-input" class="ms-find-input" placeholder="查找...">
           <span class="ms-find-count" id="ms-find-count"></span>
@@ -1231,31 +1261,47 @@ function renderEdit(v) {
         <button class="ms-edit-scroll-top" id="ms-edit-scroll-top" title="回到顶部"><i class="fa-solid fa-angle-up"></i></button>
         <button class="ms-edit-scroll-bottom" id="ms-edit-scroll-bottom" title="回到底部"><i class="fa-solid fa-angle-down"></i></button>
       </div>
+      </div>
       <div class="ms-char-count" id="ms-char-count">${stats.chars} 字 · ${stats.lines} 行</div>
-      <div class="ms-form-btns"><button class="ms-btn" id="ms-edit-cancel">取消</button><button class="ms-btn primary" id="ms-edit-save">保存</button></div>
+      <div class="ms-form-btns"><button class="ms-btn" id="ms-edit-cancel">取消</button><button class="ms-btn primary" id="ms-edit-save">${draftMode ? "保存草稿" : "保存"}</button></div>
     </div>`);
   $p.find("#ms-footer").hide();
   bindAllEvents();
+  // Common controls rebind on #ms-body; edit handlers live with this form instead.
+  const $editForm = $p.find("#ms-body > .ms-form-edit");
   const getTa = () => $p.find("#ms-edit-content")[0];
-  let um = null;
-  if (!v._savedEditState) um = createUndoManager(getTa);
-  const isMobile =
-    /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
-    window.innerWidth < 768;
-  if (isMobile) {
-    $p.find("#ms-body").on("focus.ms", "#ms-edit-content", function () {
-      const ta = this;
-      if (setupKeyboardAdapt.refresh) {
-        [80, 300, 600, 1000, 1500].forEach(function (ms) {
-          setTimeout(setupKeyboardAdapt.refresh, ms);
-        });
-      }
-      setTimeout(() => {
-        ta.scrollIntoView({ behavior: "smooth", block: "center" });
-      }, 350);
-    });
+  // Assign as a value so HTML parsing cannot drop a leading newline.
+  if (draftMode) $p.find("#ms-edit-content").val(content);
+  const initialDraft = draftMode ? readEditForm() : null;
+  const draftTextarea = draftMode ? getTa() : null;
+  const isDraftEditorCurrent = () => currentView() === v && v.editing && getTa() === draftTextarea;
+  function leaveDraftEditor() {
+    closeGroupPicker();
+    closeSeriesPicker();
+    $p.find("#ms-char-search-popup").remove();
+    $p.off("pointerdown.ms-char-search-close pointerdown.ms-qp-close");
   }
-  $p.find("#ms-body").on("click.ms", "#ms-draft-restore", function () {
+  function cancelDraftEdit() {
+    if (!isDraftEditorCurrent()) return;
+    const finish = () => {
+      if (!isDraftEditorCurrent()) return;
+      leaveDraftEditor();
+      draftMode.onCancel();
+    };
+    if (JSON.stringify(readEditForm()) === JSON.stringify(initialDraft)) finish();
+    else msConfirm("这条导入草稿的改动尚未保存，确定要返回预览吗？", {
+      title: "未保存的改动", type: "warning", okText: "放弃改动",
+    }).then((ok) => { if (ok) finish(); });
+  }
+  if (draftMode) $p.find("#ms-edit-draft-back").on("click", cancelDraftEdit);
+  let um = null;
+  if (draftMode || !v._savedEditState) um = createUndoManager(getTa);
+  $editForm.find(".ms-edit-fields").on("scroll.ms-edit-fields", function () {
+    closeGroupPicker();
+    closeSeriesPicker();
+  });
+  $editForm.on("click.ms", "#ms-draft-restore", function () {
+    if (draftMode) return;
     var draft = v._pendingDraft;
     if (!draft) return;
     $p.find("#ms-edit-title").val(draft.title || "");
@@ -1284,7 +1330,8 @@ function renderEdit(v) {
     clearDraft();
     toast("success", "草稿已恢复");
   });
-  $p.find("#ms-body").on("click.ms", "#ms-draft-discard", function () {
+  $editForm.on("click.ms", "#ms-draft-discard", function () {
+    if (draftMode) return;
     $p.find("#ms-draft-banner").slideUp(200, function () {
       $(this).remove();
     });
@@ -1292,7 +1339,7 @@ function renderEdit(v) {
     clearDraft();
   });
 
-  $p.find("#ms-body").on(
+  $editForm.on(
     "click.ms",
     "#ms-edit-tags .ms-tag-toggle",
     function (e) {
@@ -1305,7 +1352,7 @@ function renderEdit(v) {
       markDirty();
     },
   );
-  $p.find("#ms-body").on(
+  $editForm.on(
     "click.ms",
     "#ms-edit-tags-tabs .ms-edit-tag-tab",
     function (e) {
@@ -1315,7 +1362,7 @@ function renderEdit(v) {
       $p.find("#ms-edit-tags").html(buildTagsUI());
     },
   );
-  $p.find("#ms-body").on(
+  $editForm.on(
     "click.ms",
     "#ms-edit-tags [data-toggle-edit-mapping]",
     function (e) {
@@ -1331,39 +1378,39 @@ function renderEdit(v) {
   refreshGroupTrigger();
   refreshSeriesTrigger();
   $p.find("#ms-edit-char-wrap").html(buildCharBindUI());
-  $p.find("#ms-body").on("click.ms", "#ms-char-unbind", function () {
+  $editForm.on("click.ms", "#ms-char-unbind", function () {
     editCharacter = "";
     $p.find("#ms-edit-char-wrap").html(buildCharBindUI());
     markDirty();
   });
-  $p.find("#ms-body").on("click.ms", "#ms-char-bind-current", function () {
+  $editForm.on("click.ms", "#ms-char-bind-current", function () {
     var curKey = getCurrentCharKeySafe();
     if (!curKey) {
       toast("warning", "当前未打开角色卡");
       return;
     }
     editCharacter = curKey;
-    recordRecentBoundChar(curKey);
+    if (!draftMode) recordRecentBoundChar(curKey);
     $p.find("#ms-edit-char-wrap").html(buildCharBindUI());
     markDirty();
   });
-  $p.find("#ms-body").on("click.ms", ".ms-char-bind-recent", function () {
+  $editForm.on("click.ms", ".ms-char-bind-recent", function () {
     var k = $(this).data("rk");
     if (!k) return;
     editCharacter = k;
-    recordRecentBoundChar(k);
+    if (!draftMode) recordRecentBoundChar(k);
     $p.find("#ms-edit-char-wrap").html(buildCharBindUI());
     markDirty();
     toast("success", "已绑定: " + getCharDisplayName(k));
   });
-  $p.find("#ms-body").on("click.ms", "#ms-char-bind-search", function () {
+  $editForm.on("click.ms", "#ms-char-bind-search", function () {
     if ($p.find("#ms-char-search-popup").length) {
       $p.find("#ms-char-search-popup").remove();
       $p.off("pointerdown.ms-char-search-close");
       return;
     }
     var currentGid = $p.find("#ms-edit-group").val() || "";
-    var currentG = currentGid ? getGroup(currentGid) : null;
+    var currentG = resolveGroup(currentGid);
     var ipGroupKeys = [];
     var ipGroupName = "";
     if (currentG && isIPGroup(currentG)) {
@@ -1500,7 +1547,7 @@ function renderEdit(v) {
     $pop.on("click", ".ms-char-search-item", function () {
       var k = $(this).data("key");
       editCharacter = k;
-      recordRecentBoundChar(k);
+      if (!draftMode) recordRecentBoundChar(k);
       $p.find("#ms-edit-char-wrap").html(buildCharBindUI());
       markDirty();
       toast("success", "已绑定: " + getCharDisplayName(k));
@@ -1511,6 +1558,7 @@ function renderEdit(v) {
       $p.off("pointerdown.ms-char-search-close");
     }
     setTimeout(function () {
+      if (draftMode && (!isDraftEditorCurrent() || !$pop[0]?.isConnected)) return;
       $p.on("pointerdown.ms-char-search-close", function (ev) {
         if (
           $(ev.target).closest("#ms-char-search-popup, #ms-char-bind-search")
@@ -1522,7 +1570,8 @@ function renderEdit(v) {
     }, 50);
   });
 
-  $p.find("#ms-body").on("click.ms", "#ms-quick-add-tag", function () {
+  $editForm.on("click.ms", "#ms-quick-add-tag", function () {
+    if (draftMode) return;
     msPrompt("", {
       title: "新建标签",
       placeholder: "请输入新标签名称",
@@ -1557,28 +1606,28 @@ function renderEdit(v) {
       });
     }, 2000);
   }
-  $p.find("#ms-body").on("input.ms", "#ms-edit-content", function () {
+  $editForm.on("input.ms", "#ms-edit-content", function () {
     um.scheduleCapture();
     const s = countStats(this.value);
     $p.find("#ms-char-count").text(s.chars + " 字 · " + s.lines + " 行");
     markDirty();
   });
-  $p.find("#ms-body").on("input.ms", "#ms-edit-title", function () {
+  $editForm.on("input.ms", "#ms-edit-title", function () {
     var _v = ($(this).val() || "").trim();
     $p.find("#ms-edit-current-title").text(
       _v || (isNew ? "新建小剧场" : "未命名"),
     );
     markDirty();
   });
-  $p.find("#ms-body").on("input.ms", "#ms-edit-author", function () {
+  $editForm.on("input.ms", "#ms-edit-author", function () {
     markDirty();
   });
-  $p.find("#ms-body").on("click.ms", "#ms-edit-group-trigger", function (e) {
+  $editForm.on("click.ms", "#ms-edit-group-trigger", function (e) {
     e.stopPropagation();
     if ($p.find("#ms-gp-popup").length) closeGroupPicker();
     else openGroupPicker();
   });
-  $p.find("#ms-body").on(
+  $editForm.on(
     "keydown.ms",
     "#ms-edit-group-trigger",
     function (e) {
@@ -1588,12 +1637,12 @@ function renderEdit(v) {
       }
     },
   );
-  $p.find("#ms-body").on("click.ms", "#ms-edit-series-trigger", function (e) {
+  $editForm.on("click.ms", "#ms-edit-series-trigger", function (e) {
     e.stopPropagation();
     if ($p.find("#ms-sp-popup").length) closeSeriesPicker();
     else openSeriesPicker();
   });
-  $p.find("#ms-body").on(
+  $editForm.on(
     "keydown.ms",
     "#ms-edit-series-trigger",
     function (e) {
@@ -1603,7 +1652,7 @@ function renderEdit(v) {
       }
     },
   );
-  $p.find("#ms-body").on("change.ms", "#ms-edit-group", function () {
+  $editForm.on("change.ms", "#ms-edit-group", function () {
     var _newGid = $(this).val() || "";
     if (_newGid !== _lastEditGid) {
       editSubGroupId = null;
@@ -1613,7 +1662,7 @@ function renderEdit(v) {
     closeSeriesPicker();
     refreshSeriesTrigger();
   });
-  $p.find("#ms-body").on("change.ms", "#ms-edit-group", function () {
+  $editForm.on("change.ms", "#ms-edit-group", function () {
     if (isNew && !$p.find("#ms-edit-author").val().trim()) {
       const selGid = $(this).val();
       const selG = selGid ? getGroup(selGid) : null;
@@ -1625,32 +1674,45 @@ function renderEdit(v) {
     $p.find("#ms-edit-tags").html(buildTagsUI());
     markDirty();
   });
-  $p.find("#ms-body").on("click.ms", "#ms-edit-content", function () {
-    if (shiftKeyActive) {
-      const ta = this,
-        cur = ta.selectionStart;
-      if (shiftAnchor >= 0 && shiftAnchor !== cur)
-        ta.setSelectionRange(
-          Math.min(shiftAnchor, cur),
-          Math.max(shiftAnchor, cur),
-        );
-      shiftKeyActive = false;
-      shiftAnchor = -1;
+  let draftShiftAnchor = null;
+  function getShiftAnchor() {
+    return draftMode ? draftShiftAnchor : shiftKeyActive ? shiftAnchor : null;
+  }
+  function setShiftAnchor(anchor) {
+    if (draftMode) draftShiftAnchor = anchor;
+    else {
+      shiftKeyActive = anchor !== null;
+      shiftAnchor = anchor ?? -1;
+    }
+  }
+  $editForm.on("click.ms", "#ms-edit-content", function () {
+    const anchor = getShiftAnchor();
+    if (anchor !== null) {
+      const cur = this.selectionStart;
+      if (anchor >= 0 && anchor !== cur)
+        this.setSelectionRange(Math.min(anchor, cur), Math.max(anchor, cur));
+      setShiftAnchor(null);
       $p.find("[data-md='shift']").removeClass("active");
     }
   });
-  $p.find("#ms-body").on("mousedown.ms", ".ms-md-btn", function (e) {
+  $editForm.on("mousedown.ms", ".ms-md-btn", function (e) {
     const md = $(this).data("md");
     if (md !== "shift") {
       e.preventDefault();
       e.stopPropagation();
     }
   });
-  $p.find("#ms-body").on("click.ms", ".ms-md-btn", function (e) {
+  $editForm.on("click.ms", ".ms-md-btn", function (e) {
     e.preventDefault();
     const ta = getTa();
     if (!ta) return;
     const md = $(this).data("md");
+    if (md === "draft-split") {
+      if (draftMode && isDraftEditorCurrent() && !$p.find("#ms-edit-preview-pane").length) {
+        void draftMode.onSplit({ textarea: ta, readEditForm, initialDraft, isDraftEditorCurrent, leaveDraftEditor });
+      }
+      return;
+    }
     if (md === "undo") {
       um.undo();
       const s = countStats(ta.value);
@@ -1672,14 +1734,12 @@ function renderEdit(v) {
       return;
     }
     if (md === "shift") {
-      if (!shiftKeyActive) {
-        shiftAnchor = ta.selectionStart;
-        shiftKeyActive = true;
+      if (getShiftAnchor() === null) {
+        setShiftAnchor(ta.selectionStart);
         $(this).addClass("active");
         toast("info", "Shift激活，点击文本另一位置");
       } else {
-        shiftKeyActive = false;
-        shiftAnchor = -1;
+        setShiftAnchor(null);
         $(this).removeClass("active");
       }
       return;
@@ -1721,6 +1781,7 @@ function renderEdit(v) {
         el.scrollTop = max * ratio;
       }
 
+      if (draftMode) $p.find("[data-md='draft-split']").prop("disabled", !$existPreview.length);
       if ($existPreview.length) {
         var previewEl = $existPreview[0];
         var previewRatio = getScrollRatio(previewEl);
@@ -1743,7 +1804,7 @@ function renderEdit(v) {
         $(this).find("i").attr("class", "fa-solid fa-eye");
       } else {
         var taRatio = getScrollRatio(taEl);
-        var previewHtml = renderMd($ta.val());
+        var previewHtml = renderEditMarkdown($ta.val());
 
         $ta.hide();
         $p.find(".ms-find-bar").hide();
@@ -1795,16 +1856,15 @@ function renderEdit(v) {
       return;
     }
     if (md === "focus") {
+      if (draftMode) return;
       const $panel = $("#" + PANEL_ID);
       const el = $panel[0];
       if ($panel.hasClass("ms-focus-mode")) {
         exitFocusMode();
-        $(this).removeClass("active");
-        $(this).find("i").attr("class", "fa-solid fa-expand");
-        $(this).attr("title", "专注编辑");
         if (setupKeyboardAdapt.refresh)
-          setTimeout(setupKeyboardAdapt.refresh, 80);
+          setupKeyboardAdapt.refresh();
       } else {
+        if (el.getAttribute("data-ms-kb") === "2") clearPanelSoftKeyboardClamp(el);
         $panel.data("ms-focus-saved-pos", {
           left: el.style.getPropertyValue("left"),
           top: el.style.getPropertyValue("top"),
@@ -1826,7 +1886,7 @@ function renderEdit(v) {
         $(this).find("i").attr("class", "fa-solid fa-compress");
         $(this).attr("title", "退出专注");
         if (setupKeyboardAdapt.refresh)
-          setTimeout(setupKeyboardAdapt.refresh, 80);
+          setupKeyboardAdapt.refresh();
       }
       return;
     }
@@ -1856,8 +1916,9 @@ function renderEdit(v) {
             "</button>";
         });
       }
-      popupHtml +=
-        '<a class="ms-qp-popup-manage" id="ms-qp-goto-manage"><i class="fa-solid fa-gear" style="margin-right:3px;"></i>管理</a></div>';
+      if (!draftMode) popupHtml +=
+        '<a class="ms-qp-popup-manage" id="ms-qp-goto-manage"><i class="fa-solid fa-gear" style="margin-right:3px;"></i>管理</a>';
+      popupHtml += "</div>";
       $p.find(".ms-md-toolbar").after(popupHtml);
       $p.find("#ms-qp-popup").on("click", ".ms-qp-chip", function (ev) {
         ev.preventDefault();
@@ -1886,6 +1947,7 @@ function renderEdit(v) {
         $p.off("pointerdown.ms-qp-close");
       };
       setTimeout(function () {
+        if (draftMode && (!isDraftEditorCurrent() || !$p.find("#ms-qp-popup").length)) return;
         $p.on("pointerdown.ms-qp-close", function (ev) {
           if (
             $(ev.target).closest(
@@ -1897,6 +1959,7 @@ function renderEdit(v) {
         });
       }, 50);
       $p.find("#ms-qp-goto-manage").on("click", function (ev) {
+        if (draftMode) return;
         ev.preventDefault();
         ev.stopPropagation();
         $p.find("#ms-qp-popup").remove();
@@ -1990,12 +2053,12 @@ function renderEdit(v) {
     const s2 = countStats(ta.value);
     var $pvPane = $p.find("#ms-edit-preview-pane");
     if ($pvPane.length) {
-      $pvPane.html(renderMd(ta.value));
+      $pvPane.html(renderEditMarkdown(ta.value));
     }
     $p.find("#ms-char-count").text(s2.chars + " 字 · " + s2.lines + " 行");
     markDirty();
   });
-  $p.find("#ms-body").on(
+  $editForm.on(
     "keydown.ms",
     "#ms-edit-title, #ms-edit-author",
     function (e) {
@@ -2005,7 +2068,7 @@ function renderEdit(v) {
       }
     },
   );
-  $p.find("#ms-body").on("keydown.ms", "#ms-edit-content", function (e) {
+  $editForm.on("keydown.ms", "#ms-edit-content", function (e) {
     if ((e.ctrlKey || e.metaKey) && e.key === "z" && !e.shiftKey) {
       e.preventDefault();
       um.undo();
@@ -2114,20 +2177,20 @@ function renderEdit(v) {
       .text(findMatchIdx + 1 + "/" + positions.length)
       .removeClass("no-match");
   }
-  $p.find("#ms-body").on("compositionstart.ms", "#ms-find-input", function () {
+  $editForm.on("compositionstart.ms", "#ms-find-input", function () {
     this._composing = true;
   });
-  $p.find("#ms-body").on("compositionend.ms", "#ms-find-input", function () {
+  $editForm.on("compositionend.ms", "#ms-find-input", function () {
     this._composing = false;
     findMatchIdx = 0;
     updateFindDisplay();
   });
-  $p.find("#ms-body").on("input.ms", "#ms-find-input", function () {
+  $editForm.on("input.ms", "#ms-find-input", function () {
     if (this._composing) return;
     findMatchIdx = 0;
     updateFindDisplay();
   });
-  $p.find("#ms-body").on("keydown.ms", "#ms-find-input", function (e) {
+  $editForm.on("keydown.ms", "#ms-find-input", function (e) {
     if ((e.ctrlKey || e.metaKey) && e.key === "s") {
       e.preventDefault();
       $p.find("#ms-edit-save").trigger("click");
@@ -2143,25 +2206,25 @@ function renderEdit(v) {
       getTa()?.focus();
     }
   });
-  $p.find("#ms-body").on(
+  $editForm.on(
     "mousedown.ms",
     "#ms-find-prev, #ms-find-next, #ms-replace-one, #ms-replace-all",
     function (e) {
       e.preventDefault();
     },
   );
-  $p.find("#ms-body").on("click.ms", "#ms-find-prev", function () {
+  $editForm.on("click.ms", "#ms-find-prev", function () {
     jumpToMatch("prev");
   });
-  $p.find("#ms-body").on("click.ms", "#ms-find-next", function () {
+  $editForm.on("click.ms", "#ms-find-next", function () {
     jumpToMatch("next");
   });
-  $p.find("#ms-body").on("click.ms", "#ms-find-close", function () {
+  $editForm.on("click.ms", "#ms-find-close", function () {
     $p.find("#ms-find-bar").hide();
     $p.find("[data-md='find']").removeClass("active");
     getTa()?.focus();
   });
-  $p.find("#ms-body").on("click.ms", "#ms-replace-one", function () {
+  $editForm.on("click.ms", "#ms-replace-one", function () {
     var query = $p.find("#ms-find-input").val();
     var replaceText = $p.find("#ms-replace-input").val() || "";
     var positions = getFindPositions(query);
@@ -2192,7 +2255,7 @@ function renderEdit(v) {
     }
     updateFindDisplay();
   });
-  $p.find("#ms-body").on("click.ms", "#ms-replace-all", function () {
+  $editForm.on("click.ms", "#ms-replace-all", function () {
     var query = $p.find("#ms-find-input").val();
     var replaceText = $p.find("#ms-replace-input").val() || "";
     if (!query) return;
@@ -2218,7 +2281,7 @@ function renderEdit(v) {
     findMatchIdx = 0;
     updateFindDisplay();
   });
-  $p.find("#ms-body").on("keydown.ms", "#ms-replace-input", function (e) {
+  $editForm.on("keydown.ms", "#ms-replace-input", function (e) {
     if ((e.ctrlKey || e.metaKey) && e.key === "s") {
       e.preventDefault();
       $p.find("#ms-edit-save").trigger("click");
@@ -2254,11 +2317,18 @@ function renderEdit(v) {
     var $ta = $p.find("#ms-edit-content");
     $ta.animate({ scrollTop: $ta[0].scrollHeight }, 200);
   });
-  $p.find("#ms-body").on("click.ms", "#ms-edit-cancel", function () {
+  $editForm.on("click.ms", "#ms-edit-cancel", function () {
+    if (draftMode) return cancelDraftEdit();
     clearDraft();
     navigateBack();
   });
-  $p.find("#ms-body").on("click.ms", "#ms-edit-save", () => {
+  $editForm.on("click.ms", "#ms-edit-save", () => {
+    if (draftMode) {
+      if (!isDraftEditorCurrent()) return;
+      leaveDraftEditor();
+      draftMode.onSave(readEditForm(), initialDraft);
+      return;
+    }
     const t = $p.find("#ms-edit-title").val().trim(),
       c = $p.find("#ms-edit-content").val().trim(),
       g2 = $p.find("#ms-edit-group").val() || null,
@@ -2306,7 +2376,7 @@ function renderEdit(v) {
     if (editCharacter) recordRecentBoundChar(editCharacter);
     navigateBack();
   });
-  if (v._savedEditState) {
+  if (!draftMode && v._savedEditState) {
     var ss = v._savedEditState;
     $p.find("#ms-edit-title").val(ss.title);
     $p.find("#ms-edit-content").val(ss.content);
@@ -2348,6 +2418,7 @@ function renderEdit(v) {
     }
     if (ss.focusMode) {
       var el2 = $p[0];
+      if (el2.getAttribute("data-ms-kb") === "2") clearPanelSoftKeyboardClamp(el2);
       $p.data("ms-focus-saved-pos", {
         left: el2.style.getPropertyValue("left"),
         top: el2.style.getPropertyValue("top"),
@@ -2357,9 +2428,7 @@ function renderEdit(v) {
       el2.style.removeProperty("left");
       el2.style.removeProperty("top");
       el2.style.removeProperty("transform");
-      /* 与手动进入专注模式那条路径保持一致：键盘适配留下的尺寸内联样式要一起清掉，
-         并重排一次贴合。否则从常用语页返回后面板带着专注模式的类、却没有对应的尺寸，
-         要等到下一次 resize 或点进正文框才对位。 */
+      // 从子页面返回时清除旧的键盘尺寸并立即重新贴合专注模式。
       el2.style.removeProperty("width");
       el2.style.removeProperty("max-width");
       el2.style.removeProperty("height");
@@ -2367,7 +2436,7 @@ function renderEdit(v) {
       el2.style.removeProperty("zoom");
       $p.addClass("ms-focus-mode");
       if (setupKeyboardAdapt.refresh)
-        setTimeout(setupKeyboardAdapt.refresh, 80);
+        setupKeyboardAdapt.refresh();
       var $focusBtn = $p.find("[data-md='focus']");
       $focusBtn.addClass("active").attr("title", "退出专注");
       $focusBtn.find("i").attr("class", "fa-solid fa-compress");

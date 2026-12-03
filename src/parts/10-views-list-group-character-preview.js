@@ -14,7 +14,7 @@ function renderList() {
   );
   $p.find("#ms-body").html(buildListBody());
   $p.find("#ms-footer")
-    .html(selectMode ? buildBatchFooter() : buildListFooter())
+    .html(selectMode ? buildBatchFooter(true) : buildListFooter())
     .show();
   bindAllEvents();
 }
@@ -283,11 +283,12 @@ function renderGroup(v) {
   $p.find("#ms-footer")
     .html(
       selectMode
-        ? buildBatchFooter()
-        : `<span>${_gCntText}${isIP ? " · IP 分组" : ""}</span>` +
-            (!isU
-              ? `<div class="ms-footer-btns"><a data-action="group-settings"><i class="fa-solid fa-gear"></i> 分组设置</a></div>`
-              : ``),
+        ? buildBatchFooter(true)
+        : `<span>${_gCntText}${isIP ? " · IP 分组" : ""}</span><div class="ms-footer-btns">${buildLibraryOrganizeFooterAction()}${
+            !isU
+              ? '<a data-action="group-settings"><i class="fa-solid fa-gear"></i> 分组设置</a>'
+              : ""
+          }</div>`,
     )
     .show();
   bindAllEvents();
@@ -511,13 +512,12 @@ function renderSubGroup(v) {
   $p.find("#ms-footer")
     .html(
       selectMode
-        ? buildBatchFooter()
-        : "<span>" +
-            _sgCntText +
-            "</span>" +
-            (sg
-              ? '<div class="ms-footer-btns"><a data-action="subgroup-settings"><i class="fa-solid fa-gear"></i> 文件夹设置</a></div>'
-              : '<div class="ms-footer-btns"><a data-action="group-subgroups"><i class="fa-solid fa-folder-open"></i> 管理文件夹</a></div>'),
+        ? buildBatchFooter(true)
+        : `<span>${_sgCntText}</span><div class="ms-footer-btns">${buildLibraryOrganizeFooterAction()}${
+            sg
+              ? '<a data-action="subgroup-settings"><i class="fa-solid fa-gear"></i> 文件夹设置</a>'
+              : '<a data-action="group-subgroups"><i class="fa-solid fa-folder-open"></i> 管理文件夹</a>'
+          }</div>`,
     )
     .show();
   bindAllEvents();
@@ -985,9 +985,9 @@ function buildPvChip(iconCls, text, iconColor) {
     iconCls +
     '" style="font-size:9px' +
     colorCss +
-    ';"></i>' +
+    ';"></i><span class="ms-pv-chip-label">' +
     esc(text) +
-    "</span>"
+    "</span></span>"
   );
 }
 function renderPreview(v) {
@@ -1016,8 +1016,9 @@ function renderPreview(v) {
     if (_sgPv)
       metaChips += buildPvChip("fa-folder-open", _sgPv.name, _sgPv.color);
   }
-  if (pr.series)
-    metaChips += buildPvChip("fa-layer-group", pr.series, "var(--ms-accent)");
+  const seriesName = formatStageSeriesName(pr.series);
+  if (seriesName)
+    metaChips += buildPvChip("fa-layer-group", seriesName, "var(--ms-accent)");
   if (pr.author) metaChips += buildPvChip("fa-user", pr.author);
   const starIcon = pr.starred ? "fa-solid" : "fa-regular",
     starLabel = pr.starred ? "取消收藏" : "收藏",
@@ -1068,6 +1069,7 @@ function renderPreview(v) {
               })()
             : '<i class="fa-solid fa-user-plus"></i>'
         } ${pr.character ? "已绑定: " + esc(truncate(getCharDisplayName(pr.character), 10)) : "绑定角色"}</button>
+        ${isStageLibraryOrganizable(pr) ? '<button type="button" class="ms-pa" data-action="library-organize" title="AI 整理此条目"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> AI 整理</button>' : ""}
         <button class="ms-pa" data-action="export-single"><i class="fa-solid fa-file-export"></i> 导出</button>
         ${historyCount > 0 ? `<button class="ms-pa" data-action="history"><i class="fa-solid fa-clock-rotate-left"></i> 历史 (${historyCount})</button>` : ""}<button class="ms-pa danger" data-action="delete"><i class="fa-solid fa-trash"></i> 删除</button>
       </div>
@@ -1094,7 +1096,7 @@ function renderPreview(v) {
       '<div class="ms-preview-send" style="border:none;padding:0;width:100%;gap:4px;">' +
         '<button class="ms-send-btn" data-action="send-input"><i class="fa-solid fa-right-to-bracket"></i>填入输入框</button>' +
         _injectBtnH +
-        '<button class="ms-send-btn" data-action="send-gen" style="background:rgba(var(--ms-accent-rgb),0.1);border-color:var(--ms-accent);color:var(--ms-accent);"><i class="bi bi-send-fill"></i>发送并生成</button>' +
+        '<button class="ms-send-btn" data-action="send-gen" style="background:rgba(var(--ms-accent-rgb),0.1);border-color:var(--ms-accent);color:var(--ms-accent);"><i class="fa-solid fa-paper-plane"></i>发送并生成</button>' +
         "</div>",
     )
     .show();
@@ -1130,6 +1132,9 @@ function renderPreview(v) {
       defaultCharacter: pr.character || "",
     });
   });
+  $p.find("#ms-body").on("click.ms", ".ms-preview-actions [data-action='library-organize']", () =>
+    openStageLibraryOrganize({ promptId: pr.id }),
+  );
   $p.find("#ms-body").on("click.ms", "[data-action='export-single']", () =>
     doExportSingle(pr),
   );

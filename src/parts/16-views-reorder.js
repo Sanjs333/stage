@@ -489,7 +489,7 @@ function renderReorderPrompts(v) {
     if (!hideSeries && p.series && p.series.trim()) {
       metaParts.push(
         '<span style="color:var(--ms-accent);opacity:0.75;display:inline-flex;align-items:center;gap:2px;font-size:9px;"><i class="fa-solid fa-layer-group" style="font-size:8px;"></i>' +
-          esc(p.series.trim()) +
+          esc(formatStageSeriesName(p.series)) +
           "</span>",
       );
     }
@@ -825,7 +825,7 @@ function renderReorderPrompts(v) {
             '" style="cursor:pointer;font-size:10px;color:var(--SmartThemeQuoteColor,#666);flex-shrink:0;width:14px;transition:transform 0.2s;"></i>' +
             '<i class="fa-solid fa-layer-group" style="color:var(--ms-accent);opacity:0.6;font-size:12px;flex-shrink:0;"></i>' +
             '<span class="ms-reorder-name" style="font-weight:500;">' +
-            esc(block.name) +
+            esc(formatStageSeriesName(block.name)) +
             ' <span style="font-weight:400;font-size:11px;color:var(--SmartThemeQuoteColor,#777);">(' +
             block.items.length +
             " 条)</span>" +
@@ -851,7 +851,7 @@ function renderReorderPrompts(v) {
             '" data-sid-key="' +
             esc(sidKey) +
             '" style="cursor:pointer;font-size:10px;color:var(--SmartThemeQuoteColor,#666);flex-shrink:0;width:14px;transition:transform 0.2s;"></i><i class="fa-solid fa-layer-group" style="color:var(--ms-accent);opacity:0.6;font-size:12px;flex-shrink:0;"></i><span class="ms-reorder-name" style="font-weight:500;">' +
-            esc(block.name) +
+            esc(formatStageSeriesName(block.name)) +
             ' <span style="font-weight:400;font-size:11px;color:var(--SmartThemeQuoteColor,#777);">(' +
             block.items.length +
             ' 条)</span></span><div class="ms-reorder-arrows"><button data-dir="up" data-ridx="' +

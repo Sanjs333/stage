@@ -1,12 +1,16 @@
 function getPanelHTML() {
-  return `<div id="${PANEL_ID}">
+  return `<div id="${PANEL_ID}" style="visibility:hidden">
       <div class="ms-header" id="ms-header">
         <i class="fa-solid fa-grip ms-drag-handle"></i>
         <div class="ms-title-wrap">
           <span class="ms-title" id="ms-title">小剧场</span><button class="ms-title-info" id="ms-title-info" title="查看分组备注"><i class="fa-solid fa-circle-info"></i></button><span class="ms-title-note-inline" id="ms-title-note-inline"></span>
         </div>
         <span class="ms-inject-indicator" id="ms-inject-indicator"></span><span class="ms-count" id="ms-count"></span>
-        <button class="ms-hbtn" id="ms-btn-collapse" title="收起"><i class="fa-solid fa-window-minimize"></i></button><button class="ms-hbtn" id="ms-btn-close" title="关闭"><i class="fa-solid fa-xmark"></i></button>
+        <div class="ms-window-actions">
+          <button class="ms-hbtn" id="ms-btn-collapse" title="收起"><i class="fa-solid fa-window-minimize"></i></button>
+          <button type="button" class="ms-hbtn" id="ms-btn-fullscreen" title="面板全屏" aria-label="面板全屏" aria-pressed="false"><i class="fa-solid fa-expand" aria-hidden="true"></i></button>
+          <button class="ms-hbtn" id="ms-btn-close" title="关闭"><i class="fa-solid fa-xmark"></i></button>
+        </div>
         <div class="ms-title-note-panel" id="ms-title-note-panel"></div>
       </div>
       <div class="ms-toolbar" id="ms-toolbar"></div>
@@ -56,6 +60,12 @@ function renderView() {
     "export-group-options": renderExportGroupOptions,
     "export-batch-options": renderExportBatchOptions,
     "import-confirm": renderImportConfirm,
+    "import-menu": renderStageImportMenu,
+    "batch-import": renderBatchStageInput,
+    "batch-import-review": renderBatchStageReview,
+    "batch-import-detail": renderBatchStageDetail,
+    "batch-import-json": renderBatchStageJsonMap,
+    "library-organize": renderStageLibraryOrganize,
     "quick-phrases": renderQuickPhrases,
     "quick-phrase-edit": renderQuickPhraseEdit,
     settings: renderSettings,
@@ -173,14 +183,8 @@ function renderBodyOnly() {
     $body.html(buildListBody());
     if (_wasFilterOpen) injectFilterPanel($p);
     if (selectMode) {
-      $p.find("#ms-footer").html(buildBatchFooter()).show();
-    } else if (
-      searchQuery ||
-      filterState.includeTags.length > 0 ||
-      filterState.excludeTags.length > 0 ||
-      filterState.groupId ||
-      (filterState.usageStatus || "all") !== "all"
-    ) {
+      $p.find("#ms-footer").html(buildBatchFooter(true)).show();
+    } else if (hasStagePromptResultFilters()) {
       var filteredList = sortPrompts(
         filterPrompts(searchPrompts(data.prompts, searchQuery)),
       );
@@ -190,7 +194,7 @@ function renderBodyOnly() {
             filteredList.length +
             " / " +
             data.prompts.length +
-            " 条</span>",
+            ` 条</span><div class="ms-footer-btns">${buildLibraryOrganizeFooterAction()}</div>`,
         )
         .show();
     } else {
@@ -300,7 +304,11 @@ function buildRangeModeHint() {
   );
 }
 
-function buildBatchFooter() {
+function buildLibraryOrganizeFooterAction() {
+  return '<a href="#" data-action="library-organize" title="AI 整理" aria-label="AI 整理"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> AI 整理</a>';
+}
+
+function buildBatchFooter(includeOrganize = false) {
   const vis = getVisiblePromptIds();
   const allSelected = vis.length > 0 && vis.every((id) => selectedIds.has(id));
   const noneSelected = selectedIds.size === 0;
@@ -313,7 +321,10 @@ function buildBatchFooter() {
     ? "var(--SmartThemeQuoteColor,#666)"
     : "var(--ms-accent)";
   const selLabel = allSelected ? " 取消" : " 全选";
-  return `<div class="ms-batch-bar">
+  const organize = includeOrganize
+    ? '<button type="button" class="ms-batch-btn" data-batch="library-organize" title="AI 整理选中条目" aria-label="AI 整理选中条目"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i><span class="ms-btn-label"> AI 整理</span></button>'
+    : "";
+  return `<div class="ms-batch-bar"${includeOrganize ? ' style="flex-wrap:wrap;"' : ""}>
       <span class="ms-batch-count"><i class="fa-solid fa-list-check"></i> ${selectedIds.size}</span>
       <button class="ms-batch-btn" data-batch="selectall"><i class="${selIcon}" style="color:${selColor};"></i><span class="ms-btn-label">${selLabel}</span></button>
       <button class="ms-batch-btn" data-batch="move"><i class="fa-solid fa-folder-open"></i><span class="ms-btn-label"> 移动</span></button>
@@ -322,19 +333,25 @@ function buildBatchFooter() {
       <button class="ms-batch-btn" data-batch="series"><i class="fa-solid fa-layer-group"></i><span class="ms-btn-label"> 系列</span></button>
       <button class="ms-batch-btn" data-batch="character"><i class="fa-solid fa-user-tag"></i><span class="ms-btn-label"> 角色</span></button>
       <button class="ms-batch-btn" data-batch="export"><i class="fa-solid fa-file-export"></i><span class="ms-btn-label"> 导出</span></button>
-      <button class="ms-batch-btn danger" data-batch="delete"><i class="fa-solid fa-trash"></i><span class="ms-btn-label"> 删除</span></button>
+      ${organize}<button class="ms-batch-btn danger" data-batch="delete"><i class="fa-solid fa-trash"></i><span class="ms-btn-label"> 删除</span></button>
     </div>`;
 }
 
-function buildListBody() {
-  let html = buildRangeModeHint();
-  if (
+function hasStagePromptResultFilters() {
+  return !!(
     searchQuery ||
     filterState.includeTags.length > 0 ||
     filterState.excludeTags.length > 0 ||
     filterState.groupId ||
+    filterState.subGroupId ||
+    filterState.onlyCurrentChar ||
     (filterState.usageStatus || "all") !== "all"
-  ) {
+  );
+}
+
+function buildListBody() {
+  let html = buildRangeModeHint();
+  if (hasStagePromptResultFilters()) {
     let list = sortPrompts(
       filterPrompts(searchPrompts(data.prompts, searchQuery)),
     );
@@ -625,7 +642,9 @@ function buildListFooter() {
     historyWarn +
     '</span><div class="ms-footer-btns"><a data-action="manage-groups"><i class="fa-solid fa-folder-open"></i>分组</a> <a data-action="manage-tags"><i class="fa-solid fa-tags"></i>标签</a> <a data-action="import"><i class="fa-solid fa-file-import"></i>导入</a> <a data-action="export"><i class="fa-solid fa-file-export"></i>导出</a> <a data-action="subscriptions"><i class="fa-solid fa-rss"></i>订阅' +
     subDot +
-    '</a> <a data-action="settings"><i class="fa-solid fa-gear"></i>设置</a> </div>'
+    '</a> ' +
+    buildLibraryOrganizeFooterAction() +
+    ' <a data-action="settings"><i class="fa-solid fa-gear"></i>设置</a></div>'
   );
 }
 
@@ -936,12 +955,13 @@ function getPromptCardBlocks(list, showGroupLabel) {
           );
         }
       }
-      if (p.series) {
+      const cardSeriesName = formatStageSeriesName(p.series);
+      if (cardSeriesName) {
         _metaParts.push(
           '<span style="color:var(--ms-accent);opacity:0.8;display:inline-flex;align-items:center;gap:2px;"><i class="fa-solid fa-layer-group" style="font-size:9px;"></i>' +
             (searchQuery
-              ? highlightText(p.series, searchQuery)
-              : esc(p.series)) +
+              ? highlightText(cardSeriesName, searchQuery)
+              : esc(cardSeriesName)) +
             "</span>",
         );
       }
@@ -1013,7 +1033,7 @@ function getPromptCardBlocks(list, showGroupLabel) {
       if (_bottomRowH) cardHtml += _bottomRowH;
       cardHtml += `</div>`;
     } else {
-      cardHtml += `<div class="ms-card${isStageTarget ? " ms-stage-injecting" : ""}" data-pid="${p.id}"><span class="ms-card-star ${starCls}" data-pid="${p.id}"><i class="${starIcon} fa-star"></i></span>${pinH}<div class="ms-card-info">${seriesAboveH}<div class="ms-card-title">${titleH}</div><div class="ms-card-preview${searchQuery ? " ms-has-search" : ""}">${prevH}</div></div><div class="ms-card-quick"><button class="ms-card-qbtn" data-qaction="send" data-pid="${p.id}" title="填入输入框"><i class="fa-solid fa-right-to-bracket"></i></button><button class="ms-card-qbtn" data-qaction="send-gen" data-pid="${p.id}" title="发送并生成"><i class="bi bi-send-fill"></i></button></div><i class="fa-solid fa-angle-right" style="color:var(--SmartThemeQuoteColor,#555);font-size:10px;flex-shrink:0;"></i>`;
+      cardHtml += `<div class="ms-card${isStageTarget ? " ms-stage-injecting" : ""}" data-pid="${p.id}"><span class="ms-card-star ${starCls}" data-pid="${p.id}"><i class="${starIcon} fa-star"></i></span>${pinH}<div class="ms-card-info">${seriesAboveH}<div class="ms-card-title">${titleH}</div><div class="ms-card-preview${searchQuery ? " ms-has-search" : ""}">${prevH}</div></div><div class="ms-card-quick"><button class="ms-card-qbtn" data-qaction="send" data-pid="${p.id}" title="填入输入框"><i class="fa-solid fa-right-to-bracket"></i></button><button class="ms-card-qbtn" data-qaction="send-gen" data-pid="${p.id}" title="发送并生成"><i class="fa-solid fa-paper-plane"></i></button></div><i class="fa-solid fa-angle-right" style="color:var(--SmartThemeQuoteColor,#555);font-size:10px;flex-shrink:0;"></i>`;
       if (_bottomRowH) cardHtml += _bottomRowH;
       cardHtml += `</div>`;
     }
@@ -1095,7 +1115,7 @@ function getGroupBodySeriesBlocks(list) {
             headerExtra +
             '<i class="fa-solid fa-angle-right ms-series-arrow"></i>' +
             '<i class="fa-solid fa-layer-group" style="color:var(--ms-accent);opacity:0.6;font-size:13px;"></i><span class="ms-series-title">' +
-            esc(seriesName) +
+            esc(formatStageSeriesName(seriesName)) +
             anchorBadge +
             '</span><span class="ms-series-cnt">' +
             seriesItems.length +
@@ -1160,7 +1180,7 @@ function getGroupBodySeriesBlocks(list) {
                 '<i class="fa-solid fa-angle-right ms-series-arrow open"></i>' +
                 '<i class="fa-solid fa-layer-group" style="color:var(--ms-accent);opacity:0.6;font-size:12px;"></i>' +
                 '<span class="ms-series-title">' +
-                esc(seriesName) +
+                esc(formatStageSeriesName(seriesName)) +
                 anchorBadge2 +
                 "</span>" +
                 '<span class="ms-series-cnt" style="opacity:0.6;">筛选 1/' +
@@ -1748,7 +1768,7 @@ function showBatchSeriesDropdown($p) {
         '"' +
         charDataAttr +
         '><i class="fa-solid fa-layer-group" style="color:var(--ms-accent);opacity:0.6;margin-right:6px;font-size:11px;"></i>' +
-        esc(opt.name) +
+        esc(formatStageSeriesName(opt.name)) +
         charPart +
         "</div>";
     });
@@ -1785,7 +1805,7 @@ function showBatchSeriesDropdown($p) {
           '<div class="ms-modal-list-item" data-rename-src="' +
           esc(sn) +
           '"><div class="ms-modal-list-icon" style="background:rgba(var(--ms-accent-rgb),0.15);color:var(--ms-accent);"><i class="fa-solid fa-layer-group"></i></div><div class="ms-modal-list-info"><div class="ms-modal-list-name">' +
-          esc(sn) +
+          esc(formatStageSeriesName(sn)) +
           '</div><div class="ms-modal-list-desc">' +
           cnt +
           " 条剧场使用</div></div></div>";
@@ -1805,7 +1825,7 @@ function showBatchSeriesDropdown($p) {
             if (!src) return;
             close("done");
             setTimeout(function () {
-              msPrompt("把「" + src + "」重命名为：", {
+              msPrompt("把" + formatStageSeriesName(src) + "重命名为：", {
                 title: "新系列名",
                 defaultValue: src,
                 placeholder: "留空表示清除系列",
@@ -1831,7 +1851,7 @@ function showBatchSeriesDropdown($p) {
                 toast(
                   "success",
                   newName
-                    ? "已把 " + changed + " 条改为「" + newName + "」"
+                    ? "已把 " + changed + " 条改为" + formatStageSeriesName(newName)
                     : "已清除 " + changed + " 条的系列",
                 );
                 refreshKeepingState();
@@ -1860,7 +1880,7 @@ function showBatchSeriesDropdown($p) {
         saveData();
         toast(
           "success",
-          name.trim() ? "已设置系列: " + name.trim() : "已清除系列",
+          name.trim() ? "已设置系列: " + formatStageSeriesName(name) : "已清除系列",
         );
         refreshKeepingState();
       });
@@ -1892,7 +1912,7 @@ function showBatchSeriesDropdown($p) {
       });
       if (charChanged > 0) _invalidateCharGroupCache();
       saveData();
-      var msg = "已设置系列: " + seriesName;
+      var msg = "已设置系列: " + formatStageSeriesName(seriesName);
       if (charChanged > 0) msg += "（" + charChanged + " 项已改绑到该角色）";
       toast("success", msg);
     }

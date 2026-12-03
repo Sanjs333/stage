@@ -1,16 +1,11 @@
-function loadData() {
+function loadData(stored) {
   try {
-    const ctx = getCtx();
-    // 下面整段默认值播种都在 if 分支内，全新安装（还没有存储键）会整段跳过，
-    // 于是首个会话里这三个值是 undefined：界面自定义一打开就显示「undefinedpx」，
-    // zoom/width 拿到 NaN 被 CSSOM 丢弃，设置形同失效，直到刷新页面才正常
     if (data.settings.uiFontSize === undefined) data.settings.uiFontSize = 14;
     if (data.settings.uiPanelWidth === undefined)
       data.settings.uiPanelWidth = 500;
     if (data.settings.uiPanelHeight === undefined)
       data.settings.uiPanelHeight = 82;
-    if (ctx && ctx.s[STORAGE_KEY]) {
-      const stored = ctx.s[STORAGE_KEY];
+    if (stored) {
       data.groups = Array.isArray(stored.groups) ? stored.groups : [];
       data.prompts = Array.isArray(stored.prompts) ? stored.prompts : [];
       data.quickPhrases = Array.isArray(stored.quickPhrases)
@@ -498,6 +493,7 @@ function loadData() {
     } catch (e) {}
   } catch (e) {
     console.error("[小剧场] 加载数据失败", e);
+    throw new Error("无法载入剧场数据，未覆盖原文件");
   }
 }
 
@@ -738,61 +734,6 @@ function markPromptUsed(p) {
   recordDailyUsage();
 }
 
-let _saveTimer = null;
-let _savePending = false;
-let _lastSaveTime = 0;
-function _doSave(immediate) {
-  try {
-    const ctx = getCtx();
-    if (ctx) {
-      ctx.s[STORAGE_KEY] = {
-        groups: data.groups,
-        prompts: data.prompts,
-        quickPhrases: data.quickPhrases,
-        subscriptions: data.subscriptions,
-        settings: data.settings,
-      };
-      if (
-        immediate &&
-        typeof SillyTavern !== "undefined" &&
-        typeof SillyTavern.saveSettings === "function"
-      ) {
-        SillyTavern.saveSettings();
-      } else {
-        ctx.save();
-      }
-    }
-  } catch (e) {
-    console.error("[小剧场] 保存数据失败", e);
-  }
-}
-function saveData() {
-  _groupIdx = null;
-  _promptIdx = null;
-  _tagIdx = null;
-  _subGroupIdx = null;
-  _visIdsCache = null;
-  _savePending = true;
-  if (_saveTimer) return;
-  var interval = Date.now() - _lastSaveTime < 2000 ? 800 : 300;
-  _saveTimer = setTimeout(function () {
-    _saveTimer = null;
-    if (!_savePending) return;
-    _savePending = false;
-    _lastSaveTime = Date.now();
-    _doSave();
-  }, interval);
-}
-function flushSave() {
-  if (_saveTimer) {
-    clearTimeout(_saveTimer);
-    _saveTimer = null;
-  }
-  if (_savePending) {
-    _savePending = false;
-    _doSave(true);
-  }
-}
 var _draftSaveTimer = null;
 function saveDraft(draftData) {
   data.settings._editDraft = draftData;

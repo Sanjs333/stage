@@ -2,9 +2,18 @@ function currentView() {
   return viewStack[viewStack.length - 1];
 }
 
+function isStagePromptEditor(view) {
+  return view.name === "edit" || (view.name === "batch-import-detail" && view.editing);
+}
+
 function navigateTo(view, reset) {
+  const from = currentView();
   if (
-    currentView().name === "edit" &&
+    from.name === "library-organize" &&
+    guardStageLibraryOrganizeBack(from) === true
+  ) return;
+  if (
+    from.name === "edit" &&
     editDirty &&
     view.name !== "quick-phrases"
   ) {
@@ -90,6 +99,32 @@ function navigateTo(view, reset) {
 }
 
 function navigateBack() {
+  const view = currentView();
+  if (
+    view.name === "library-organize" &&
+    guardStageLibraryOrganizeBack(view) === true
+  ) return;
+  if (view.name === "batch-import" || view.name === "batch-import-review") {
+    const s = view.session;
+    if (s.busy) {
+      toast("info", s.abort ? "请先停止当前操作" : "请等当前操作完成");
+      return;
+    }
+    if (view.name === "batch-import-review" && !view._discardApproved &&
+        (s.rows.length || s.pendingText.length || s.pendingJson.length)) {
+      if (view._askingDiscard) return;
+      view._askingDiscard = true;
+      msConfirm(s.pendingCommit ? "本批数据已提交给存储，当前尚未确认保存。离开会放弃未提交条目的预览。" : "返回来源页会放弃这次预览和其中未写入的修改。", {
+        title: "离开导入预览？", type: "warning", okText: "返回来源",
+      }).then((ok) => {
+        view._askingDiscard = false;
+        if (!ok || currentView() !== view) return;
+        view._discardApproved = true;
+        navigateBack();
+      });
+      return;
+    }
+  }
   if (currentView().name === "edit" && editDirty) {
     msConfirm("编辑内容尚未保存，确定要离开吗？", {
       title: "未保存的改动",

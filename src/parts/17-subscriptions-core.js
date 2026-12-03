@@ -313,7 +313,6 @@
             Array.isArray(_impGSg.subGroups) &&
             _impGSg.subGroups.length > 0
           ) {
-            // 远端明确给出归类才覆盖；远端该条没归类时保留本地归类
             var _mappedSg = subSgidMap[_subSgKey(p.groupId, p.subGroupId)];
             if (_mappedSg) existingBySource.subGroupId = _mappedSg;
           }

@@ -82,7 +82,7 @@ function showGroupAssignDialog(opts) {
       if (p.series && String(p.series).trim()) {
         metaParts.push(
           '<span style="color:var(--ms-accent);opacity:0.8;"><i class="fa-solid fa-layer-group" style="font-size:8px;margin-right:2px;"></i>' +
-            esc(String(p.series).trim()) +
+            esc(formatStageSeriesName(p.series)) +
             "</span>",
         );
       }

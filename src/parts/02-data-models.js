@@ -1,4 +1,4 @@
-function createGroup(name) {
+function createGroup(name, {deferSave = false} = {}) {
   const g = {
     id: uid(),
     name,
@@ -12,7 +12,7 @@ function createGroup(name) {
   };
   data.groups.push(g);
   _invalidateCharGroupCache();
-  saveData();
+  if (!deferSave) saveData();
   return g;
 }
 function updateGroup(id, u) {
@@ -138,7 +138,7 @@ function deleteSubGroup(gid, sgid, mode, targetSgid) {
   }
   saveData();
 }
-function createPrompt(obj) {
+function createPrompt(obj, {deferSave = false} = {}) {
   const p = {
     id: uid(),
     title: obj.title || "未命名",
@@ -160,14 +160,15 @@ function createPrompt(obj) {
     character: obj.character || "",
     usageByCharacter: {},
   };
+  if (typeof obj.description === "string" && obj.description.trim()) p.description = obj.description;
   p.fingerprint = contentFingerprint(p);
   data.prompts.push(p);
   if (p.character && isLocalCharKey(p.character)) _invalidateCharGroupCache();
-  saveData();
+  if (!deferSave) saveData();
   return p;
 }
 
-function updatePrompt(id, u) {
+function updatePrompt(id, u, {deferSave = false} = {}) {
   const p = getPrompt(id);
   if (p) {
     var oldContent = p.content;
@@ -201,7 +202,7 @@ function updatePrompt(id, u) {
     ) {
       p.updatedAt = Date.now();
     }
-    saveData();
+    if (!deferSave) saveData();
   }
 }
 function deletePrompt(id) {
@@ -254,6 +255,7 @@ function duplicatePrompt(id) {
   return createPrompt({
     title: p.title + " (副本)",
     content: p.content,
+    description: p.description,
     groupId: p.groupId,
     subGroupId: p.subGroupId || null,
     author: p.author,
@@ -765,11 +767,8 @@ function getVisiblePromptIds() {
 function autoCollapsePanel() {
   const $panel = $("#" + PANEL_ID);
   if ($panel.length && !$panel.hasClass("ms-collapsed")) {
-    $panel.addClass("ms-collapsed");
-    data.settings.collapsed = true;
-    $panel
-      .find("#ms-btn-collapse i")
-      .attr("class", "fa-solid fa-window-maximize");
+    exitPanelFullscreen($panel);
+    setPanelCollapsed($panel, true);
     saveData();
   }
 }
@@ -790,4 +789,25 @@ function _clearInjectLock() {
     clearTimeout(window._msInjectLockTimer);
     window._msInjectLockTimer = null;
   }
+}
+
+function unwrapStageName(value) {
+  const name = String(value ?? "").trim();
+  const open = name[0];
+  const close = open === "【" ? "】" : open === "「" ? "」" : "";
+  if (!close || !name.endsWith(close)) return name;
+  let depth = 1;
+  for (let i = 1; i < name.length; i++) {
+    if (name[i] === open) depth++;
+    else if (name[i] === close && --depth === 0) {
+      return i === name.length - 1 ? name.slice(1, -1).trim() : name;
+    }
+  }
+  return name;
+}
+
+// Display only: keep the underlying name used for grouping and storage unchanged.
+function formatStageSeriesName(value) {
+  const name = unwrapStageName(value);
+  return name ? `「${name}」` : "";
 }

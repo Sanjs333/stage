@@ -271,10 +271,10 @@ function bindAllEvents() {
       renderView();
     });
   });
-  $body.on("contextmenu.ms", ".ms-card", function (e) {
+  $body.on("contextmenu.ms", ".ms-card[data-pid]", function (e) {
     e.preventDefault();
   });
-  $body.on("pointerdown.ms", ".ms-card", function (e) {
+  $body.on("pointerdown.ms", ".ms-card[data-pid]", function (e) {
     if ($(e.target).closest(".ms-card-star,.ms-card-qbtn").length) return;
     if (selectMode && rangeSelectMode) {
       const lpPid = $(this).data("pid");
@@ -400,7 +400,7 @@ function bindAllEvents() {
       .on("pointermove.mslp", onMove)
       .on("pointerup.mslp pointercancel.mslp", onUp);
   });
-  $body.on("click.ms", ".ms-card", function (e) {
+  $body.on("click.ms", ".ms-card[data-pid]", function (e) {
     if ($(e.target).closest(".ms-card-star,.ms-card-qbtn").length) return;
     if (longPressTriggered) {
       longPressTriggered = false;
@@ -658,7 +658,7 @@ function bindAllEvents() {
     navigateTo({ name: "tag-manage" }),
   );
   $footer.on("click.ms", "[data-action='import']", () =>
-    $p.find("#ms-file-input").trigger("click"),
+    navigateTo({ name: "import-menu" }),
   );
   $footer.on("click.ms", "[data-action='export']", () =>
     navigateTo({ name: "export" }),
@@ -672,6 +672,20 @@ function bindAllEvents() {
   $footer.on("click.ms", "[data-action='subscriptions']", () =>
     navigateTo({ name: "subscriptions" }),
   );
+  $footer.on("click.ms", "[data-action='library-organize']", (e) => {
+    e.preventDefault();
+    const view = currentView();
+    if (!["list", "group", "subgroup"].includes(view.name)) return;
+    if (hasStagePromptResultFilters() || (view.name === "subgroup" && view.charScope)) {
+      openStageLibraryOrganize({ promptIds: getVisiblePromptIds() });
+    } else if (view.name === "subgroup") {
+      openStageLibraryOrganize({ groupId: view.groupId, folderId: view.subGroupId || SUBGROUP_NONE });
+    } else if (view.name === "group") {
+      openStageLibraryOrganize({ groupId: view.groupId });
+    } else {
+      openStageLibraryOrganize({});
+    }
+  });
   $footer.on("click.ms", "[data-batch='selectall']", () => {
     const vis = getVisiblePromptIds();
     if (vis.length > 0 && vis.every((id) => selectedIds.has(id)))
@@ -684,6 +698,10 @@ function bindAllEvents() {
     toast("warning", "请先勾选要操作的剧场（批量操作请在底栏全选）");
     return false;
   }
+  $footer.on("click.ms", "[data-batch='library-organize']", () => {
+    if (!ensureBatchSelection()) return;
+    openStageLibraryOrganize({ promptIds: [...selectedIds] });
+  });
   $footer.on("click.ms", "[data-batch='delete']", () => {
     if (!ensureBatchSelection()) return;
     msConfirm(
@@ -735,6 +753,11 @@ function bindAllEvents() {
     "click.ms-collapse",
     "#ms-btn-collapse",
     toggleCollapse,
+  );
+  $p.off("click.ms-fullscreen").on(
+    "click.ms-fullscreen",
+    "#ms-btn-fullscreen",
+    togglePanelFullscreen,
   );
   $p.off("click.ms-close").on("click.ms-close", "#ms-btn-close", hidePanel);
   $p.off("click.ms-back").on("click.ms-back", "#ms-go-back", navigateBack);

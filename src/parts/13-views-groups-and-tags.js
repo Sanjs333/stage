@@ -1129,7 +1129,6 @@ function showMappingMembersEditor(mid, onDone) {
         return workingIds.indexOf(t.id) >= 0;
       }).length;
 
-      // 折叠头样式：背景色由调用方传入；6px 内边距让头部更紧凑
       var html = '<div style="margin-bottom:4px;">';
       html +=
         '<div class="ms-mm-group-header" data-mm-gid="' +
@@ -1158,7 +1157,6 @@ function showMappingMembersEditor(mid, onDone) {
         "</span>";
       html += "</div>";
       if (isOpen) {
-        // 左侧 14px 缩进，让标签行视觉上属于该分组
         html += '<div style="padding:4px 0 0 14px;">';
         filteredTags.forEach(function (t) {
           html += renderTagRow(t);

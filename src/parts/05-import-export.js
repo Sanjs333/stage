@@ -357,10 +357,7 @@ function executeImport(
     });
     const replaceTagIdMap = {};
     if (useTags && itags.length) {
-      /* 原先的做法是「删掉同名本地标签 → 从剧场上摘掉它的引用 → 再把导入标签加回来」，
-         但摘引用那一步是对 data.prompts 全表执行的，不受「范围内」约束：本地其他分组里
-         引用同名标签的剧场会静默丢掉标签，而标签定义与颜色看着毫发无损，用户根本无从
-         定位。改成只建 id 映射 + 就地更新同名标签的属性，本地的引用一律不动。 */
+      // 同名标签保留本地 ID，避免断开剧场引用。
       itags.forEach(function (t) {
         var _localSame = data.settings.definedTags.find(function (lt) {
           return normalizeTagName(lt.name) === normalizeTagName(t.name);
@@ -382,9 +379,7 @@ function executeImport(
     var replacedLocalGids = new Set();
     if (useGroups && ig.length > 0) {
       ig.forEach(function (impG) {
-        /* 与 merge 分支一致：转换台推来的分组带 sourceId，优先按它精确命中，
-           否则本地有同名分组时会落进靠前的那一个。sourceId 只是传输期的线索，
-           不写进本地数据。 */
+        // sourceId 优先区分本地同名分组，仅用于导入匹配。
         var ex = impG.sourceId
           ? data.groups.find(function (g) {
               return g.id === impG.sourceId;
@@ -483,8 +478,7 @@ function executeImport(
     const gidMap = {};
     if (useGroups) {
       ig.forEach((g) => {
-        /* 转换台推来的分组带 sourceId（用户在转换台里选中的那个本地分组的真实
-           id）。只按名字匹配的话，本地存在两个同名分组时会落进靠前的那一个。 */
+        // 优先用 sourceId 区分本地同名分组。
         let ex = g.sourceId
           ? data.groups.find((eg) => eg.id === g.sourceId)
           : null;
@@ -532,13 +526,14 @@ function executeImport(
       if (existingBySource) {
         const existingFp =
           existingBySource.fingerprint || contentFingerprint(existingBySource);
-        if (fp === existingFp) {
+        if (fp === existingFp && (typeof p.description !== "string" || p.description === (existingBySource.description || ""))) {
           skippedCount++;
           return;
         }
         existingBySource.title = p.title || existingBySource.title;
         existingBySource.content =
           p.content !== undefined ? p.content : existingBySource.content;
+        if (typeof p.description === "string") existingBySource.description = p.description;
         existingBySource.author = p.author || existingBySource.author;
         existingBySource.series =
           p.series !== undefined ? p.series : existingBySource.series;
@@ -554,7 +549,6 @@ function executeImport(
             Array.isArray(_impGSg.subGroups) &&
             _impGSg.subGroups.length > 0
           ) {
-            // 远端明确给出归类才覆盖；远端该条没归类时保留本地归类
             var _mappedSg = sgidMap[_sgKey(p.groupId, p.subGroupId)];
             if (_mappedSg) existingBySource.subGroupId = _mappedSg;
           }
@@ -848,11 +842,7 @@ function exitFocusMode() {
   const el = $panel[0];
   $panel.removeClass("ms-focus-mode");
   el.removeAttribute("data-ms-kb");
-  /* 键盘适配在专注/全屏模式下给面板打过 width/height/zoom 的 !important 内联样式，
-     而负责清理它们的 clearKeyboardPatch 被 data-ms-kb 守卫拦着——标记在上一行刚被
-     抹掉，它就永远不会再执行了。这里显式清一遍：否则手机上退出专注模式（尤其键盘
-     还开着时）面板会永久卡在当次的可视高度上，max-height 抢不过 height !important，
-     关掉面板重开也救不回来，只能刷新页面。 */
+  // 键盘标记已清除，需在这里显式移除键盘适配留下的内联尺寸。
   el.style.removeProperty("width");
   el.style.removeProperty("max-width");
   el.style.removeProperty("height");
@@ -877,6 +867,11 @@ function exitFocusMode() {
     el.style.removeProperty("transform");
   }
   $panel.removeData("ms-focus-saved-pos");
+  $panel.find("[data-md='focus']")
+    .removeClass("active")
+    .attr("title", "专注编辑")
+    .find("i")
+    .attr("class", "fa-solid fa-expand");
 }
 
 function updateInjectIndicator() {

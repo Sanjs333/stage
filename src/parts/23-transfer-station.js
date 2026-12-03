@@ -1,4 +1,3 @@
-/* 本地开发时：http://127.0.0.1:8765/converter.html */
 var TRANSFER_STATION_URL = "https://sanjs333.github.io/stage/converter.html";
 
 var _tsOverlay = null;
@@ -120,9 +119,7 @@ function _tsCleanPresetForTransfer(preset) {
   return out;
 }
 
-/* 数据交换原先只列酒馆自己的世界书和预设，脚本内的剧场反而读不进转换台——可「推送为世界书」
-   要转换的正好就是这批数据。这里把分组做成第三类可读资源，内容直接用导出用的
-   buildExportPayload 生成，和用户手动导出的 .json 一字不差，转换台那边按 ministage 认。 */
+// 剧场分组与手动导出共用 buildExportPayload，转换台按 ministage 识别。
 
 /* 转换台原先没办法知道「这条剧场脚本里已经有了」——快照里只有分组和标签，没有正文可比，
    所以同一本预设转两遍、或者把别人分享的世界书再转一次，页面上看不出哪些是重复的，

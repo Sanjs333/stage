@@ -375,7 +375,7 @@
         infoH += `<div style="font-size:11px;color:var(--SmartThemeQuoteColor,#999);margin-top:4px;">涉及标签: ${tagNames.map((t) => `<span class="ms-tag-chip" style="background:${t.color};margin:1px 2px;">${esc(t.name)}</span>`).join("")}</div>`;
       const allChecked =
         allPrompts.length > 0 && allPrompts.every((p) => exportSet.has(p.id));
-      let listH = `<div class="ms-imp-preview"><div class="ms-imp-preview-title">选择要导出的剧场 (${exportSet.size}/${allPrompts.length})</div><label class="ms-check-item" style="padding:4px 0;margin-bottom:4px;border-bottom:1px solid var(--SmartThemeBorderColor,#333);"><input type="checkbox" id="ms-expg-selall" ${allChecked ? "checked" : ""}> 全选</label><div class="ms-imp-preview-list" style="max-height:150px;overflow-y:auto;">`;
+      let listH = `<div class="ms-imp-preview"><div class="ms-imp-preview-title">选择要导出的剧场 (${exportSet.size}/${allPrompts.length})</div><label class="ms-check-item" style="padding:4px 0;margin-bottom:4px;border-bottom:1px solid var(--SmartThemeBorderColor,#333);"><input type="checkbox" id="ms-expg-selall" ${allChecked ? "checked" : ""}> 全选</label><div class="ms-imp-preview-list ms-page-list" style="--ms-page-list-limit:150px;">`;
       function _renderExpgPromptList(items, baseIndent) {
         var h = "";
         var shown = {};
@@ -615,7 +615,7 @@
       infoH += `<div style="font-size:11px;color:var(--SmartThemeQuoteColor,#999);">涉及分组: ${groupNames.map((g) => `<span class="ms-tag-chip" style="background:${g.color};margin:1px 2px;">${esc(g.name)}</span>`).join("")}</div>`;
     if (tagNames.length > 0)
       infoH += `<div style="font-size:11px;color:var(--SmartThemeQuoteColor,#999);margin-top:4px;">涉及标签: ${tagNames.map((t) => `<span class="ms-tag-chip" style="background:${t.color};margin:1px 2px;">${esc(t.name)}</span>`).join("")}</div>`;
-    let listH = `<div class="ms-imp-preview"><div class="ms-imp-preview-title">包含剧场:</div><div class="ms-imp-preview-list" style="max-height:200px;overflow-y:auto;">`;
+    let listH = `<div class="ms-imp-preview"><div class="ms-imp-preview-title">包含剧场:</div><div class="ms-imp-preview-list ms-page-list">`;
     var psByGroup = {};
     ps.forEach(function (p) {
       var gid = p.groupId || "_ungrouped";
@@ -962,7 +962,7 @@
       <div class="ms-import-opt" data-mode="merge"><div class="ms-import-opt-title"><i class="fa-solid fa-code-merge"></i> 合并更新 <span style="font-size:10px;color:#c9957a;font-weight:normal;">推荐</span></div><div class="ms-import-opt-desc">智能检测 — 新内容添加，作者修改过的自动更新，完全相同的跳过</div></div>
       <div class="ms-import-opt" data-mode="append"><div class="ms-import-opt-title"><i class="fa-solid fa-plus"></i> 全部追加</div><div class="ms-import-opt-desc">不做任何检查，全部作为新内容添加（可能产生重复）。若内容指定了酒馆里已有的分组，这里也会另建一个同名分组</div></div>
       <div class="ms-import-opt" data-mode="replace"><div class="ms-import-opt-title"><i class="fa-solid fa-rotate"></i> 覆盖替换（范围内）</div><div class="ms-import-opt-desc"><i class="fa-solid fa-triangle-exclamation" style="color:#e55;margin-right:3px;"></i>只替换导入涉及的范围——同名分组里的本地剧场会被清空再填入，<strong>其他分组和剧场保留</strong>；同名标签会更新颜色等属性、但不影响本地已有的标签引用；涉及角色的生日/祝福会被替换</div></div>
-      <button class="ms-btn" id="ms-import-cancel" style="width:100%;">取消</button></div>`);
+      <button class="ms-btn ms-page-end" id="ms-import-cancel" style="width:100%;">取消</button></div>`);
     $p.find("#ms-footer").hide();
     bindAllEvents();
     function toggleTarget() {

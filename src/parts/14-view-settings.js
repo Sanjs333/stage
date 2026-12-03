@@ -10,17 +10,23 @@ function _msSetHead(title, desc) {
 function _msSetRow(o) {
   var cls = "ms-set-row";
   if (o.danger) cls += " danger";
-  if (o.plain) cls += " static";
+  if (!o.nav && !o.act) cls += " static";
   var attr = "";
+  if (o.focusable) attr += ' role="button" tabindex="0"';
   if (o.id) attr += ' id="' + o.id + '"';
   if (o.nav) attr += ' data-set-nav="' + escAttr(o.nav) + '"';
   if (o.act) attr += ' data-set-act="' + escAttr(o.act) + '"';
+  var titleId = o.sw ? escAttr(o.sw + "-title") : "";
   var h = '<div class="' + cls + '"' + attr + ">";
   if (o.icon)
     h +=
       '<div class="ms-set-ico"><i class="fa-solid ' + o.icon + '"></i></div>';
   h +=
-    '<div class="ms-set-main"><div class="ms-set-title">' + o.title + "</div>";
+    '<div class="ms-set-main"><div class="ms-set-title"' +
+    (titleId ? ' id="' + titleId + '"' : "") +
+    ">" +
+    o.title +
+    "</div>";
   if (o.desc) h += '<div class="ms-set-desc">' + o.desc + "</div>";
   h += "</div>";
   if (o.value) h += '<span class="ms-set-value">' + o.value + "</span>";
@@ -28,10 +34,13 @@ function _msSetRow(o) {
     h +=
       '<div class="ms-adv-switch-wrap"><label class="ms-switch" style="margin:0;"><input type="checkbox" id="' +
       o.sw +
+      '" aria-labelledby="' +
+      titleId +
       '"' +
       (o.on ? " checked" : "") +
+      (o.disabled ? " disabled" : "") +
       '><span class="ms-switch-slider"></span></label></div>';
-  if (o.nav) h += '<i class="fa-solid fa-angle-right ms-set-chev"></i>';
+  if (o.nav || o.chevron) h += '<i class="fa-solid fa-angle-right ms-set-chev"></i>';
   return h + "</div>";
 }
 
@@ -94,6 +103,11 @@ function _msInjectRoleLabel() {
 
 function _msBindSetRows($p) {
   var $body = $p.find("#ms-body");
+  $body.on("keydown.ms", '.ms-set-row[role="button"]', function (e) {
+    if (e.target !== this || (e.key !== "Enter" && e.key !== " ")) return;
+    e.preventDefault();
+    this.click();
+  });
   $body.on("click.ms", "[data-set-nav]", function (e) {
     if (
       $(e.target).closest(".ms-switch, input, select, textarea, button, a")
@@ -102,16 +116,6 @@ function _msBindSetRows($p) {
       return;
     var n = $(this).attr("data-set-nav");
     if (n) navigateTo({ name: n });
-  });
-  $body.on("click.ms", ".ms-set-row", function (e) {
-    if (
-      $(e.target).closest(".ms-switch, input, select, textarea, button, a")
-        .length
-    )
-      return;
-    if ($(this).attr("data-set-nav")) return;
-    var $sw = $(this).find('.ms-switch input[type="checkbox"]');
-    if ($sw.length) $sw.prop("checked", !$sw.prop("checked")).trigger("change");
   });
 }
 
@@ -260,7 +264,7 @@ function renderSettings() {
     nav: "settings-transfer",
     icon: "fa-right-left",
     title: "格式转换台",
-    desc: "与转换台交换分组、标签与剧场数据",
+    desc: "可将世界书和预设转为小剧场格式，也可将小剧场转为世界书",
   });
 
   html += _msSetHead("关于", "");
@@ -588,6 +592,11 @@ function renderSettingsAppearance() {
   var uiOn = !!data.settings.uiCustomEnabled;
   var themeCnt = Object.keys(data.settings.themeBindings || {}).length;
 
+  function sizeDescription() {
+    return "字号 " + data.settings.uiFontSize + "px · 设定宽 " +
+      data.settings.uiPanelWidth + "px · 最大高 " + data.settings.uiPanelHeight + "vh";
+  }
+
   var html = "";
   html += _msSetHead(
     "收起方式",
@@ -603,30 +612,28 @@ function renderSettingsAppearance() {
     '" data-collapse-mode="ball"><i class="fa-solid fa-circle-dot"></i>悬浮球</button>' +
     "</div>";
 
-  html += _msSetHead("面板尺寸", "关闭后跟随脚本默认尺寸，随窗口自适应");
+  html += _msSetHead(
+    "面板尺寸",
+    uiOn
+      ? "宽度可设为 320–1400 px。窗口太窄时面板会自动收窄，不改已保存的宽度。"
+      : "关闭后跟随脚本默认尺寸，随窗口自适应",
+  );
   html += _msSetRow({
+    id: "ms-ui-custom-size-row",
     icon: "fa-up-right-and-down-left-from-center",
     title: "自定义字号与尺寸",
-    desc: uiOn
-      ? "字号 " +
-        data.settings.uiFontSize +
-        "px · 宽 " +
-        data.settings.uiPanelWidth +
-        "px · 高 " +
-        data.settings.uiPanelHeight +
-        "vh"
-      : "使用默认尺寸",
+    desc: uiOn ? sizeDescription() : "使用默认尺寸",
     sw: "ms-ui-custom-toggle",
     on: uiOn,
   });
   if (uiOn) {
     html += _msSetField(
       "",
-      '<div class="ms-form-row"><div class="ms-field" style="flex:1;"><label>字号 (px)</label><input type="number" id="ms-ui-font-size" min="10" max="24" value="' +
+      '<div class="ms-form-row ms-ui-size-fields"><div class="ms-field"><label for="ms-ui-font-size">字号 (px)</label><input type="number" id="ms-ui-font-size" min="10" max="24" value="' +
         data.settings.uiFontSize +
-        '"></div><div class="ms-field" style="flex:1;"><label>宽度 (px)</label><input type="number" id="ms-ui-panel-width" min="320" max="1400" value="' +
+        '"></div><div class="ms-field"><label for="ms-ui-panel-width">宽度 (px)</label><input type="number" id="ms-ui-panel-width" min="320" max="1400" value="' +
         data.settings.uiPanelWidth +
-        '"></div><div class="ms-field" style="flex:1;"><label>最大高度 (vh)</label><input type="number" id="ms-ui-panel-height" min="40" max="100" value="' +
+        '"></div><div class="ms-field"><label for="ms-ui-panel-height">最大高度 (vh)</label><input type="number" id="ms-ui-panel-height" min="40" max="100" value="' +
         data.settings.uiPanelHeight +
         '"></div></div>',
     );
@@ -673,31 +680,35 @@ function renderSettingsAppearance() {
     applyUICustomization();
     renderSettingsAppearance();
   });
+  function applySizeChange() {
+    saveData();
+    applyUICustomization();
+    $body.find("#ms-ui-custom-size-row .ms-set-desc").text(sizeDescription());
+  }
   $body.on("input.ms", "#ms-ui-font-size", function () {
     var v = parseInt($(this).val());
     if (!isNaN(v) && v >= 10 && v <= 24) {
       data.settings.uiFontSize = v;
-      saveData();
-      applyUICustomization();
+      applySizeChange();
     }
   });
   $body.on("input.ms", "#ms-ui-panel-width", function () {
     var v = parseInt($(this).val());
     if (!isNaN(v) && v >= 320 && v <= 1400) {
       data.settings.uiPanelWidth = v;
-      saveData();
-      applyUICustomization();
+      applySizeChange();
     }
   });
   $body.on("input.ms", "#ms-ui-panel-height", function () {
     var v = parseInt($(this).val());
     if (!isNaN(v) && v >= 40 && v <= 100) {
       data.settings.uiPanelHeight = v;
-      saveData();
-      applyUICustomization();
+      applySizeChange();
     }
   });
 }
+
+var _msStorageResetLocked = false;
 
 function renderSettingsData() {
   var $p = setupPage("数据管理");
@@ -716,7 +727,6 @@ function renderSettingsData() {
     "数据全部保存在酒馆的扩展设置里，超过 2 MB 建议清理版本历史",
   );
   html += _msSetRow({
-    plain: true,
     icon: "fa-database",
     title: "当前数据体积",
     desc:
@@ -732,7 +742,14 @@ function renderSettingsData() {
         : esc(sizeInfo.text),
   });
 
-  html += _msSetHead("备份", "导出的 JSON 可以在其它设备或酒馆账号里导入还原");
+  html += _msSetHead("导入与备份", "导出的 JSON 可以在其它设备或酒馆账号里导入还原");
+  html += _msSetRow({
+    nav: "batch-import",
+    icon: "fa-list-check",
+    title: "批量导入",
+    desc: "粘贴文本或导入文件，预览后写入剧场库",
+    focusable: true,
+  });
   html += _msSetRow({
     act: "export",
     icon: "fa-file-export",
@@ -858,7 +875,9 @@ function renderSettingsData() {
       renderSettingsData();
     });
   });
-  $body.on("click.ms", "[data-set-act='wipe-all']", function () {
+  $body.on("click.ms", "[data-set-act='wipe-all']", async function () {
+    if (_msStorageResetLocked) return;
+    _msStorageResetLocked = true;
     var stats = [
       data.prompts.length + " 条剧场",
       data.groups.length + " 个分组",
@@ -871,57 +890,52 @@ function renderSettingsData() {
         return parseInt(s) > 0;
       })
       .join("、");
-    msPrompt(
-      "这会清空小剧场的所有本地数据，包括：\n" +
-        "· 剧场内容、分组、标签、订阅\n" +
-        "· 快捷短语、版本历史、使用统计\n" +
-        "· 角色生日、祝福、打卡记录\n" +
-        "· 所有界面设置和面板位置\n\n" +
-        (stats ? "当前有：" + stats + "\n\n" : "") +
-        "此操作无法撤销，强烈建议先导出备份。\n\n" +
-        "如确认继续，请在下方输入「删除全部」四个字：",
-      {
-        title: "彻底清空所有数据",
-        icon: "fa-skull-crossbones",
-        placeholder: "请输入「删除全部」",
-        okText: "我已备份，立即清空",
-        validate: function (v) {
-          if ((v || "").trim() !== "删除全部")
-            return "输入不匹配，请准确输入「删除全部」四个字";
-          return null;
+    try {
+      var input = await msPrompt(
+        "这会清空当前酒馆账号的小剧场数据，包括：\n" +
+          "· 剧场内容、分组、标签、订阅\n" +
+          "· 快捷短语、版本历史、使用统计\n" +
+          "· 角色生日、祝福、打卡记录\n" +
+          "· 所有界面设置和面板位置\n\n" +
+          (stats ? "当前有：" + stats + "\n\n" : "") +
+          "此操作无法撤销，强烈建议先导出备份。\n\n" +
+          "如确认继续，请在下方输入「删除全部」四个字：",
+        {
+          title: "彻底清空所有数据",
+          icon: "fa-skull-crossbones",
+          placeholder: "请输入「删除全部」",
+          okText: "我已备份，立即清空",
+          validate: function (v) {
+            if ((v || "").trim() !== "删除全部")
+              return "输入不匹配，请准确输入「删除全部」四个字";
+            return null;
+          },
         },
-      },
-    ).then(function (input) {
-      if (input === null) return;
-      try {
-        if (_saveTimer) {
-          clearTimeout(_saveTimer);
-          _saveTimer = null;
-        }
-        _savePending = false;
-        var ctx = getCtx();
-        if (ctx) {
-          delete ctx.s[STORAGE_KEY];
-          ctx.save();
-        }
-        toast("success", "已清空所有数据，3 秒后刷新页面...");
-        setTimeout(function () {
-          try {
-            if (typeof triggerSlash === "function") {
-              triggerSlash("/reload-page");
-            } else {
-              window.location.reload();
-            }
-          } catch (e) {
-            try {
-              window.location.reload();
-            } catch (e2) {}
-          }
-        }, 3000);
-      } catch (e) {
-        toast("error", "清空失败: " + e.message);
+      );
+      if (input === null) {
+        _msStorageResetLocked = false;
+        return;
       }
-    });
+      await resetStageStorage();
+    } catch (e) {
+      _msStorageResetLocked = false;
+      toast("error", "清空失败: " + esc(e.message));
+      return;
+    }
+    toast("success", "已清空所有数据，3 秒后刷新页面...");
+    setTimeout(function () {
+      try {
+        if (typeof triggerSlash === "function") {
+          triggerSlash("/reload-page");
+        } else {
+          window.location.reload();
+        }
+      } catch (e) {
+        try {
+          window.location.reload();
+        } catch (e2) {}
+      }
+    }, 3000);
   });
 }
 
@@ -929,10 +943,7 @@ function renderSettingsTransfer() {
   var $p = setupPage("格式转换台");
   var html = "";
 
-  html += _msSetHead(
-    "自动直连",
-    "在酒馆页面内全屏打开转换台，自动同步本地分组、文件夹与标签；转换台内还可直接多选读取本地世界书和聊天补全预设",
-  );
+  html += _msSetHead("自动直连");
   html += _msSetRow({
     act: "ts-open",
     icon: "fa-arrow-up-right-from-square",
@@ -1000,7 +1011,6 @@ function renderSettingsAbout() {
 
   html += _msSetHead("版本", "");
   html += _msSetRow({
-    plain: true,
     icon: "fa-masks-theater",
     title: "小剧场",
     value: "v" + SCRIPT_VERSION,

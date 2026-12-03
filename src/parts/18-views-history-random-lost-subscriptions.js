@@ -595,6 +595,31 @@ function buildPoolTagFilterRow(opts) {
   html += "</div>";
   return html;
 }
+
+function createPoolSectionState() {
+  var expanded = new Set();
+  var collapsedWhileFiltering = new Set();
+  var filtering = false;
+
+  function isOpen(key) {
+    return filtering ? !collapsedWhileFiltering.has(key) : expanded.has(key);
+  }
+
+  return {
+    setFiltering: function (active) {
+      filtering = !!active;
+      if (!filtering) collapsedWhileFiltering.clear();
+    },
+    isOpen: isOpen,
+    toggle: function (key) {
+      var state = filtering ? collapsedWhileFiltering : expanded;
+      if (state.has(key)) state.delete(key);
+      else state.add(key);
+      return isOpen(key);
+    },
+  };
+}
+
 function renderRandomPool() {
   var ri = data.settings.randomInject;
   if (!ri) {
@@ -607,9 +632,7 @@ function renderRandomPool() {
     data.settings.randomInject = ri;
   }
   var $p = setupPage("随机池管理", "随机注入池");
-  var _expandedGroups = new Set();
-  var _expandedRpoolSeries = new Set();
-  var _expandedRpoolSub = new Set();
+  var sectionState = createPoolSectionState();
   var _rpoolSearch = "";
   var _rpoolFilterTags = [];
   function matchesRpoolFilter(p) {
@@ -705,6 +728,7 @@ function renderRandomPool() {
   }
   function buildPoolBody() {
     var hasFilter = _rpoolSearch || _rpoolFilterTags.length > 0;
+    sectionState.setFiltering(hasFilter);
     var allExcluded =
       ri.excludedGroupIds.length > 0 ||
       ri.excludedSeries.length > 0 ||
@@ -742,7 +766,7 @@ function renderRandomPool() {
       var gExcluded = isGroupExcluded(gid);
       var gCls = gExcluded ? " ms-rpool-excluded" : "";
       var gChecked = gExcluded ? "" : " checked";
-      var isOpen = _expandedGroups.has(gid) || hasFilter;
+      var isOpen = sectionState.isOpen("group:" + gid);
       var gObj = gid === "_ungrouped" ? null : getGroup(gid);
       var useAvatar =
         gObj &&
@@ -801,7 +825,7 @@ function renderRandomPool() {
           var sCls = sExcluded || upperExcluded ? " ms-rpool-excluded" : "";
           var sDisabled = upperExcluded ? " disabled" : "";
           var _rpSid = gid + "_" + (sgid || "_") + "_s_" + simpleHash(sn);
-          var _rpSOpen = _expandedRpoolSeries.has(_rpSid) || hasFilter;
+          var _rpSOpen = sectionState.isOpen("series:" + _rpSid);
           h +=
             '<div class="ms-rpool-series-label' +
             (upperExcluded ? " ms-rpool-excluded" : "") +
@@ -820,7 +844,7 @@ function renderRandomPool() {
             '><i class="fa-solid fa-layer-group" style="color:var(--ms-accent);opacity:0.6;font-size:11px;"></i><span class="' +
             sCls +
             '">' +
-            esc(sn) +
+            esc(formatStageSeriesName(sn)) +
             " (" +
             seriesMap[sn].length +
             ')</span><i class="fa-solid fa-angle-right ms-series-arrow' +
@@ -905,7 +929,7 @@ function renderRandomPool() {
           var sgExcluded = isSubGroupExcluded(gid, sgid);
           var sgCls = sgExcluded || gExcluded ? " ms-rpool-excluded" : "";
           var _rpSgId = gid + "_sg_" + sgid;
-          var _rpSgOpen = _expandedRpoolSub.has(_rpSgId) || hasFilter;
+          var _rpSgOpen = sectionState.isOpen("sub:" + _rpSgId);
           var s =
             '<div class="ms-rpool-series-label' +
             (gExcluded ? " ms-rpool-excluded" : "") +
@@ -1159,21 +1183,17 @@ function renderRandomPool() {
   $p.find("#ms-body").on("click.ms", ".ms-rpool-group-header", function (e) {
     if ($(e.target).is("input[type='checkbox']")) return;
     var gid = $(this).data("rpool-gid");
-    var isNowOpen = !_expandedGroups.has(gid);
-    if (isNowOpen) _expandedGroups.add(gid);
-    else _expandedGroups.delete(gid);
-    $(this).find(".ms-series-arrow").toggleClass("open");
-    $p.find('[data-rpool-body="' + gid + '"]').toggle();
+    var isOpen = sectionState.toggle("group:" + gid);
+    $(this).find(".ms-series-arrow").toggleClass("open", isOpen);
+    $p.find('[data-rpool-body="' + gid + '"]').toggle(isOpen);
   });
   $p.find("#ms-body").on("click.ms", ".ms-rpool-series-label", function (e) {
     if ($(e.target).is("input[type='checkbox']")) return;
     var seriesId = $(this).data("rpool-series-id");
     if (!seriesId) return;
-    $(this).find(".ms-series-arrow").toggleClass("open");
-    var $sbody = $p.find('[data-rpool-series-body="' + seriesId + '"]');
-    $sbody.toggle();
-    if ($sbody.is(":visible")) _expandedRpoolSeries.add(seriesId);
-    else _expandedRpoolSeries.delete(seriesId);
+    var isOpen = sectionState.toggle("series:" + seriesId);
+    $(this).find(".ms-series-arrow").toggleClass("open", isOpen);
+    $p.find('[data-rpool-series-body="' + seriesId + '"]').toggle(isOpen);
   });
   $p.find("#ms-body").on("change.ms", ".ms-rpool-gcb", function (e) {
     e.stopPropagation();
@@ -1185,11 +1205,9 @@ function renderRandomPool() {
     if ($(e.target).is("input[type='checkbox']")) return;
     var subId = $(this).attr("data-rpool-sub-id");
     if (!subId) return;
-    $(this).find(".ms-series-arrow").toggleClass("open");
-    var $sb = $p.find('[data-rpool-sub-body="' + subId + '"]');
-    $sb.toggle();
-    if ($sb.is(":visible")) _expandedRpoolSub.add(subId);
-    else _expandedRpoolSub.delete(subId);
+    var isOpen = sectionState.toggle("sub:" + subId);
+    $(this).find(".ms-series-arrow").toggleClass("open", isOpen);
+    $p.find('[data-rpool-sub-body="' + subId + '"]').toggle(isOpen);
   });
   $p.find("#ms-body").on("change.ms", ".ms-rpool-sgcb", function (e) {
     e.stopPropagation();
@@ -1216,9 +1234,7 @@ function renderPinnedPool() {
   var pi = data.settings.pinnedInject;
   if (!Array.isArray(pi.sequence)) pi.sequence = [];
   var $p = setupPage("固定池管理", "固定注入池");
-  var _pexpGroups = new Set();
-  var _pexpSeries = new Set();
-  var _pexpSub = new Set();
+  var sectionState = createPoolSectionState();
   var _psearch = "";
   var _pfilterTags = [];
 
@@ -1314,7 +1330,7 @@ function renderPinnedPool() {
           var srH =
             pr.series && pr.series.trim()
               ? '<span style="font-size:9px;color:var(--ms-accent);opacity:0.75;margin-left:5px;"><i class="fa-solid fa-layer-group" style="font-size:8px;margin-right:2px;"></i>' +
-                esc(pr.series.trim()) +
+                esc(formatStageSeriesName(pr.series)) +
                 "</span>"
               : "";
           html +=
@@ -1340,6 +1356,7 @@ function renderPinnedPool() {
 
   function buildPickHtml() {
     var hasFilter = _psearch || _pfilterTags.length > 0;
+    sectionState.setFiltering(hasFilter);
     var html =
       '<div class="ms-section-label" style="padding-left:14px;">选择要固定的剧场</div>';
     html += '<div style="padding:0 14px 6px;">';
@@ -1378,7 +1395,7 @@ function renderPinnedPool() {
     function buildGroupBlock(gid, gName, gColor, prompts) {
       var list = hasFilter ? prompts.filter(_pMatch) : prompts;
       if (list.length === 0) return "";
-      var isOpen = _pexpGroups.has(gid) || hasFilter;
+      var isOpen = sectionState.isOpen("group:" + gid);
       var gObj = gid === "_ungrouped" ? null : getGroup(gid);
       var useAvatar =
         gObj &&
@@ -1432,14 +1449,14 @@ function renderPinnedPool() {
         var padCss = indentPx ? "padding-left:" + indentPx + "px;" : "";
         Object.keys(seriesMap).forEach(function (sn) {
           var sid = gid + "_" + (sgid || "_") + "_s_" + simpleHash(sn);
-          var sOpen = _pexpSeries.has(sid) || hasFilter;
+          var sOpen = sectionState.isOpen("series:" + sid);
           out +=
             '<div class="ms-rpool-series-label" data-ppool-series-id="' +
             sid +
             '" style="' +
             padCss +
             '"><i class="fa-solid fa-layer-group" style="color:var(--ms-accent);opacity:0.6;font-size:11px;"></i><span>' +
-            esc(sn) +
+            esc(formatStageSeriesName(sn)) +
             " (" +
             seriesMap[sn].length +
             ')</span><i class="fa-solid fa-angle-right ms-series-arrow' +
@@ -1484,7 +1501,7 @@ function renderPinnedPool() {
         });
         function _ppoolSubBlock(sgid, label, color, iconCls, items) {
           var _sid = gid + "_sg_" + sgid;
-          var _open = _pexpSub.has(_sid) || hasFilter;
+          var _open = sectionState.isOpen("sub:" + _sid);
           var _pinned = items.filter(function (p) {
             return _pIsPinned(p.id);
           }).length;
@@ -1642,28 +1659,23 @@ function renderPinnedPool() {
     if ($(e.target).is("input[type='checkbox']")) return;
     var gid = $(this).attr("data-ppool-gid");
     if (!gid) return;
-    if (_pexpGroups.has(gid)) _pexpGroups.delete(gid);
-    else _pexpGroups.add(gid);
-    $(this).find(".ms-series-arrow").toggleClass("open");
-    $p.find('[data-ppool-body="' + gid + '"]').toggle();
+    var isOpen = sectionState.toggle("group:" + gid);
+    $(this).find(".ms-series-arrow").toggleClass("open", isOpen);
+    $p.find('[data-ppool-body="' + gid + '"]').toggle(isOpen);
   });
   $p.find("#ms-body").on("click.ms", ".ms-rpool-series-label", function () {
     var sid = $(this).attr("data-ppool-series-id");
     if (!sid) return;
-    $(this).find(".ms-series-arrow").toggleClass("open");
-    var $sb = $p.find('[data-ppool-series-body="' + sid + '"]');
-    $sb.toggle();
-    if ($sb.is(":visible")) _pexpSeries.add(sid);
-    else _pexpSeries.delete(sid);
+    var isOpen = sectionState.toggle("series:" + sid);
+    $(this).find(".ms-series-arrow").toggleClass("open", isOpen);
+    $p.find('[data-ppool-series-body="' + sid + '"]').toggle(isOpen);
   });
   $p.find("#ms-body").on("click.ms", ".ms-rpool-series-label", function () {
     var subId = $(this).attr("data-ppool-sub-id");
     if (!subId) return;
-    $(this).find(".ms-series-arrow").toggleClass("open");
-    var $sb = $p.find('[data-ppool-sub-body="' + subId + '"]');
-    $sb.toggle();
-    if ($sb.is(":visible")) _pexpSub.add(subId);
-    else _pexpSub.delete(subId);
+    var isOpen = sectionState.toggle("sub:" + subId);
+    $(this).find(".ms-series-arrow").toggleClass("open", isOpen);
+    $p.find('[data-ppool-sub-body="' + subId + '"]').toggle(isOpen);
   });
   $p.find("#ms-body").on("compositionstart.ms", "#ms-ppool-search", function () {
     this._composing = true;
@@ -2803,7 +2815,7 @@ function renderSubscriptionDetail(v) {
       '<div class="ms-section-label">更新记录 (' +
       logs.length +
       "/20)</div>" +
-      '<div style="padding:0 14px;max-height:200px;overflow-y:auto;">' +
+      '<div class="ms-page-list" style="padding:0 14px;">' +
       logH +
       "</div>" +
       '<div class="ms-divider"></div>' +
@@ -2813,7 +2825,7 @@ function renderSubscriptionDetail(v) {
       " · 上次检查 " +
       (sub.lastChecked ? formatDate(sub.lastChecked) : "从未") +
       "</div>" +
-      '<button class="ms-btn danger" id="ms-sub-d-delete" style="width:100%;"><i class="fa-solid fa-trash" style="margin-right:4px;"></i>删除订阅<span style="font-size:10px;opacity:0.6;margin-left:6px;">(已导入的剧场不受影响)</span></button>' +
+      '<button class="ms-btn danger ms-page-end" id="ms-sub-d-delete" style="width:100%;"><i class="fa-solid fa-trash" style="margin-right:4px;"></i>删除订阅<span style="font-size:10px;opacity:0.6;margin-left:6px;">(已导入的剧场不受影响)</span></button>' +
       "</div>",
   );
   $p.find("#ms-footer").hide();

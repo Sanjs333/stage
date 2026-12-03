@@ -1,0 +1,630 @@
+let stageLibraryScopeSerial = 0;
+
+function makeStageLibraryScope(target = {}) {
+  const branches = [];
+  const makeBranch = (name, {group, folder, kind, parent} = {}) => {
+    const branch = { index: branches.length, name, group, folder, kind, parent, rows: [] };
+    branches.push(branch);
+    return branch;
+  };
+  const groups = new Map();
+  const folderOwners = new Map();
+  for (const group of data.groups) {
+    const branch = makeBranch(group.name || "未命名分组", {group, kind: "group"});
+    branch.folders = new Map();
+    groups.set(group.id, branch);
+    for (const folder of Array.isArray(group.subGroups) ? group.subGroups : []) {
+      if (!folder?.id) continue;
+      branch.folders.set(folder.id, makeBranch(folder.name || "未命名文件夹", {folder, parent: branch.index, kind: "folder"}));
+      if (!folderOwners.has(folder.id)) folderOwners.set(folder.id, new Set());
+      folderOwners.get(folder.id).add(branch);
+    }
+    branch.direct = makeBranch("未分类", {parent: branch.index, kind: "direct"});
+  }
+  const ungrouped = makeBranch("未分组", {kind: "ungrouped"});
+  const rows = [];
+  const byId = new Map();
+  for (const prompt of data.prompts) {
+    if (!isStageLibraryOrganizable(prompt) || byId.has(prompt.id)) continue;
+    const group = groups.get(prompt.groupId) || ungrouped;
+    const folder = group.folders?.get(prompt.subGroupId) || group.direct;
+    const title = prompt.title || "未命名";
+    const series = String(prompt.series || "").trim();
+    const seriesLabel = formatStageSeriesName(series);
+    const path = [group.name, folder?.name, seriesLabel].filter(Boolean).join(" / ");
+    const row = { id: prompt.id, index: rows.length, title, path, series, seriesLabel, groupIndex: group.index, folderIndex: folder?.index,
+      search: `${title} ${path}`.normalize("NFKC").toLowerCase() };
+    rows.push(row);
+    byId.set(row.id, row);
+    group.rows.push(row);
+    folder?.rows.push(row);
+  }
+
+  const selected = new Set();
+  const expanded = new Set();
+  const explicitIds = typeof target.promptIds !== "string" && typeof target.promptIds?.[Symbol.iterator] === "function";
+  if (target.promptId != null || explicitIds) {
+    if (byId.has(target.promptId)) selected.add(target.promptId);
+    if (explicitIds) for (const id of target.promptIds) if (byId.has(id)) selected.add(id);
+  } else {
+    let group = target.groupId === "_ungrouped" ? ungrouped : groups.get(target.groupId);
+    if (target.groupId == null && target.folderId != null) {
+      const owners = folderOwners.get(target.folderId);
+      if (owners?.size === 1) group = owners.values().next().value;
+    }
+    // A stale or ambiguous location must not implicitly select its parent or the whole library.
+    const branch = target.folderId == null || target.folderId === "" || (group === ungrouped && target.folderId === SUBGROUP_NONE) ? group
+      : target.folderId === SUBGROUP_NONE ? group?.direct : group?.folders?.get(target.folderId);
+    for (const row of branch?.rows || []) selected.add(row.id);
+    if (selected.size && branch.parent != null) {
+      expanded.add(branch.parent);
+      expanded.add(branch.index);
+    }
+  }
+  if (selected.size === 1) {
+    const row = byId.get(selected.values().next().value);
+    expanded.add(row.groupIndex);
+    if (row.folderIndex != null && branches[row.groupIndex].folders?.size) expanded.add(row.folderIndex);
+  }
+  return {
+    selected, rows, branches, expanded,
+    groups: [...groups.values(), ungrouped].filter((group) => group.rows.length), query: "",
+  };
+}
+
+function groupStageLibraryScopeRows(rows) {
+  // Like the library, group by the stored name; the display brackets are not part of the grouping rule.
+  const blocks = [];
+  const series = new Map();
+  for (const row of rows) {
+    if (!row.seriesLabel) {
+      blocks.push([row]);
+      continue;
+    }
+    if (!series.has(row.series)) {
+      const block = [];
+      series.set(row.series, block);
+      blocks.push(block);
+    }
+    series.get(row.series).push(row);
+  }
+  return blocks.flat();
+}
+
+function renderStageLibraryScope($body, scope, { busy = false, onChange = () => {} } = {}) {
+  const ns = ".msStageLibraryScope";
+  $body.off(ns);
+  if (!scope.rows.length) {
+    $body.html('<div class="ms-set-desc">库中没有可整理的剧场。</div>');
+    return;
+  }
+
+  const prefix = `ms-library-scope-${++stageLibraryScopeSerial}-`;
+  const pageSize = 40;
+  const disabled = busy ? " disabled" : "";
+  let matches = [];
+  const leafRows = new Map();
+
+  function listRows(key) {
+    if (key === "search") return matches;
+    const index = Number(key);
+    if (!leafRows.has(index)) leafRows.set(index, groupStageLibraryScopeRows(scope.branches[index].rows));
+    return leafRows.get(index);
+  }
+
+  function promptMarkup(rows, offset, showPath) {
+    return rows.slice(offset, offset + pageSize).map((row, index) => {
+      const inSeries = !showPath && !!row.seriesLabel;
+      const heading = inSeries && rows[offset + index - 1]?.series !== row.series
+        ? `<div class="ms-ls-series"><i class="fa-solid fa-layer-group" aria-hidden="true"></i><span class="ms-ls-name" title="${escAttr(row.seriesLabel)}">${esc(row.seriesLabel)}</span></div>` : "";
+      return `${heading}
+      <label class="ms-check-item ms-exp-prompt-item ms-ls-prompt${inSeries ? " ms-ls-in-series" : ""}">
+        <input type="checkbox" class="ms-ls-check" data-stage-library-prompt="${row.index}"${scope.selected.has(row.id) ? " checked" : ""}${disabled}>
+        <span class="ms-ls-prompt-text"><span class="ms-ls-name" title="${escAttr(row.title)}">${esc(row.title)}</span>${showPath ? `<small class="ms-ls-path ms-ls-name" title="${escAttr(row.path)}">${esc(row.path)}</small>` : ""}</span>
+      </label>`;
+    }).join("");
+  }
+
+  function listMarkup(key) {
+    const rows = listRows(key);
+    return promptMarkup(rows, 0, key === "search") + (rows.length > pageSize
+      ? `<button type="button" class="ms-tbtn" data-stage-library-more="${key}" data-offset="${pageSize}">显示更多</button>` : "");
+  }
+
+  function branchContents(branch) {
+    if (!branch.folders?.size) return listMarkup(branch.index);
+    const folders = [...branch.folders.values()].filter((folder) => folder.rows.length);
+    if (branch.direct.rows.length) folders.push(branch.direct);
+    return folders.map(branchMarkup).join("");
+  }
+
+  function branchMarkup(branch) {
+    const expanded = scope.expanded.has(branch.index);
+    const group = branch.group;
+    const isIP = !!group && isIPGroup(group);
+    const avatar = group && (isIP || (group.iconMode === "custom" && group.iconUrl) || (group.iconMode === "char" && group.iconCharKey));
+    const color = group?.color || branch.folder?.color;
+    const icon = avatar ? buildGroupAvatarHTML(group, 20) : `<i class="fa-solid ${branch.kind === "folder" ? "fa-folder-open" : group ? "fa-folder" : "fa-inbox"}" aria-hidden="true"${color ? ` style="color:${escAttr(color)};"` : ""}></i>`;
+    const name = branch.parent == null ? branch.name : `${scope.branches[branch.parent].name} / ${branch.name}`;
+    return `<div>
+      <div class="ms-exp-group-toggle${branch.parent == null ? "" : " ms-ls-folder"}" data-stage-library-row>
+        <i class="fa-solid fa-angle-right ms-exp-arrow${expanded ? " open" : ""}" aria-hidden="true"></i>
+        <input type="checkbox" class="ms-ls-check" aria-label="选择${escAttr(name)}中的全部剧场" data-stage-library-check="${branch.index}"${disabled}>
+        ${icon}<button type="button" class="ms-ls-branch" data-stage-library-branch="${branch.index}" aria-controls="${prefix}${branch.index}" aria-expanded="${expanded}">
+          <span class="ms-ls-name" title="${escAttr(branch.name)}">${esc(branch.name)}</span>${isIP ? '<small class="ms-ls-ip">IP</small>' : ""}<span class="ms-exp-gcnt" data-stage-library-total></span>
+        </button>
+      </div>
+      <div class="ms-exp-group-body${expanded ? " open" : ""}" id="${prefix}${branch.index}">${expanded ? branchContents(branch) : ""}</div>
+    </div>`;
+  }
+
+  $body.html(`<div class="ms-library-scope">
+    <div class="ms-form-row ms-ls-toolbar">
+      <label class="ms-check-item"><input type="checkbox" class="ms-ls-check" data-stage-library-all${disabled}>全部剧场 (${scope.rows.length})</label>
+      <input type="search" class="ms-search" data-stage-library-search aria-label="搜索剧场名称、分组、文件夹或系列" placeholder="搜索剧场、分组、文件夹、系列" value="${escAttr(scope.query)}">
+    </div>
+    <div class="ms-set-desc ms-ls-search-status" role="status" data-stage-library-search-status></div>
+    <div data-stage-library-browse>${scope.groups.map(branchMarkup).join("")}</div>
+    <div class="ms-ls-results" data-stage-library-results hidden></div>
+  </div>`);
+  const $picker = $body.find(".ms-library-scope");
+  const $browse = $picker.find("[data-stage-library-browse]");
+  const $results = $picker.find("[data-stage-library-results]");
+  const $status = $picker.find("[data-stage-library-search-status]");
+  const all = $picker.find("[data-stage-library-all]")[0];
+
+  function syncSelection() {
+    const count = scope.selected.size;
+    all.checked = count === scope.rows.length;
+    all.indeterminate = count > 0 && count < scope.rows.length;
+    $picker.find("[data-stage-library-prompt]").each(function () {
+      this.checked = scope.selected.has(scope.rows[this.dataset.stageLibraryPrompt].id);
+    });
+    $picker.find("[data-stage-library-check]").each(function () {
+      const branch = scope.branches[this.dataset.stageLibraryCheck];
+      const total = branch.rows.length;
+      let selected = 0;
+      for (const row of branch.rows) if (scope.selected.has(row.id)) selected++;
+      this.checked = selected === total;
+      this.indeterminate = selected > 0 && selected < total;
+      this.parentElement.querySelector("[data-stage-library-total]").textContent = `(${selected}/${total})`;
+    });
+  }
+
+  function refreshSearch() {
+    const query = scope.query.normalize("NFKC").toLowerCase().trim();
+    $browse.prop("hidden", !!query);
+    $results.prop("hidden", !query);
+    if (query) {
+      const terms = query.split(/\s+/);
+      matches = scope.rows.filter((row) => terms.every((term) => row.search.includes(term)));
+      $status.text(matches.length ? `找到 ${matches.length} 条剧场` : "没有匹配的剧场");
+      $results.html(listMarkup("search"));
+    } else {
+      matches = [];
+      $status.empty();
+      $results.empty();
+    }
+  }
+
+  function changeSelection(rows, checked) {
+    let changed = false;
+    for (const { id } of rows) {
+      if (checked === scope.selected.has(id)) continue;
+      if (checked) scope.selected.add(id);
+      else scope.selected.delete(id);
+      changed = true;
+    }
+    syncSelection();
+    if (changed) onChange();
+  }
+
+  $body.on(`input${ns}`, "[data-stage-library-search]", function () {
+    scope.query = this.value;
+    refreshSearch();
+  }).on(`click${ns}`, "[data-stage-library-row]", function (event) {
+    if (event.target.matches("input")) return;
+    const button = this.querySelector("[data-stage-library-branch]");
+    const index = Number(button.dataset.stageLibraryBranch);
+    const expanded = !scope.expanded.has(index);
+    const content = this.nextElementSibling;
+    if (expanded) {
+      scope.expanded.add(index);
+      if (!content.hasChildNodes()) {
+        $(content).html(branchContents(scope.branches[index]));
+        syncSelection();
+      }
+    } else {
+      scope.expanded.delete(index);
+    }
+    content.classList.toggle("open", expanded);
+    button.setAttribute("aria-expanded", String(expanded));
+    this.querySelector(".ms-exp-arrow").classList.toggle("open", expanded);
+  }).on(`click${ns}`, "[data-stage-library-more]", function () {
+    const key = this.dataset.stageLibraryMore;
+    const rows = listRows(key);
+    const offset = Number(this.dataset.offset);
+    if (offset >= rows.length) return;
+    const parent = this.parentElement;
+    $(this).before(promptMarkup(rows, offset, key === "search"));
+    if (offset + pageSize >= rows.length) $(this).remove();
+    else this.dataset.offset = offset + pageSize;
+    parent.querySelector(`[data-stage-library-prompt="${rows[offset].index}"]`)?.focus();
+  }).on(`change${ns}`, "[data-stage-library-prompt]", function () {
+    if (!busy) changeSelection([scope.rows[this.dataset.stageLibraryPrompt]], this.checked);
+  }).on(`change${ns}`, "[data-stage-library-check]", function () {
+    if (!busy) changeSelection(scope.branches[this.dataset.stageLibraryCheck].rows, this.checked);
+  }).on(`change${ns}`, "[data-stage-library-all]", function () {
+    if (!busy) changeSelection(scope.rows, this.checked);
+  });
+  refreshSearch();
+  syncSelection();
+}
+
+const STAGE_LIBRARY_REVIEW_PAGE = 12;
+
+function isStageLibraryOrganizable(prompt) {
+  return !!prompt && typeof prompt.id === "string" && !prompt.id.startsWith("_builtin_") &&
+    prompt.groupId !== "_builtin_guide_group" && typeof prompt.content === "string" && !!prompt.content.trim();
+}
+
+function openStageLibraryOrganize(target = {}) {
+  if (!data.prompts.some(isStageLibraryOrganizable)) return toast("info", "暂无可整理的剧场");
+  if (target.promptId && !isStageLibraryOrganizable(getPrompt(target.promptId))) return;
+  navigateTo({name: "library-organize", scope: makeStageLibraryScope(target), phase: "scope", page: 0, results: []});
+}
+
+function guardStageLibraryOrganizeBack(v) {
+  if (v.busy || v.confirming) {
+    toast("info", v.abort ? "请先停止整理" : "请等当前操作完成");
+    return true;
+  }
+  if (v._discardApproved || (!v.pending && !v.results.length)) return false;
+  v.confirming = true;
+  msConfirm(v.pending ? "部分改动已提交，尚未确认保存。离开后会丢弃未应用的建议。" : "返回后不会保留这次未应用的建议。", {
+    title: "离开整理预览？", type: "warning", okText: "离开",
+  }).then((ok) => {
+    v.confirming = false;
+    if (!ok || currentView() !== v) return;
+    v._discardApproved = true;
+    navigateBack();
+  });
+  return true;
+}
+
+function stageLibrarySnapshot(prompt) {
+  return {id: prompt.id, title: String(prompt.title || ""), content: prompt.content, groupId: prompt.groupId || "",
+    folderId: prompt.subGroupId || "", series: String(prompt.series || ""), tagIds: [...(prompt.tags || [])]};
+}
+
+function stageLibrarySelection(v) {
+  return data.prompts.filter((prompt) => v.scope.selected.has(prompt.id) && isStageLibraryOrganizable(prompt));
+}
+
+function stageLibraryCatalogs(rows) {
+  const scopes = new Map();
+  for (const row of rows) {
+    if (scopes.has(row.groupId)) continue;
+    const group = row.groupId ? getGroup(row.groupId) : null;
+    const seriesEligible = !row.groupId || !!group;
+    scopes.set(row.groupId, {
+      name: group?.name || (row.groupId ? "分组已不存在" : "未分组"),
+      folders: group && isSubGroupEnabled(group) ? getSubGroups(group).map(({id, name}) => ({id, name})) : [],
+      series: seriesEligible ? batchStageSeriesOptions(row.groupId) : [], seriesEligible,
+    });
+  }
+  return scopes;
+}
+
+function confirmStageLibraryOrganize(rows) {
+  const scopes = stageLibraryCatalogs(rows);
+  const tags = [...batchStageAiCatalog(data.settings.definedTags, batchStageAiIsGenericTagName).values()];
+  const folder = rows.some((row) => !row.folderId && scopes.get(row.groupId).folders.length);
+  const series = rows.some((row) => !row.series.trim() && scopes.get(row.groupId).series.length);
+  const newSeries = rows.some((row) => !row.series.trim() && scopes.get(row.groupId).seriesEligible);
+  const switches = [
+    ["folders", "建议文件夹", "只匹配各自分组内的文件夹，不替换已有设置。", folder],
+    ["series", "建议已有系列", "只匹配各自分组内的系列，不替换已有设置。", series],
+    ["new-series", "允许建议新系列", "没有合适的已有系列时，可按内容建议新系列。", newSeries],
+  ];
+  return showModal({
+    title: `AI 整理 · ${rows.length} 条`, iconType: "question", submitOnEnter: false, cancelValue: null,
+    body: `<div class="ms-modal-message">所选剧场会发送给酒馆当前连接的 API 模型，整理后先预览，不会直接修改原剧场。</div>
+      <div class="ms-bi-recognize-options" role="group" aria-label="整理选项">
+        ${switches.map(([key, title, desc, available]) => _msSetRow({title, desc, sw: `ms-lo-${key}`, disabled: !available})).join("")}
+        ${renderBatchStageAiTags(tags)}
+      </div>
+      <div class="ms-field ms-bi-ai-notes"><label for="ms-lo-notes">对剧场内容的额外整理要求（可选）</label>
+        <div class="ms-import-opt-desc" id="ms-lo-notes-help">注意：填写此项时，模型会改写剧场提示词内容。留空则保留原文。</div>
+        <textarea id="ms-lo-notes" class="ms-modal-textarea" rows="2" aria-describedby="ms-lo-notes-help" placeholder="例如：精简重复段落，保留角色设定"></textarea></div>
+      <div class="ms-import-opt-desc ms-bi-ai-error" id="ms-lo-error" role="alert"></div>`,
+    onShow: ($modal, _close, fit) => bindBatchStageAiTags($modal, fit),
+    buttons: [{text: "取消", value: null}, {text: "开始整理", primary: true, cls: "primary", action: ($modal) => {
+      const checked = (key) => $modal.find("#" + key).prop("checked") === true;
+      const plan = planStageLibraryOrganize(rows, {
+        scopes, tags: checked("ms-batch-recognize-tags") ? tags.filter((_, i) => checked(`ms-batch-ai-tag-${i}`)) : [],
+        sendFolders: folder && checked("ms-lo-folders"), sendSeries: series && checked("ms-lo-series"),
+        allowNewSeries: newSeries && checked("ms-lo-new-series"), notes: String($modal.find("#ms-lo-notes").val() || "").trim(),
+      });
+      if (!plan.issue) return plan;
+      $modal.find("#ms-lo-error").text("请开启一项可用的整理选项，或填写正文整理要求。未发送请求。");
+      return false;
+    }}],
+  });
+}
+
+function stageLibrarySamePrompt(current, before) {
+  if (!isStageLibraryOrganizable(current)) return false;
+  return String(current.title || "") === before.title && current.content === before.content &&
+    (current.groupId || "") === before.groupId && (current.subGroupId || "") === before.folderId &&
+    String(current.series || "") === before.series && (current.tags || []).length === before.tagIds.length &&
+    before.tagIds.every((tag, i) => tag === current.tags[i]);
+}
+
+function stageLibraryIdea(before, suggestion) {
+  const tags = [...new Set((suggestion.tagIds || []).filter((id) => !before.tagIds.includes(id)))];
+  const folderId = !before.folderId && suggestion.folderId || "";
+  const series = !before.series.trim() && suggestion.series || "";
+  const content = typeof suggestion.content === "string" && suggestion.content.trim() && suggestion.content !== before.content ? suggestion.content : null;
+  if (!folderId && !series && !tags.length && content === null) return null;
+  const incomplete = !!(suggestion.metadataIncomplete || suggestion.rewriteIncomplete);
+  return {before, tags, folderId, series, content, incomplete,
+    selected: !incomplete && stageLibrarySamePrompt(getPrompt(before.id), before)};
+}
+
+function stageLibraryPatch(entry) {
+  const {before} = entry;
+  if (!stageLibrarySamePrompt(getPrompt(before.id), before)) return null;
+  const patch = {};
+  const group = before.groupId ? getGroup(before.groupId) : null;
+  if (entry.folderId && group && isSubGroupEnabled(group) && getSubGroup(group.id, entry.folderId)) patch.subGroupId = entry.folderId;
+  if (entry.series && (!before.groupId || group)) patch.series = entry.series;
+  const tags = entry.tags.filter((id) => getTag(id));
+  if (tags.length) patch.tags = [...before.tagIds, ...tags];
+  if (entry.content !== null && entry.content !== before.content && entry.content.trim()) patch.content = entry.content;
+  return Object.keys(patch).length ? patch : null;
+}
+
+async function startStageLibraryOrganize(v) {
+  if (v.abort) {
+    v.abort.abort();
+    return;
+  }
+  if (v.busy || v.confirming || v.phase !== "scope") return;
+  const rows = stageLibrarySelection(v).map(stageLibrarySnapshot);
+  if (!rows.length) return;
+  v.confirming = true;
+  let plan;
+  try { plan = await confirmStageLibraryOrganize(rows); }
+  finally { v.confirming = false; }
+  if (!plan || currentView() !== v) return;
+  if (rows.some((row) => !stageLibrarySamePrompt(getPrompt(row.id), row))) {
+    v.status = "所选剧场已变化，请检查范围后重新开始。";
+    renderStageLibraryOrganize(v);
+    return;
+  }
+  const abort = new AbortController();
+  v.abort = abort;
+  v.busy = true;
+  v.status = `正在整理 ${rows.length} 条剧场…`;
+  renderStageLibraryOrganize(v, "#ms-lo-start");
+  try {
+    const reply = await runStageLibraryOrganize(plan, {signal: abort.signal});
+    if (abort.signal.aborted) v.status = "已停止整理。";
+    else if (reply.issue) v.status = batchStageAiFailureMessage(reply.issue, reply.requestError);
+    else {
+      const found = [];
+      for (const item of reply.suggestions) {
+        const before = rows[item.index];
+        const idea = before && stageLibraryIdea(before, item);
+        if (idea) found.push({index: item.index, ...idea});
+      }
+      found.sort((a, b) => a.index - b.index);
+      v.results = found;
+      v.phase = found.length ? "review" : "scope";
+      v.page = 0;
+      v.status = reply.errors.length ? (found.length ? "部分建议缺失或无效，请检查下方结果。" : "没有收到可应用的整理建议，原剧场未修改。") :
+        found.length ? "" : "这次没有需要应用的改动。";
+    }
+  } catch (error) {
+    v.status = abort.signal.aborted ? "已停止整理。" : "整理未完成：" + (error?.message || "未知错误");
+  } finally {
+    v.abort = null;
+    v.busy = false;
+    if (currentView() === v) renderStageLibraryOrganize(v, v.phase === "review" ? "#ms-lo-heading" : "#ms-lo-start");
+  }
+}
+
+function stageLibrarySelectedIdeas(v) {
+  return v.results.filter((entry) => entry.selected && stageLibraryPatch(entry));
+}
+
+async function applyStageLibraryOrganize(v) {
+  if (v.busy || v.pending || v.confirming || v.phase !== "review") return;
+  if (!batchStageIsWritable()) return toast("error", "剧场库暂不可写，请先处理存储问题");
+  const proposals = v.results.flatMap((entry) => {
+    const patch = entry.selected && stageLibraryPatch(entry);
+    return patch ? [{entry, patch}] : [];
+  });
+  if (!proposals.length) return renderStageLibraryOrganize(v);
+  const rewrites = proposals.filter(({patch}) => Object.hasOwn(patch, "content")).length;
+  v.confirming = true;
+  let apply;
+  try {
+    apply = await msConfirm(`将应用 ${proposals.length} 条剧场的整理建议。${rewrites ? `其中 ${rewrites} 条会更新正文。` : ""}未选中的剧场不会修改。`, {
+      title: "应用整理建议？", okText: "确认应用",
+    });
+  } finally { v.confirming = false; }
+  if (!apply || currentView() !== v || v.busy || !batchStageIsWritable()) return;
+  const applied = new Set();
+  for (const {entry, patch: originalPatch} of proposals) {
+    const patch = stageLibraryPatch(entry);
+    // An edited prompt or a changed catalog while confirming should be reviewed again.
+    if (!patch || JSON.stringify(patch) !== JSON.stringify(originalPatch)) {
+      entry.selected = false;
+      continue;
+    }
+    updatePrompt(entry.before.id, patch, {deferSave: true});
+    applied.add(entry.before.id);
+  }
+  if (applied.size !== proposals.length) v.status = "部分剧场或整理选项已变化，已跳过，请检查剩余条目。";
+  if (!applied.size) return renderStageLibraryOrganize(v);
+  saveData();
+  v.pending = {applied, sequence: _stageDirty};
+  await finishStageLibraryOrganize(v);
+}
+
+async function finishStageLibraryOrganize(v) {
+  if (v.busy || !v.pending) return;
+  v.busy = true;
+  renderStageLibraryOrganize(v);
+  const {applied, sequence} = v.pending;
+  let leave = false;
+  try {
+    if (_stageSaved < sequence && await flushSave() && _stageSaved < sequence) await flushSave();
+    if (_stageSaved < sequence) return;
+    v.pending = null;
+    v.results = v.results.filter((entry) => !applied.has(entry.before.id));
+    toast("success", `已整理 ${applied.size} 条剧场`);
+    leave = !v.results.length;
+  } finally {
+    v.busy = false;
+    if (currentView() === v) {
+      if (leave) navigateBack();
+      else renderStageLibraryOrganize(v);
+    }
+  }
+}
+
+function renderStageLibraryIdea(entry, disabled) {
+  const {before} = entry;
+  const patch = stageLibraryPatch(entry);
+  const group = before.groupId && getGroup(before.groupId);
+  const folder = group && entry.folderId && getSubGroup(group.id, entry.folderId);
+  const active = !!(patch && entry.selected);
+  const title = before.title || "未命名";
+  const existingSeries = before.series && formatStageSeriesName(before.series);
+  const unavailable = !stageLibrarySamePrompt(getPrompt(before.id), before) ? "剧场已变化，无法应用" : "没有可应用的改动";
+  const chips = [
+    ...(folder ? [buildPvChip("fa-folder-open", folder.name)] : []),
+    ...(entry.series ? [buildPvChip("fa-layer-group", formatStageSeriesName(entry.series))] : []),
+    ...entry.tags.map(getTag).filter(Boolean).map((tag) => buildPvChip("fa-tag", tag.name)),
+    ...(entry.content !== null ? [buildPvChip("fa-pen", "正文改写")] : []),
+  ];
+  return `<article class="ms-card ms-bi-row ms-lo-idea${active ? " selected" : ""}">
+    <button type="button" class="ms-card-check" data-lo-toggle="${entry.index}" aria-pressed="${active}"
+      aria-label="${active ? "取消选择" : "选择"} ${escAttr(title)}"${!patch || disabled ? " disabled" : ""}>
+      <i class="fa-solid fa-check" aria-hidden="true"></i></button>
+    <div class="ms-card-info"><div class="ms-card-title">${esc(title)}</div>
+      <div class="ms-card-meta">${esc(group?.name || (before.groupId ? "分组已不存在" : "未分组"))}${before.folderId ?
+        ` · ${esc(getSubGroup(before.groupId, before.folderId)?.name || "原文件夹")}` : ""}${existingSeries ? ` · ${esc(existingSeries)}` : ""}${!patch ? ` · ${unavailable}` : entry.incomplete ? " · 部分建议待检查" : ""}</div>
+      ${chips.length ? `<div class="ms-pv-meta ms-lo-chips">${chips.join("")}</div>` : ""}
+    </div>
+    ${entry.content !== null ? `<details class="ms-details ms-lo-compare" data-lo-compare="${entry.index}"${entry.expanded ? " open" : ""}>
+      <summary class="ms-summary">查看正文对照</summary>
+      <div class="ms-lo-bodies">
+        <div class="ms-field"><label for="ms-lo-before-${entry.index}">原正文</label><textarea id="ms-lo-before-${entry.index}" class="ms-modal-textarea" rows="4" readonly>${"\n" + esc(before.content)}</textarea></div>
+        <div class="ms-field"><label for="ms-lo-after-${entry.index}">建议正文（可编辑）</label><textarea id="ms-lo-after-${entry.index}" data-lo-body="${entry.index}" class="ms-modal-textarea" rows="4"${disabled ? " disabled" : ""}>${"\n" + esc(entry.content)}</textarea></div>
+      </div></details>` : ""}</article>`;
+}
+
+function renderStageLibraryOrganize(v, focus) {
+  const review = v.phase === "review";
+  const $p = setupPage(review ? "整理预览" : "AI 整理");
+  const $body = $p.find("#ms-body");
+  const $footer = $p.find("#ms-footer");
+  const $count = $p.find("#ms-count");
+  const selectCount = () => stageLibrarySelection(v).length;
+  const chosen = () => stageLibrarySelectedIdeas(v).length;
+  const refresh = (anchor) => {
+    const scroll = $body.scrollTop();
+    renderStageLibraryOrganize(v, anchor);
+    $body.scrollTop(scroll);
+  };
+  const note = `<div class="ms-import-opt-desc" role="status" aria-live="polite">${esc(v.status || "")}</div>`;
+  const off = v.busy || v.pending ? " disabled" : "";
+  if (!review) {
+    $p.find("#ms-toolbar").append('<span class="ms-form-title">选择整理范围</span>');
+    $body.html(`<div class="ms-lo-scope"><div id="ms-lo-scope"></div>${note}</div>`);
+    $footer.html(`<div class="ms-form-btns ms-bi-footer-actions"><button type="button" class="ms-tbtn primary" id="ms-lo-start"
+      ${!selectCount() && !v.abort ? " disabled" : ""}><i class="fa-solid ${v.abort ? "fa-stop" : "fa-wand-magic-sparkles"}" aria-hidden="true"></i> ${v.abort ? "停止整理" : "整理选项"}</button></div>`).show();
+    const update = () => {
+      const count = selectCount();
+      $count.text(`已选 ${count} 条`);
+      $footer.find("#ms-lo-start").prop("disabled", !count && !v.abort);
+    };
+    update();
+    renderStageLibraryScope($body.find("#ms-lo-scope"), v.scope, {busy: !!v.busy, onChange: update});
+  } else {
+    const pages = Math.max(1, Math.ceil(v.results.length / STAGE_LIBRARY_REVIEW_PAGE));
+    v.page = Math.min(v.page, pages - 1);
+    const start = v.page * STAGE_LIBRARY_REVIEW_PAGE;
+    const selected = chosen();
+    $count.text(`已选 ${selected} / ${v.results.length}`);
+    $body.html(`<div class="ms-bi-form ms-lo-page"><div class="ms-form ms-bi-review-tools">
+      <div class="ms-imp-preview-title" id="ms-lo-heading" tabindex="-1">${v.results.length} 条整理建议</div>
+      <div class="ms-import-opt-desc">只应用勾选的建议。原有标题和分组不会改变。</div>${note}
+      ${v.pending ? `<div class="ms-set-desc" role="status">${v.busy ? "正在保存剧场库…" : "尚未确认保存，可重试。不会重复应用建议。"}</div>` : ""}
+      <div class="ms-form-row"><button type="button" class="ms-tbtn" id="ms-lo-select-all"${off}>选中可应用项</button>
+        <button type="button" class="ms-tbtn" id="ms-lo-select-none"${off}>取消全选</button></div>
+      </div>${v.results.slice(start, start + STAGE_LIBRARY_REVIEW_PAGE).map((entry) => renderStageLibraryIdea(entry, off)).join("")}
+      ${pages > 1 ? `<div class="ms-form-row ms-lo-pager"><button type="button" class="ms-hbtn" data-lo-page="-1" aria-label="上一页"${off || (!v.page ? " disabled" : "")}><i class="fa-solid fa-angle-left" aria-hidden="true"></i></button>
+        <span class="ms-import-opt-desc">${v.page + 1} / ${pages}</span><button type="button" class="ms-hbtn" data-lo-page="1" aria-label="下一页"${off || (v.page === pages - 1 ? " disabled" : "")}><i class="fa-solid fa-angle-right" aria-hidden="true"></i></button></div>` : ""}
+      </div>`);
+    $footer.html(`<div class="ms-form-btns ms-bi-footer-actions">
+      <button type="button" class="ms-tbtn" id="ms-lo-scope-back"${off}>调整范围</button>
+      ${v.pending ? `<button type="button" class="ms-tbtn primary" id="ms-lo-retry"${v.busy ? " disabled" : ""}>重试保存</button>` :
+        `<button type="button" class="ms-tbtn primary" id="ms-lo-apply"${!selected ? " disabled" : ""}>应用已选 (${selected})</button>`}
+      </div>`).show();
+  }
+  bindAllEvents();
+  $footer.on("click.ms", "#ms-lo-start", () => void startStageLibraryOrganize(v));
+  $footer.on("click.ms", "#ms-lo-apply", () => void applyStageLibraryOrganize(v));
+  $footer.on("click.ms", "#ms-lo-retry", () => void finishStageLibraryOrganize(v));
+  $footer.on("click.ms", "#ms-lo-scope-back", async () => {
+    if (v.busy || v.pending || v.confirming) return;
+    v.confirming = true;
+    let ok;
+    try { ok = await msConfirm("调整范围会丢弃这次未应用的建议。", {title: "调整整理范围？", okText: "调整范围"}); }
+    finally { v.confirming = false; }
+    if (ok && currentView() === v) {
+      v.phase = "scope";
+      v.results = [];
+      v.status = "";
+      renderStageLibraryOrganize(v, "#ms-lo-start");
+      $body.scrollTop(0);
+    }
+  });
+  $body.on("click.ms", "[data-lo-toggle], #ms-lo-select-all, #ms-lo-select-none", function () {
+    if (v.busy || v.pending || v.confirming) return;
+    const index = this.dataset.loToggle;
+    if (index !== undefined) {
+      const entry = v.results.find((item) => item.index === Number(index));
+      if (entry && stageLibraryPatch(entry)) entry.selected = !entry.selected;
+    } else for (const entry of v.results) entry.selected = this.id === "ms-lo-select-all" && !!stageLibraryPatch(entry);
+    refresh(index !== undefined ? `[data-lo-toggle="${Number(index)}"]` : `#${this.id}`);
+  });
+  $body.on("input.ms", "[data-lo-body]", function () {
+    if (v.busy || v.pending || v.confirming) return;
+    const entry = v.results.find((item) => item.index === Number(this.dataset.loBody));
+    if (!entry) return;
+    entry.content = this.value;
+    const selected = chosen();
+    const patch = stageLibraryPatch(entry);
+    const $toggle = $body.find(`[data-lo-toggle="${entry.index}"]`);
+    $toggle.prop("disabled", !patch).attr("aria-pressed", !!(patch && entry.selected));
+    $toggle.closest(".ms-card").toggleClass("selected", !!(patch && entry.selected));
+    $count.text(`已选 ${selected} / ${v.results.length}`);
+    $footer.find("#ms-lo-apply").text(`应用已选 (${selected})`).prop("disabled", !selected);
+  });
+  $body.find("[data-lo-compare]").on("toggle.ms", function () {
+    const entry = v.results.find((item) => item.index === Number(this.dataset.loCompare));
+    if (entry) entry.expanded = this.open;
+  });
+  $body.on("click.ms", "[data-lo-page]", function () {
+    v.page += Number(this.dataset.loPage);
+    renderStageLibraryOrganize(v, "#ms-lo-heading");
+    $body.scrollTop(0);
+  });
+  if (focus) $p.find(focus)[0]?.focus({preventScroll: true});
+}

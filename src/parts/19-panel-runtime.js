@@ -1,10 +1,19 @@
+function setPanelCollapsed($p, collapsed) {
+  $p.toggleClass("ms-collapsed", collapsed);
+  data.settings.collapsed = collapsed;
+  $p.find("#ms-btn-collapse i").attr(
+    "class",
+    collapsed ? "fa-solid fa-window-maximize" : "fa-solid fa-window-minimize",
+  );
+}
+
 function toggleCollapse() {
   const $p = $("#" + PANEL_ID);
+  exitPanelFullscreen($p);
   if (data.settings.collapseMode === "ball") {
-    data.settings.collapsed = false;
-    $p.removeClass("ms-collapsed");
-    $p.find("#ms-btn-collapse i").attr("class", "fa-solid fa-window-minimize");
+    setPanelCollapsed($p, false);
     exitFocusMode();
+    clearPanelSoftKeyboardClamp($p[0]);
     $p.removeClass("ms-visible");
     panelVisible = false;
     data.settings.panelWasVisible = true;
@@ -13,32 +22,121 @@ function toggleCollapse() {
     showFloatBall();
     return;
   }
-  $p.toggleClass("ms-collapsed");
-  data.settings.collapsed = $p.hasClass("ms-collapsed");
-  $p.find("#ms-btn-collapse i").attr(
-    "class",
-    data.settings.collapsed
-      ? "fa-solid fa-window-maximize"
-      : "fa-solid fa-window-minimize",
-  );
+  setPanelCollapsed($p, !$p.hasClass("ms-collapsed"));
+  saveData();
+}
+
+const panelFloatingPositionProps = ["left", "top", "transform"];
+const panelFullscreenBounds = ["left", "top", "width", "height"];
+
+function restorePanelFloatingPosition($p) {
+  const saved = $p.data("ms-panel-fullscreen-pos");
+  if (!saved) return;
+  const style = $p[0].style;
+  panelFloatingPositionProps.forEach(function (prop) {
+    const entry = saved[prop];
+    if (entry.value) style.setProperty(prop, entry.value, entry.priority);
+    else style.removeProperty(prop);
+  });
+  $p.removeData("ms-panel-fullscreen-pos");
+  // 横竖屏切换或自定义宽度变大时，恢复的位置可能把操作按钮留在屏幕外。
+  const actions = $p.find(".ms-window-actions")[0];
+  if (!actions || !(saved.left.value || saved.top.value)) return;
+  const rect = actions.getBoundingClientRect();
+  const w = actions.ownerDocument.defaultView || window;
+  if (
+    rect.width > 0 &&
+    (rect.left < -1 || rect.top < -1 || rect.right > w.innerWidth + 1 || rect.bottom > w.innerHeight + 1)
+  ) {
+    clearPanelPosition($p);
+  }
+}
+
+function updatePanelFullscreenButton($p, enabled) {
+  $p.find("#ms-btn-fullscreen")
+    .attr("title", enabled ? "退出面板全屏" : "面板全屏")
+    .attr("aria-pressed", String(enabled))
+    .find("i")
+    .attr("class", enabled ? "fa-solid fa-compress" : "fa-solid fa-expand");
+}
+
+function updatePanelFullscreenBounds(el, band) {
+  if (band.width <= 0 || band.height <= 0) return;
+  panelFullscreenBounds.forEach(function (prop) {
+    const key = "--ms-fullscreen-" + prop;
+    const value = band[prop] + "px";
+    if (el.style.getPropertyValue(key) !== value) el.style.setProperty(key, value);
+  });
+}
+
+function togglePanelFullscreen() {
+  const $p = $("#" + PANEL_ID);
+  if (
+    !$p.hasClass("ms-visible") ||
+    $p.is(".ms-bd-editor-mode,.ms-fs-editor-mode,.ms-modal-expand-mode")
+  ) return;
+  if ($p.hasClass("ms-panel-fullscreen")) {
+    exitPanelFullscreen($p);
+    return;
+  }
+  exitFocusMode();
+  const el = $p[0];
+  clearPanelSoftKeyboardClamp(el);
+  const saved = {};
+  panelFloatingPositionProps.forEach(function (prop) {
+    saved[prop] = {
+      value: el.style.getPropertyValue(prop),
+      priority: el.style.getPropertyPriority(prop),
+    };
+    el.style.removeProperty(prop);
+  });
+  $p.data("ms-panel-fullscreen-pos", saved);
+  if ($p.hasClass("ms-collapsed")) {
+    setPanelCollapsed($p, false);
+    saveData();
+  }
+  $p.addClass("ms-panel-fullscreen");
+  updatePanelFullscreenButton($p, true);
+  applyUICustomization();
+  updatePanelFullscreenBounds(el, msGetVisibleBand(el));
+  if (setupKeyboardAdapt.refresh) setupKeyboardAdapt.refresh();
+}
+
+function exitPanelFullscreen($p) {
+  if (!$p.hasClass("ms-panel-fullscreen")) return;
+  exitFocusMode();
+  $p.removeClass("ms-panel-fullscreen");
+  panelFullscreenBounds.forEach(function (prop) {
+    $p[0].style.removeProperty("--ms-fullscreen-" + prop);
+  });
+  updatePanelFullscreenButton($p, false);
+  // 若另一个全屏编辑浮层尚未关闭，等恢复普通布局再还原悬浮位置。
+  applyUICustomization();
+  if (setupKeyboardAdapt.refresh) setupKeyboardAdapt.refresh();
+}
+
+function clearPanelPosition($p) {
+  panelFloatingPositionProps.forEach(function (prop) {
+    $p[0].style.removeProperty(prop);
+  });
+  data.settings.panelPos = null;
   saveData();
 }
 
 function resetPanelPosition() {
   const $p = $("#" + PANEL_ID);
   if (!$p.length) return;
-  $p[0].style.removeProperty("left");
-  $p[0].style.removeProperty("top");
-  $p[0].style.removeProperty("transform");
-  data.settings.panelPos = null;
-  saveData();
+  clearPanelPosition($p);
   toast("info", "面板已回到默认位置", 500);
 }
 var _ballRestoring = false;
 function ensurePanelStyles() {
-  if (!$("#" + STYLE_ID).length) {
-    $("head").append('<style id="' + STYLE_ID + '">' + getCSS() + "</style>");
-  }
+  const doc = $("body")[0]?.ownerDocument || document;
+  if (doc.getElementById(STYLE_ID)) return;
+  const style = doc.createElement("style");
+  style.id = STYLE_ID;
+  style.textContent = getCSS();
+  doc.head.appendChild(style);
 }
 function ensureFloatBall() {
   ensurePanelStyles();
@@ -233,7 +331,11 @@ function showPanel() {
       $p[0].style.removeProperty("transform");
     }
     makeDraggable();
-    setupKeyboardAdapt();
+    const footer = $p.find("#ms-footer")[0];
+    new ResizeObserver(() => {
+      $p[0].style.setProperty("--ms-fullscreen-footer-height", footer.offsetHeight + "px");
+    }).observe(footer);
+    setupKeyboardAdapt($p[0]);
     setupPanelInputPrivacy($p[0]);
     applyUICustomization();
     $p.off("click.ms-inject-clear-btn").on(
@@ -324,9 +426,7 @@ function showPanel() {
       e.stopImmediatePropagation();
       e.stopPropagation();
       e.preventDefault();
-      /* 全屏编辑浮层不是 .ms-modal-overlay，走不到上面的模态放行分支，
-         再往下就会一路退到 navigateBack()——浮层还压在最上面，背后的页面
-         却已经换掉了，此时点浮层里的「保存」会写进一个游离节点。 */
+      // 先关闭全屏编辑器，避免按 Esc 切换其背后的页面。
       var $fsOverlay = $pp.find(".ms-fs-editor-overlay");
       if ($fsOverlay.length) {
         var $fsCancel = $fsOverlay.find("#ms-fs-cancel");
@@ -343,7 +443,9 @@ function showPanel() {
           "pointerdown.ms-gp keydown.ms-gp pointerdown.ms-sp keydown.ms-sp pointerdown.ms-char-search-close",
         );
         $pp.find("#ms-body").off("scroll.ms-gp scroll.ms-sp");
+        const $trigger = $pp.find('.ms-gp-trigger[aria-expanded="true"]');
         $pp.find(".ms-gp-trigger").removeClass("open");
+        $trigger.attr("aria-expanded", "false")[0]?.focus({ preventScroll: true });
         return;
       }
       var $findBar = $pp.find("#ms-find-bar");
@@ -366,6 +468,11 @@ function showPanel() {
         closeActiveDropdown();
         return;
       }
+      if ($pp.hasClass("ms-panel-fullscreen")) {
+        if ($pp.hasClass("ms-focus-mode")) exitFocusMode();
+        else exitPanelFullscreen($pp);
+        return;
+      }
       if (viewStack.length > 1) {
         navigateBack();
         return;
@@ -374,9 +481,7 @@ function showPanel() {
     }
   };
   document.addEventListener("keydown", escKeyHandler, true);
-  updateAccentColor();
-  syncThemeBackground();
-  syncThemeColors();
+  syncStageTheme();
 
   if (!$p.data("ms-drop-bound")) {
     $p.data("ms-drop-bound", true);
@@ -417,30 +522,44 @@ function showPanel() {
       const files =
         e.originalEvent.dataTransfer && e.originalEvent.dataTransfer.files;
       if (files && files.length > 0) {
-        const file = files[0];
-        if (file.name.endsWith(".json")) {
-          doImport(file);
+        const view = currentView();
+        if (view.name === "batch-import" && !view.session.busy) {
+          const wasFileMode = view.session.mode === "file";
+          if (addBatchStageFiles(view.session, files)) {
+            if (wasFileMode) refreshBatchStageFileSelection($p.find("#ms-body"), view.session);
+            else renderBatchStageInput(view);
+          }
+        } else if (view.name === "library-organize") {
+          toast("info", "请先完成当前整理，再导入文件");
+        } else if (view.name.startsWith("batch-import")) {
+          toast("warning", "请先处理当前导入预览，再添加文件");
+        } else if (files.length === 1 && /\.json$/i.test(files[0].name)) {
+          // Keep the backup route for native backups and accept other JSON through field mapping.
+          void routeSingleStageJsonDrop(files[0], view);
+        } else if (Array.from(files).some((file) => /\.(txt|md|docx|json|zip)$/i.test(file.name))) {
+          openBatchStageImport(files);
         } else {
-          toast("warning", "请拖入 .json 文件");
+          toast("warning", "请拖入 TXT、MD、ZIP、DOCX 或 JSON 文件");
         }
       }
     });
   }
+  const opening = !$p.hasClass("ms-visible");
+  if (opening) $p[0].style.visibility = "hidden";
   $p.addClass("ms-visible");
   panelVisible = true;
-  data.settings.panelWasVisible = true;
-  saveData();
   const panelRect = $p[0].getBoundingClientRect();
   const pTop = panelRect.top,
     pLeft = panelRect.left;
   const checkWin =
     ($p[0].ownerDocument && $p[0].ownerDocument.defaultView) || window;
   if (
-    pTop < -10 ||
-    pTop > checkWin.innerHeight - 50 ||
-    pLeft < -200 ||
-    pLeft > checkWin.innerWidth - 60 ||
-    (pTop < 5 && pLeft < 5)
+    !$p.hasClass("ms-panel-fullscreen") &&
+    (pTop < -10 ||
+      pTop > checkWin.innerHeight - 50 ||
+      pLeft < -200 ||
+      pLeft > checkWin.innerWidth - 60 ||
+      (pTop < 5 && pLeft < 5))
   ) {
     $p[0].style.removeProperty("left");
     $p[0].style.removeProperty("top");
@@ -448,7 +567,7 @@ function showPanel() {
     data.settings.panelPos = null;
     saveData();
   }
-  if (!_ballRestoring) {
+  if (!_ballRestoring && currentView().name !== "library-organize" && !currentView().name.startsWith("batch-import")) {
     viewStack = [{ name: "list" }];
     searchQuery = "";
     filterState = {
@@ -470,8 +589,21 @@ function showPanel() {
     showPanel._lastPreloadCount = curGroupCount;
     setTimeout(preloadPanelImages, 500);
   }
-  if (_ballRestoring) updateInjectIndicator();
-  else renderView();
+  try {
+    if (_ballRestoring) updateInjectIndicator();
+    else renderView();
+  } catch (error) {
+    if (opening) {
+      $p.removeClass("ms-visible");
+      panelVisible = false;
+      removeEscHandler();
+    }
+    throw error;
+  }
+  if (opening) $p[0].style.removeProperty("visibility");
+  if (setupKeyboardAdapt.refresh) setupKeyboardAdapt.refresh();
+  data.settings.panelWasVisible = true;
+  saveData();
   autoCheckSubscriptions();
   showBirthdayBannerIfAny();
   setTimeout(checkAndShowChangelog, 800);

@@ -58,21 +58,30 @@ function addScriptButton() {
   } catch (e) {}
 }
 
-function init() {
+async function init() {
   const ctx = getCtx();
   if (!ctx) {
     setTimeout(init, 500);
     return;
   }
-  loadData();
+  try {
+    await prepareStageStorage(ctx, loadData);
+  } catch (e) {
+    disableStageStorageWrites();
+    console.error("[小剧场] 存储初始化失败", e);
+    toast("error", "小剧场未启动：" + e.message + "。原有数据未被清空，请处理后刷新重试。", 12000);
+    return;
+  }
   markTodayBirthdaysUnlocked();
+  ensurePanelStyles();
   addMenuButton();
   addScriptButton();
   if (data.settings.panelWasVisible) {
-    setTimeout(function () {
+    window.requestAnimationFrame(function () {
+      if (panelVisible || !data.settings.panelWasVisible) return;
       if (data.settings.collapseMode === "ball") showFloatBall();
       else showPanel();
-    }, 2000);
+    });
   }
   setTimeout(function () {
     try {
@@ -100,7 +109,7 @@ function init() {
         _invalidateCharGroupCache();
         if (panelVisible) {
           var vname = currentView().name;
-          if (vname === "edit" || vname === "quick-phrase-edit") {
+          if (isStagePromptEditor(currentView()) || vname === "quick-phrase-edit") {
             return;
           }
           renderView();
@@ -118,7 +127,7 @@ function init() {
         if (panelVisible) {
           var vname = currentView().name;
           if (
-            vname === "edit" ||
+            isStagePromptEditor(currentView()) ||
             vname === "quick-phrase-edit" ||
             vname === "history-diff"
           ) {
@@ -489,7 +498,7 @@ function init() {
           if (panelVisible) {
             try {
               if (currentView().name === "preview") renderView();
-              else refreshKeepingState();
+              else if (!isStagePromptEditor(currentView())) refreshKeepingState();
             } catch (e) {}
           }
           updateInjectIndicator();
@@ -530,34 +539,25 @@ function init() {
       });
     }
   } catch (e) {}
+  let themeDebounce;
   try {
-    if (window.parent && window.parent.document) {
-      let themeDebounce = null;
-      if (window._msThemeObs) {
-        try {
-          window._msThemeObs.disconnect();
-        } catch (e) {}
-      }
-      const themeObs = new MutationObserver(function () {
-        if (!panelVisible) return;
-        clearTimeout(themeDebounce);
-        themeDebounce = setTimeout(function () {
-          updateAccentColor();
-          syncThemeBackground();
-          syncThemeColors();
-          applyUICustomization();
-        }, 300);
-      });
-      themeObs.observe(window.parent.document.documentElement, {
-        attributes: true,
-        attributeFilter: ["style"],
-      });
-      themeObs.observe(window.parent.document.body, {
-        attributes: true,
-        attributeFilter: ["class"],
-      });
-      window._msThemeObs = themeObs;
+    window._msThemeObs?.disconnect();
+    const themeObs = new MutationObserver(function () {
+      if (!panelVisible) return;
+      clearTimeout(themeDebounce);
+      themeDebounce = setTimeout(function () {
+        if (panelVisible) syncStageTheme();
+      }, 300);
+    });
+    for (const host of new Set([getThemeVarWin(), window.parent, window])) {
+      try {
+        const { documentElement, body } = host.document;
+        for (const el of [documentElement, body]) {
+          if (el) themeObs.observe(el, { attributes: true, attributeFilter: ["style", "class"] });
+        }
+      } catch (e) {}
     }
+    window._msThemeObs = themeObs;
   } catch (e) {}
   try {
     var _msLastTheme = getCurrentThemeName();
@@ -567,16 +567,13 @@ function init() {
       var cur = getCurrentThemeName();
       if (cur !== _msLastTheme) {
         _msLastTheme = cur;
-        updateAccentColor();
-        syncThemeBackground();
-        syncThemeColors();
-        applyUICustomization();
+        syncStageTheme();
       }
     }, 1000);
   } catch (e) {}
   window.addEventListener("resize", function () {
     const $p = $("#" + PANEL_ID);
-    if (!$p.length || !panelVisible) return;
+    if (!$p.length || !panelVisible || $p.is(".ms-panel-fullscreen,.ms-focus-mode,.ms-bd-editor-mode,.ms-modal-expand-mode,.ms-fs-editor-mode,[data-ms-kb]")) return;
     const el = $p[0];
     const w =
       ($p[0].ownerDocument && $p[0].ownerDocument.defaultView) || window;
@@ -593,13 +590,27 @@ function init() {
         Math.max(0, w.innerWidth - 100) + "px",
         "important",
       );
-    const maxW = w.innerWidth * 0.92;
-    if (el.offsetWidth > maxW)
-      el.style.setProperty("width", maxW + "px", "important");
   });
-  $(window).on("pagehide beforeunload", function () {
+  const storageHost = stageStorageHost() || window;
+  function saveWhenHidden() {
+    if (storageHost.document.visibilityState === "hidden") void flushSave();
+  }
+  function warnUnsaved(event) {
+    if (!hasPendingStageStorage()) return;
+    void flushSave();
+    event.preventDefault();
+    event.returnValue = "";
+  }
+  storageHost.document.addEventListener("visibilitychange", saveWhenHidden);
+  storageHost.addEventListener("beforeunload", warnUnsaved);
+  window.addEventListener("pagehide", function (event) {
+    void flushSave();
+    if (event.persisted) return;
+    clearTimeout(themeDebounce);
+    clearInterval(window._msThemePoll);
+    storageHost.document.removeEventListener("visibilitychange", saveWhenHidden);
+    storageHost.removeEventListener("beforeunload", warnUnsaved);
     abortActiveFetches();
-    flushSave();
     removeEscHandler();
     if (window._msThemeObs) {
       try {

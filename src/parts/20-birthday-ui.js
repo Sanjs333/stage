@@ -9,6 +9,7 @@ function enterBirthdayPanelMode() {
   }
 
   var el = $p[0];
+  if (el.getAttribute("data-ms-kb") === "2") clearPanelSoftKeyboardClamp(el);
   $p.data("ms-bd-mode-depth", 1);
   $p.data("ms-bd-editor-saved-pos", {
     left: el.style.getPropertyValue("left"),
@@ -1258,7 +1259,10 @@ function hidePanel() {
   }
   editDirty = false;
   exitFocusMode();
-  $("#" + PANEL_ID).removeClass("ms-visible");
+  const $p = $("#" + PANEL_ID);
+  exitPanelFullscreen($p);
+  if ($p.length) clearPanelSoftKeyboardClamp($p[0]);
+  $p.removeClass("ms-visible");
   panelVisible = false;
   data.settings.panelWasVisible = false;
   saveData();
@@ -1274,210 +1278,185 @@ function togglePanel() {
   else showPanel();
 }
 
-function msGetVisibleBand() {
-  var panelEl = document.getElementById(PANEL_ID);
-  var win =
-    (panelEl && panelEl.ownerDocument && panelEl.ownerDocument.defaultView) ||
-    window;
-  var winH = Math.round(
-    win.innerHeight ||
-      (win.document && win.document.documentElement.clientHeight) ||
-      0,
-  );
-  var winW = Math.round(
-    win.innerWidth ||
-      (win.document && win.document.documentElement.clientWidth) ||
-      0,
-  );
-  var band = {
-    top: 0,
-    left: 0,
-    width: winW,
-    height: winH,
-    keyboard: 0,
-    crossOrigin: false,
-  };
-  var topWin = win;
-  var offTop = 0;
-  var offLeft = 0;
-  try {
-    var guard = 0;
-    while (guard < 12 && topWin.parent && topWin.parent !== topWin) {
-      void topWin.parent.document;
-      var fe = topWin.frameElement;
-      if (!fe) break;
-      var fr = fe.getBoundingClientRect();
-      offTop += fr.top;
-      offLeft += fr.left;
-      topWin = topWin.parent;
-      guard++;
-    }
-  } catch (e) {
-    band.crossOrigin = true;
+function msViewportChain(win) {
+  const chain = [{ win, frame: null }];
+  for (let depth = 0; depth < 12; depth++) {
+    try {
+      if (!win.parent || win.parent === win || !win.frameElement) break;
+      void win.parent.document;
+      const frame = win.frameElement;
+      win = win.parent;
+      chain.push({ win, frame });
+    } catch (e) { break; }
   }
-  var tvv = null;
-  try {
-    tvv = topWin.visualViewport || win.visualViewport || null;
-  } catch (e) {
-    tvv = win.visualViewport || null;
-  }
-  if (!tvv || !tvv.height || !winH) return band;
-  var vTop = Math.round((tvv.offsetTop || 0) - offTop);
-  var vLeft = Math.round((tvv.offsetLeft || 0) - offLeft);
-  var bTop = Math.max(0, vTop);
-  var bLeft = Math.max(0, vLeft);
-  var bBottom = Math.min(winH, vTop + Math.round(tvv.height));
-  var bRight = Math.min(winW, vLeft + Math.round(tvv.width || winW));
-  if (bBottom - bTop < 120) return band;
-  band.top = bTop;
-  band.left = bLeft;
-  band.height = bBottom - bTop;
-  band.width = Math.max(120, bRight - bLeft);
-  band.keyboard = Math.max(0, winH - bBottom);
-  return band;
+  return chain;
 }
-function setupKeyboardAdapt() {
+
+function msGetVisibleBand(panelEl) {
+  const win = panelEl?.ownerDocument?.defaultView || window;
+  const chain = msViewportChain(win);
+  const host = chain[chain.length - 1].win;
+  const vv = host.visualViewport;
+  const layoutWidth = host.innerWidth || host.document.documentElement.clientWidth;
+  const layoutHeight = host.innerHeight || host.document.documentElement.clientHeight;
+  const scale = vv?.scale || 1;
+  const hasVisualBounds = vv?.width > 0 && vv?.height > 0;
+  let top = hasVisualBounds ? vv.offsetTop || 0 : 0;
+  let left = hasVisualBounds ? vv.offsetLeft || 0 : 0;
+  let bottom = top + (hasVisualBounds ? vv.height : layoutHeight);
+  let right = left + (hasVisualBounds ? vv.width : layoutWidth);
+  const keyboard = hasVisualBounds ? Math.max(0, layoutHeight - vv.height) : 0;
+
+  // Work down from the visual viewport, translating and clipping at each iframe.
+  // In the host itself, do not clip against innerHeight: the two viewports can
+  // report at different times while the browser moves the keyboard or pans.
+  for (let i = chain.length - 1; i > 0; i--) {
+    const { frame } = chain[i];
+    const rect = frame.getBoundingClientRect();
+    const x = rect.left + frame.clientLeft, y = rect.top + frame.clientTop;
+    const child = chain[i - 1].win;
+    top = Math.max(0, top - y);
+    left = Math.max(0, left - x);
+    bottom = Math.min(child.innerHeight, bottom - y);
+    right = Math.min(child.innerWidth, right - x);
+  }
+  top = Math.round(top);
+  left = Math.round(left);
+  return {
+    top, left, scale, keyboard,
+    width: Math.max(0, Math.round(right) - left),
+    height: Math.max(0, Math.round(bottom) - top),
+  };
+}
+
+function clearPanelSoftKeyboardClamp(el) {
+  el.removeAttribute("data-ms-edit-keyboard");
+  el.style.removeProperty("--ms-edit-keyboard-height");
+  if (el.getAttribute("data-ms-kb") !== "2") return;
+  el.style.removeProperty("top");
+  el.style.removeProperty("max-height");
+  el.removeAttribute("data-ms-kb");
+  if (data.settings.panelPos?.top) {
+    el.style.setProperty("top", data.settings.panelPos.top, "important");
+  }
+  applyUICustomization();
+}
+
+function msIsKeyboardViewport(band, restingBand) {
+  if (Math.abs(band.scale - 1) > 0.05) return false; // Pinch zoom is not a soft keyboard.
+  const sameWidth = restingBand && Math.abs(restingBand.width - band.width) <= 8;
+  return band.keyboard > 96 || !!(sameWidth && restingBand.height - band.height > 96);
+}
+
+function msRevealEditContent(el, textarea, reveal) {
+  const fields = textarea.closest(".ms-edit-fields");
+  if (!fields?.clientHeight) return;
+  const zoom = fields.getBoundingClientRect().height / fields.offsetHeight || 1;
+  const toolsHeight = (textarea.getBoundingClientRect().top - textarea.parentElement.getBoundingClientRect().top) / zoom;
+  const height = Math.max(52, Math.floor(fields.clientHeight - toolsHeight - 2));
+  el.style.setProperty("--ms-edit-keyboard-height", height + "px");
+  if (!reveal) return;
+  // Only scroll our fields, never the host document or the textarea caret.
+  const rect = fields.getBoundingClientRect();
+  const text = textarea.getBoundingClientRect();
+  const bottomDelta = text.bottom - rect.bottom;
+  const topDelta = text.top - rect.top;
+  const delta = bottomDelta > 1 ? Math.min(bottomDelta, Math.max(0, topDelta)) : Math.min(0, topDelta);
+  if (Math.abs(delta) > 1) fields.scrollTop += delta / zoom;
+}
+
+function setupKeyboardAdapt(el) {
   if (setupKeyboardAdapt._bound) return;
-  var vv = window.visualViewport || null;
   setupKeyboardAdapt._bound = true;
-  var _kbRaf = null;
-
-  function clearKeyboardPatch(el) {
-    el.style.removeProperty("left");
-    el.style.removeProperty("top");
-    el.style.removeProperty("width");
-    el.style.removeProperty("max-width");
-    el.style.removeProperty("height");
-    el.style.removeProperty("max-height");
-    el.style.removeProperty("transform");
-    el.style.removeProperty("zoom");
-    el.removeAttribute("data-ms-kb");
+  const doc = el.ownerDocument;
+  const win = doc.defaultView || window;
+  let raf = 0, restingBand = null, lastEditLayout = "", lastFocus = null, blurTimer;
+  const textInput = 'textarea,input:not([type]),input:is([type="text"],[type="search"],[type="url"],[type="email"],[type="tel"],[type="password"],[type="number"]),[contenteditable="true"]';
+  function keyboardField(t) {
+    return t && el.contains(t) && t.matches(textInput) && !t.readOnly && !t.disabled;
   }
-  function clearSoftClamp(el) {
-    if (el.getAttribute("data-ms-kb") === "2") {
-      el.style.removeProperty("top");
-      el.style.removeProperty("max-height");
-      el.removeAttribute("data-ms-kb");
-      if (data.settings.panelPos && data.settings.panelPos.top) {
-        el.style.setProperty("top", data.settings.panelPos.top, "important");
-      }
-      applyUICustomization();
-    }
-    /* 这一句故意留在守卫外：data-ms-kb 会被 exitFocusMode 抹掉，若跟着守卫走，
-       标记一没就再也清不到正文框，inline max-height 会一直卡着。 */
-    var softTa = el.querySelector("#ms-edit-content");
-    if (softTa) softTa.style.removeProperty("max-height");
-  }
-
   function adapt() {
-    _kbRaf = null;
-    var el = document.getElementById(PANEL_ID);
-    if (!el) return;
-
-    var isFull =
-      el.classList.contains("ms-focus-mode") ||
-      el.classList.contains("ms-bd-editor-mode") ||
-      el.classList.contains("ms-modal-expand-mode") ||
-      el.classList.contains("ms-fs-editor-mode");
-
-    var band = msGetVisibleBand();
-    var isMobileLike =
-      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
-      Math.min(window.innerWidth || 0, window.innerHeight || 0) <= 900 ||
-      Math.min(band.width || 0, band.height || 0) <= 900;
-
-    if (isFull && isMobileLike) {
-      clearSoftClamp(el);
-      var viewW = band.width;
-      var viewH = band.height;
-      var viewLeft = band.left;
-      var viewTop = band.top;
-
-      el.style.setProperty("left", viewLeft + "px", "important");
-      el.style.setProperty("top", viewTop + "px", "important");
-      el.style.setProperty("width", viewW + "px", "important");
-      el.style.setProperty("max-width", viewW + "px", "important");
-      el.style.setProperty("height", viewH + "px", "important");
-      el.style.setProperty("max-height", viewH + "px", "important");
+    raf = 0;
+    if (!el.isConnected || !el.classList.contains("ms-visible")) return;
+    const band = msGetVisibleBand(el);
+    if (!band.width || !band.height) return;
+    const active = keyboardField(doc.activeElement) ? doc.activeElement : null;
+    const field = active || (keyboardField(lastFocus) ? lastFocus : null);
+    const mobile = /Android|iPhone|iPad|iPod/i.test(win.navigator.userAgent) ||
+      Math.min(win.innerWidth, win.innerHeight) <= 900 || Math.min(band.width, band.height) <= 900;
+    const keyboard = mobile && field && msIsKeyboardViewport(band, restingBand);
+    if (!keyboard && Math.abs(band.scale - 1) <= 0.05) restingBand = band;
+    const fullscreen = el.classList.contains("ms-panel-fullscreen");
+    const focusMode = el.classList.contains("ms-focus-mode");
+    const expanded = el.matches(".ms-focus-mode,.ms-bd-editor-mode,.ms-modal-expand-mode,.ms-fs-editor-mode");
+    if (fullscreen) {
+      if (el.getAttribute("data-ms-kb") === "2") clearPanelSoftKeyboardClamp(el);
+      updatePanelFullscreenBounds(el, band);
+    } else if (expanded && mobile) {
+      clearPanelSoftKeyboardClamp(el);
+      for (const prop of ["left", "top", "width", "height"]) {
+        el.style.setProperty(prop, band[prop] + "px", "important");
+        if (prop === "width" || prop === "height") el.style.setProperty("max-" + prop, band[prop] + "px", "important");
+      }
       el.style.setProperty("transform", "none", "important");
       el.style.setProperty("zoom", "1", "important");
       el.style.setProperty("border-radius", "0", "important");
       el.setAttribute("data-ms-kb", "1");
-      return;
-    }
-
-    if (el.getAttribute("data-ms-kb") === "1") {
-      clearKeyboardPatch(el);
-      el.style.removeProperty("border-radius");
-      applyUICustomization();
-    }
-
-    if (!isMobileLike) {
-      clearSoftClamp(el);
-    } else if (band.keyboard > 120) {
-      var softAvail = Math.max(200, band.height - 12);
-      el.style.setProperty("top", band.top + 6 + "px", "important");
-      el.style.setProperty("max-height", softAvail + "px", "important");
-      el.setAttribute("data-ms-kb", "2");
-      var softTa = el.querySelector("#ms-edit-content");
-      if (softTa) {
-        softTa.style.setProperty(
-          "max-height",
-          Math.max(120, Math.round(softAvail * 0.55)) + "px",
-          "important",
-        );
-      }
     } else {
-      clearSoftClamp(el);
-    }
-
-  }
-
-  function schedule() {
-    if (_kbRaf) return;
-    _kbRaf = requestAnimationFrame(adapt);
-  }
-
-  setupKeyboardAdapt.refresh = schedule;
-
-  if (vv) {
-    vv.addEventListener("resize", schedule);
-    vv.addEventListener("scroll", schedule);
-  }
-  try {
-    var _topWin = window;
-    var _tGuard = 0;
-    while (_tGuard < 12 && _topWin.parent && _topWin.parent !== _topWin) {
-      void _topWin.parent.document;
-      _topWin = _topWin.parent;
-      _tGuard++;
-    }
-    if (_topWin !== window) {
-      if (_topWin.visualViewport) {
-        _topWin.visualViewport.addEventListener("resize", schedule);
-        _topWin.visualViewport.addEventListener("scroll", schedule);
+      if (el.getAttribute("data-ms-kb") === "1") {
+        for (const prop of ["left", "top", "width", "max-width", "height", "max-height", "transform", "zoom", "border-radius"]) {
+          el.style.removeProperty(prop);
+        }
+        el.removeAttribute("data-ms-kb");
+        applyUICustomization();
       }
-      _topWin.addEventListener("resize", function () {
-        setTimeout(schedule, 80);
-      });
+      if (keyboard) {
+        const gutter = Math.min(6, Math.floor(band.height / 10));
+        const zoom = parseFloat(win.getComputedStyle(el).zoom) || 1;
+        el.style.setProperty("top", (band.top + gutter) + "px", "important");
+        el.style.setProperty("max-height", ((band.height - gutter * 2) / zoom) + "px", "important");
+        el.setAttribute("data-ms-kb", "2");
+      } else {
+        clearPanelSoftKeyboardClamp(el);
+      }
     }
-  } catch (e) {}
-  window.addEventListener("resize", function () {
-    setTimeout(schedule, 80);
-  });
 
-  document.addEventListener("focusin", function (e) {
-    var t = e.target;
-    if (t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT")) {
-      setTimeout(schedule, 80);
-      setTimeout(schedule, 250);
-      setTimeout(schedule, 500);
+    const edit = keyboard && field.closest(".ms-form-edit");
+    const content = edit && field.id === "ms-edit-content";
+    if (edit && !focusMode) el.setAttribute("data-ms-edit-keyboard", content ? "content" : "field");
+    else el.removeAttribute("data-ms-edit-keyboard");
+    if (!content) el.style.removeProperty("--ms-edit-keyboard-height");
+    const layout = [band.width, band.height, fullscreen].join(":");
+    if (content && !focusMode && (!expanded || fullscreen)) {
+      msRevealEditContent(el, field, active === field && lastEditLayout !== layout);
+      lastEditLayout = layout;
+    } else {
+      lastEditLayout = "";
     }
+  }
+  function schedule() {
+    if (!raf) raf = win.requestAnimationFrame(adapt);
+  }
+  setupKeyboardAdapt.refresh = schedule;
+  for (const { win: viewportWin } of msViewportChain(win)) {
+    viewportWin.visualViewport?.addEventListener("resize", schedule);
+    viewportWin.visualViewport?.addEventListener("scroll", schedule);
+    viewportWin.addEventListener("resize", schedule);
+    if (viewportWin !== win) viewportWin.addEventListener("scroll", schedule, { passive: true });
+  }
+  doc.addEventListener("focusin", function (e) {
+    if (!keyboardField(e.target)) return;
+    clearTimeout(blurTimer);
+    lastFocus = e.target;
+    lastEditLayout = "";
+    schedule();
   });
-
-  document.addEventListener("focusout", function () {
-    setTimeout(schedule, 120);
-    setTimeout(schedule, 350);
+  doc.addEventListener("focusout", function (e) {
+    if (!keyboardField(e.target)) return;
+    clearTimeout(blurTimer);
+    // Keep buttons in place from pointer-down through click while the keyboard closes.
+    blurTimer = setTimeout(function () { lastFocus = null; schedule(); }, 350);
+    schedule();
   });
 }
 
@@ -1502,6 +1481,7 @@ function makeDraggable() {
     _origTransform = "";
 
   headerEl.addEventListener("pointerdown", function (e) {
+    if (panelEl.classList.contains("ms-panel-fullscreen")) return;
     var t = e.target;
     if (
       t.closest &&
@@ -1531,7 +1511,7 @@ function makeDraggable() {
   });
 
   headerEl.addEventListener("pointermove", function (e) {
-    if (!dragging) return;
+    if (!dragging || panelEl.classList.contains("ms-panel-fullscreen")) return;
     e.preventDefault();
     if (Math.abs(e.clientX - sx) > 3 || Math.abs(e.clientY - sy) > 3) {
       _didMove = true;
@@ -1552,6 +1532,7 @@ function makeDraggable() {
   function endDrag() {
     if (!dragging) return;
     dragging = false;
+    if (panelEl.classList.contains("ms-panel-fullscreen")) return;
     if (!_dblTapDidMove) {
       var _now = Date.now();
       if (_now - _dblTapTime < 400) {

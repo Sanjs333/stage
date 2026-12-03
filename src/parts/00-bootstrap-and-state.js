@@ -1,9 +1,8 @@
-// Wrapped by scripts/build-stage.mjs.
 const STORAGE_KEY = "miniStage_data";
 const PANEL_ID = "mini-stage-panel";
 const STYLE_ID = "mini-stage-styles";
 const SUBGROUP_NONE = "_nosub";
-const SCRIPT_VERSION = "3.8.3";
+const SCRIPT_VERSION = "3.9";
 const GROUP_COLORS = [
   "#D6A2A2",
   "#DDAA90",
@@ -400,6 +399,70 @@ function toast(type, msg, duration) {
   } else console.log("[小剧场]", type, msg);
 }
 
+// An absolutely positioned overlay doesn't add to the panel's natural height.
+function resetStageOverlayFit(panel) {
+  panel.style.removeProperty("--ms-overlay-panel-height");
+  panel.style.removeProperty("--ms-overlay-panel-shift");
+}
+
+function fitStageFloatingOverlay(panel, outerHeight) {
+  resetStageOverlayFit(panel);
+  if (panel.matches(".ms-panel-fullscreen,.ms-collapsed,.ms-focus-mode,.ms-fs-editor-mode,.ms-bd-editor-mode,.ms-modal-expand-mode") || !panel.offsetHeight) return;
+  const band = msGetVisibleBand(panel);
+  const style = getComputedStyle(panel);
+  const zoom = parseFloat(style.zoom) || 1;
+  const gutter = 6;
+  const limit = band.height > 2 * gutter ? Math.floor((band.height - 2 * gutter) / zoom) : outerHeight;
+  const desired = Math.min(Math.ceil(outerHeight), limit);
+  if (desired > panel.offsetHeight) {
+    const box = style.boxSizing === "border-box" ? 0 : panel.offsetHeight - panel.clientHeight +
+      parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+    panel.style.setProperty("--ms-overlay-panel-height", Math.max(0, desired - box) + "px");
+  }
+  if (band.height <= 2 * gutter) return;
+  const rect = panel.getBoundingClientRect();
+  const top = Math.max(band.top + gutter, Math.min(rect.top, band.top + band.height - gutter - rect.height));
+  if (Math.abs(top - rect.top) > 0.5) panel.style.setProperty("--ms-overlay-panel-shift", (top - rect.top) / zoom + "px");
+}
+
+function watchStageOverlayLayout(panel, overlay, layout) {
+  const win = panel.ownerDocument.defaultView;
+  const vv = win.visualViewport;
+  let raf = 0;
+  let width, height, zoom;
+  function update() {
+    if (overlay.parentElement !== panel || !panel.isConnected) return;
+    layout();
+    width = panel.clientWidth;
+    height = panel.clientHeight;
+    zoom = getComputedStyle(panel).zoom;
+  }
+  function schedule() {
+    if (!raf) raf = win.requestAnimationFrame(() => { raf = 0; update(); });
+  }
+  const resize = new ResizeObserver(() => {
+    if (panel.clientWidth !== width || panel.clientHeight !== height || getComputedStyle(panel).zoom !== zoom) schedule();
+  });
+  const removal = new MutationObserver(() => {
+    if (overlay.parentElement === panel && panel.isConnected) return;
+    resize.disconnect();
+    removal.disconnect();
+    win.cancelAnimationFrame(raf);
+    win.removeEventListener("resize", schedule);
+    vv?.removeEventListener("resize", schedule);
+    vv?.removeEventListener("scroll", schedule);
+    if (!panel.querySelector(":scope > .ms-fit-panel, :scope > .ms-bi-group-popup")) resetStageOverlayFit(panel);
+  });
+  update();
+  resize.observe(panel);
+  removal.observe(panel, { childList: true });
+  if (panel.parentNode) removal.observe(panel.parentNode, { childList: true });
+  win.addEventListener("resize", schedule);
+  vv?.addEventListener("resize", schedule);
+  vv?.addEventListener("scroll", schedule);
+  return update;
+}
+
 function showModal(opts) {
   return new Promise(function (resolve) {
     var $p = $("#" + PANEL_ID);
@@ -409,15 +472,19 @@ function showModal(opts) {
     }
     var didExpandForModal = false;
     var savedPosForModal = null;
+    var viewName = currentView()?.name || "";
+    var fitImportModal = !$p.hasClass("ms-collapsed") && (viewName === "import-menu" || viewName === "library-organize" || /^batch-import(?:-|$)/.test(viewName));
     function expandPanelForModal() {
       if (didExpandForModal) return;
       if (
+        $p.hasClass("ms-panel-fullscreen") ||
         $p.hasClass("ms-modal-expand-mode") ||
         $p.hasClass("ms-bd-editor-mode") ||
         $p.hasClass("ms-focus-mode") ||
         $p.hasClass("ms-fs-editor-mode")
       )
         return;
+      if ($p[0].getAttribute("data-ms-kb") === "2") clearPanelSoftKeyboardClamp($p[0]);
       savedPosForModal = {
         left: $p[0].style.getPropertyValue("left"),
         top: $p[0].style.getPropertyValue("top"),
@@ -482,7 +549,7 @@ function showModal(opts) {
     });
     if (buttons.length) footerHtml += "</div>";
     var html =
-      '<div class="ms-modal-overlay"><div class="ms-modal" style="' +
+      '<div class="ms-modal-overlay' + (fitImportModal ? ' ms-fit-panel' : '') + '"><div class="ms-modal" style="' +
       (opts.modalStyle || "") +
       '">' +
       headerHtml +
@@ -494,7 +561,18 @@ function showModal(opts) {
     if (typeof opts.body === "function") {
       $overlay.find(".ms-modal-body").html(opts.body($overlay));
     }
-    if (!didExpandForModal) {
+    let fitModalLayout;
+    if (fitImportModal) {
+      const panel = $p[0];
+      const overlay = $overlay[0];
+      const modal = overlay.querySelector(".ms-modal");
+      fitModalLayout = watchStageOverlayLayout(panel, overlay, () => {
+        overlay.classList.add("ms-measuring");
+        const height = modal.offsetHeight + 24 + panel.offsetHeight - panel.clientHeight;
+        overlay.classList.remove("ms-measuring");
+        fitStageFloatingOverlay(panel, height);
+      });
+    } else if (!didExpandForModal) {
       var _mEl = $overlay.find(".ms-modal")[0];
       var _oEl = $overlay[0];
       if (_mEl && _oEl && _oEl.offsetHeight > 0) {
@@ -593,7 +671,7 @@ function showModal(opts) {
     document.addEventListener("keydown", keyHandler, true);
     if (typeof opts.onShow === "function") {
       setTimeout(function () {
-        opts.onShow($overlay, close);
+        opts.onShow($overlay, close, fitModalLayout);
       }, 30);
     }
   });
@@ -685,6 +763,7 @@ function showFullscreenEditor(opts) {
   var originalValue = $sourceTa.val() || "";
   var taId = "ms-fs-textarea-" + Math.random().toString(36).slice(2);
   var el = $p[0];
+  if (el.getAttribute("data-ms-kb") === "2") clearPanelSoftKeyboardClamp(el);
   $p.data("ms-fs-saved-pos", {
     left: el.style.getPropertyValue("left"),
     top: el.style.getPropertyValue("top"),
@@ -739,7 +818,7 @@ function showFullscreenEditor(opts) {
   var $overlay = $p.find(".ms-fs-editor-overlay");
   var $ta = $overlay.find("#" + taId);
   var ta = $ta[0];
-  ta.focus();
+  ta.focus({ preventScroll: true });
   ta.setSelectionRange(originalValue.length, originalValue.length);
   function updateCount() {
     var s = countStats(ta.value);
@@ -775,6 +854,7 @@ function showFullscreenEditor(opts) {
     }
     $p.removeData("ms-fs-saved-pos");
     applyUICustomization();
+    if (setupKeyboardAdapt.refresh) setupKeyboardAdapt.refresh();
   }
   $overlay.on("click", "#ms-fs-cancel", function () {
     closeOverlay();
@@ -794,7 +874,7 @@ function showFullscreenEditor(opts) {
       updateCount();
     }
   });
-  if (setupKeyboardAdapt.refresh) setTimeout(setupKeyboardAdapt.refresh, 80);
+  if (setupKeyboardAdapt.refresh) setupKeyboardAdapt.refresh();
 }
 
 function showInsertDialog(opts) {
@@ -1160,6 +1240,10 @@ function getParentWindowSafe() {
   return null;
 }
 
+function getThemeScopeStyle(win) {
+  return win.getComputedStyle(win.document.body || win.document.documentElement);
+}
+
 function getThemeVarWin() {
   var candidates = [];
   try {
@@ -1182,7 +1266,7 @@ function getThemeVarWin() {
   for (var i = 0; i < candidates.length; i++) {
     try {
       var w = candidates[i];
-      var cs = w.getComputedStyle(w.document.documentElement);
+      var cs = getThemeScopeStyle(w);
       var probe =
         cs.getPropertyValue("--SmartThemeBodyColor").trim() ||
         cs.getPropertyValue("--SmartThemeBlurTintColor").trim() ||
@@ -1537,7 +1621,7 @@ function applyThemeBindingBg($p, binding) {
   }
 }
 
-function syncThemeBackground() {
+function syncThemeBackground(inheritedBodyColor = "") {
   const $p = $("#" + PANEL_ID);
   if (!$p.length) return;
   var _tbName = getCurrentThemeName();
@@ -1545,11 +1629,9 @@ function syncThemeBackground() {
     _tbName && data.settings.themeBindings
       ? data.settings.themeBindings[_tbName]
       : null;
-  if (_tb && _tb.textColor) {
-    $p[0].style.setProperty("--SmartThemeBodyColor", _tb.textColor);
-  } else {
-    $p[0].style.removeProperty("--SmartThemeBodyColor");
-  }
+  const bodyColor = _tb?.textColor || inheritedBodyColor;
+  if (bodyColor) $p[0].style.setProperty("--SmartThemeBodyColor", bodyColor);
+  else $p[0].style.removeProperty("--SmartThemeBodyColor");
   if (_tb && (_tb.bgMode === "image" || _tb.bgMode === "color")) {
     applyThemeBindingBg($p, _tb);
     return;
@@ -1614,7 +1696,7 @@ function syncThemeBackground() {
 
     let rawColor = "";
     if (parentDoc) {
-      const pcs = win.getComputedStyle(parentDoc.documentElement);
+      const pcs = getThemeScopeStyle(win);
       rawColor = pcs.getPropertyValue("--SmartThemeBlurTintColor").trim();
     }
     var _bgParsed = parseColorToRGBA(rawColor);
@@ -1657,19 +1739,38 @@ function syncThemeBackground() {
   } catch (e) {}
 }
 
+function syncStageTheme() {
+  const panel = $("#" + PANEL_ID)[0];
+  if (!panel) return;
+  const themeWin = getThemeVarWin();
+  // Theme variables inherit in the tavern document, but not across an iframe boundary.
+  const names = ["BlurTint", "Border", "Em", "Fav", "Quote", "Shadow", "Underline"];
+  const theme = themeWin.document !== panel.ownerDocument
+    ? getThemeScopeStyle(themeWin) : null;
+  names.forEach(function (name) {
+    const key = "--SmartTheme" + name + "Color";
+    const value = theme?.getPropertyValue(key).trim();
+    if (value) panel.style.setProperty(key, value);
+    else panel.style.removeProperty(key);
+  });
+  updateAccentColor();
+  syncThemeBackground(theme?.getPropertyValue("--SmartThemeBodyColor").trim());
+  syncThemeColors();
+}
+
 function updateAccentColor() {
   const $p = $("#" + PANEL_ID);
   if (!$p.length) return;
   let raw = "";
   try {
     var tw = getThemeVarWin();
-    const pcs = tw.getComputedStyle(tw.document.documentElement);
+    const pcs = getThemeScopeStyle(tw);
     raw =
       pcs.getPropertyValue("--SmartThemeFavColor").trim() ||
       pcs.getPropertyValue("--SmartThemeEmColor").trim();
   } catch (e) {}
   if (!raw) {
-    const cs = getComputedStyle(document.documentElement);
+    const cs = getThemeScopeStyle(window);
     raw =
       cs.getPropertyValue("--SmartThemeFavColor").trim() ||
       cs.getPropertyValue("--SmartThemeEmColor").trim() ||
@@ -1682,6 +1783,8 @@ function updateAccentColor() {
       "--ms-accent-rgb",
       _ac.r + "," + _ac.g + "," + _ac.b,
     );
+  } else {
+    $p[0].style.removeProperty("--ms-accent-rgb");
   }
 }
 
@@ -1691,29 +1794,28 @@ function applyUICustomization() {
   var el = $p[0];
 
   var isFullMode =
+    $p.hasClass("ms-panel-fullscreen") ||
     $p.hasClass("ms-focus-mode") ||
     $p.hasClass("ms-bd-editor-mode") ||
     $p.hasClass("ms-modal-expand-mode") ||
     $p.hasClass("ms-fs-editor-mode");
 
+  el.style.removeProperty("width");
+  el.style.removeProperty("max-width");
+  $p.toggleClass("ms-ui-custom-width", !!data.settings.uiCustomEnabled);
+
   if (isFullMode) {
     el.style.setProperty("zoom", "1", "important");
-    el.style.removeProperty("width");
-    el.style.removeProperty("max-width");
     el.style.removeProperty("height");
     el.style.removeProperty("max-height");
     return;
   }
 
   if (data.settings.uiCustomEnabled) {
-    var _zoomScale = data.settings.uiFontSize / 14;
-    el.style.setProperty("zoom", String(_zoomScale));
-    el.style.setProperty(
-      "width",
-      data.settings.uiPanelWidth + "px",
-      "important",
-    );
-    el.style.setProperty("max-width", "96vw", "important");
+    var zoomScale = String(data.settings.uiFontSize / 14);
+    el.style.setProperty("zoom", zoomScale);
+    el.style.setProperty("--ms-ui-zoom", zoomScale);
+    el.style.setProperty("--ms-ui-panel-width", data.settings.uiPanelWidth + "px");
     el.style.setProperty(
       "max-height",
       data.settings.uiPanelHeight + "vh",
@@ -1721,22 +1823,21 @@ function applyUICustomization() {
     );
   } else {
     el.style.removeProperty("zoom");
-    if (!$p.hasClass("ms-focus-mode") && !$p.hasClass("ms-bd-editor-mode")) {
-      el.style.removeProperty("width");
-      el.style.removeProperty("max-width");
-      el.style.removeProperty("max-height");
-    }
+    el.style.removeProperty("--ms-ui-zoom");
+    el.style.removeProperty("--ms-ui-panel-width");
+    el.style.removeProperty("max-height");
   }
+  restorePanelFloatingPosition($p);
 }
 
 function getThemeInputCandidates(doc) {
   var selectors = [
-    ".drawer-content .text_pole:not(select)",
+    ".drawer-content .text_pole:not(select, input[type=hidden])",
     ".drawer-content textarea:not(#send_textarea)",
-    ".drawer-content input:not([type='file' i], [type='image' i], [type='checkbox' i], [type='radio' i], [type='range' i])",
-    ".text_pole:not(select)",
+    ".drawer-content input:not([type='hidden' i], [type='file' i], [type='image' i], [type='checkbox' i], [type='radio' i], [type='range' i])",
+    ".text_pole:not(select, input[type=hidden])",
     "textarea:not(#send_textarea)",
-    "input:not([type='file' i], [type='image' i], [type='checkbox' i], [type='radio' i], [type='range' i])",
+    "input:not([type='hidden' i], [type='file' i], [type='image' i], [type='checkbox' i], [type='radio' i], [type='range' i])",
     "#send_textarea",
     ".drawer-content input[type='number']",
     "input[type='number']",
@@ -1819,6 +1920,7 @@ function syncThemeColors() {
       ? data.settings.themeBindings[_tbcName]
       : null;
   var hasBoundText = !!(_tbc && _tbc.textColor);
+  clearThemeInputStyleVars($p);
   if (_tbc && _tbc.textColor) {
     $p[0].style.setProperty("--ms-themed-input-color", _tbc.textColor);
   } else {
@@ -1843,23 +1945,9 @@ function syncThemeColors() {
         $p[0].style.setProperty("--ms-themed-input-bg", style.background);
       if (style.bgImage) {
         $p[0].style.setProperty("--ms-themed-input-image", style.bgImage);
-        if (style.bgSize)
-          $p[0].style.setProperty("--ms-themed-input-bg-size", style.bgSize);
-        if (style.bgRepeat)
-          $p[0].style.setProperty(
-            "--ms-themed-input-bg-repeat",
-            style.bgRepeat,
-          );
-        if (style.bgPosition)
-          $p[0].style.setProperty(
-            "--ms-themed-input-bg-position",
-            style.bgPosition,
-          );
-      } else {
-        $p[0].style.removeProperty("--ms-themed-input-image");
-        $p[0].style.removeProperty("--ms-themed-input-bg-size");
-        $p[0].style.removeProperty("--ms-themed-input-bg-repeat");
-        $p[0].style.removeProperty("--ms-themed-input-bg-position");
+        $p[0].style.setProperty("--ms-themed-input-bg-size", style.bgSize);
+        $p[0].style.setProperty("--ms-themed-input-bg-repeat", style.bgRepeat);
+        $p[0].style.setProperty("--ms-themed-input-bg-position", style.bgPosition);
       }
       if (style.border)
         $p[0].style.setProperty("--ms-themed-input-border", style.border);
@@ -1872,8 +1960,6 @@ function syncThemeColors() {
       if (!hasBoundText && style.color) {
         $p[0].style.setProperty("--ms-themed-input-color", style.color);
       }
-    } else {
-      clearThemeInputStyleVars($p);
     }
   } catch (e) {
     clearThemeInputStyleVars($p);
@@ -1923,22 +2009,4 @@ function setupOutsideClickClose($p) {
   activeDropdownCleanup = function () {
     $p.off("pointerdown.ms-outside", handler);
   };
-}
-
-function getCtx() {
-  try {
-    if (typeof SillyTavern !== "undefined") {
-      if (SillyTavern.extensionSettings && SillyTavern.saveSettingsDebounced)
-        return {
-          s: SillyTavern.extensionSettings,
-          save: SillyTavern.saveSettingsDebounced,
-        };
-      if (typeof SillyTavern.getContext === "function") {
-        const c = SillyTavern.getContext();
-        if (c && c.extensionSettings)
-          return { s: c.extensionSettings, save: c.saveSettingsDebounced };
-      }
-    }
-  } catch (e) {}
-  return null;
 }
