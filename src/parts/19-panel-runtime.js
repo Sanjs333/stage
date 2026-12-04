@@ -331,10 +331,6 @@ function showPanel() {
       $p[0].style.removeProperty("transform");
     }
     makeDraggable();
-    const footer = $p.find("#ms-footer")[0];
-    new ResizeObserver(() => {
-      $p[0].style.setProperty("--ms-fullscreen-footer-height", footer.offsetHeight + "px");
-    }).observe(footer);
     setupKeyboardAdapt($p[0]);
     setupPanelInputPrivacy($p[0]);
     applyUICustomization();

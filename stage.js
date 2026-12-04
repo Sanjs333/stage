@@ -3,7 +3,7 @@
 
 (function () {
   "use strict";
-const SCRIPT_BUILD_ID = "eeb2ec1a0849cc75f69b1691525fd890e6f7c4445cd83ed185739fbdff134c64";
+const SCRIPT_BUILD_ID = "8c63267ac2d3c9cfcc62ab4ce696081b1d0cb925fae9e5289562dd40c379b512";
 
 const STORAGE_KEY = "miniStage_data";
 const PANEL_ID = "mini-stage-panel";
@@ -7902,15 +7902,18 @@ function getCSS() {
 #${PANEL_ID}.ms-focus-mode #ms-toolbar .ms-form-title{display:none;}
 #${PANEL_ID}.ms-collapsed.ms-focus-mode{width:440px!important;max-width:92vw!important;height:auto!important;max-height:none!important;}
 #${PANEL_ID}.ms-collapsed.ms-focus-mode .ms-body,#${PANEL_ID}.ms-collapsed.ms-focus-mode .ms-toolbar,#${PANEL_ID}.ms-collapsed.ms-focus-mode .ms-footer,#${PANEL_ID}.ms-collapsed.ms-focus-mode .ms-filter-panel{display:none!important;}
-.ms-scroll-top{position:absolute;bottom:82px;right:10px;width:32px;height:32px;border-radius:50%;background:var(--SmartThemeBlurTintColor,#2a2a3a);border:1px solid var(--SmartThemeBorderColor,#444);color: var(--ms-accent, var(--SmartThemeBodyColor, #aaa));cursor:pointer;display:none;align-items:center;justify-content:center;font-size:14px;z-index:100;box-shadow:0 2px 8px rgba(0,0,0,0.3);transition:opacity 0.2s,background 0.15s;-webkit-tap-highlight-color:transparent;}
-.ms-scroll-top:hover{background:rgba(255,255,255,0.1);}
-.ms-scroll-top.visible{display:flex;}
-.ms-scroll-bottom{position:absolute;bottom:44px;right:10px;width:32px;height:32px;border-radius:50%;background:var(--SmartThemeBlurTintColor,#2a2a3a);border:1px solid var(--SmartThemeBorderColor,#444);color:var(--ms-accent,var(--SmartThemeBodyColor,#aaa));cursor:pointer;display:none;align-items:center;justify-content:center;font-size:14px;z-index:100;box-shadow:0 2px 8px rgba(0,0,0,0.3);transition:opacity 0.2s,background 0.15s;-webkit-tap-highlight-color:transparent;}
-.ms-scroll-bottom:hover{background:rgba(255,255,255,0.1);}
-.ms-scroll-bottom.visible{display:flex;}
+/* 用正文和页脚之间的零高度锚点定位，页脚换行时按钮自动跟随。 */
+.ms-scroll-dock{position:relative;flex:0 0 0;height:0;z-index:100;pointer-events:none;}
+.ms-scroll-dock>button{position:absolute;bottom:8px;right:10px;box-sizing:border-box;width:32px;height:32px;padding:0;border-radius:50%;background:var(--SmartThemeBlurTintColor,#2a2a3a);border:1px solid var(--SmartThemeBorderColor,#444);color:var(--ms-accent,var(--SmartThemeBodyColor,#aaa));cursor:pointer;pointer-events:auto;display:none;align-items:center;justify-content:center;font-size:14px;box-shadow:0 2px 8px rgba(0,0,0,0.3);transition:opacity 0.2s,background 0.15s;-webkit-tap-highlight-color:transparent;}
+.ms-scroll-dock>button:hover{background:rgba(255,255,255,0.1);}
+.ms-scroll-dock>button.visible{display:flex;}
+#ms-scroll-top:has(+#ms-scroll-bottom.visible){bottom:46px;}
+/* 悬浮窗保持原来的按钮位置。 */
+#${PANEL_ID}:not(.ms-panel-fullscreen)>.ms-scroll-dock{position:absolute;inset:auto 0 36px;}
+#${PANEL_ID}:not(.ms-panel-fullscreen) #ms-scroll-top{bottom:46px;}
 .ms-sub-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--ms-accent);margin-left:3px;vertical-align:middle;animation:ms-sub-pulse 2s ease-in-out infinite;}
 @keyframes ms-sub-pulse{0%,100%{opacity:1;}50%{opacity:0.3;}}
-#${PANEL_ID}.ms-collapsed .ms-scroll-top,#${PANEL_ID}.ms-collapsed .ms-scroll-bottom{display:none!important;}
+#${PANEL_ID}.ms-collapsed .ms-scroll-dock{display:none;}
 @media(max-width:768px){
   #${PANEL_ID}{width:92vw!important;left:50%!important;transform:translateX(-50%)!important;}
   .ms-modal-overlay .ms-modal{min-width:0!important;max-width:94%!important;}
@@ -7931,7 +7934,7 @@ function getCSS() {
   width:var(--ms-fullscreen-width,100vw)!important;height:var(--ms-fullscreen-height,100vh)!important;
   border:0;border-radius:0!important;box-shadow:none;transform:none!important;zoom:1!important;
   overflow:hidden!important;overscroll-behavior:contain;
-  padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);
+  padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) calc(env(safe-area-inset-bottom,0px) + 8px) env(safe-area-inset-left,0px);
 }
 #${PANEL_ID}.ms-panel-fullscreen .ms-header{cursor:default;touch-action:auto;}
 #${PANEL_ID}.ms-panel-fullscreen .ms-drag-handle{display:none;}
@@ -7958,11 +7961,9 @@ function getCSS() {
 /* 窄屏允许现有页脚换行，不把操作裁掉。 */
 #${PANEL_ID}.ms-panel-fullscreen #ms-footer>.ms-footer-btns{min-width:0;max-width:100%;flex:0 1 auto;flex-wrap:wrap!important;}
 #${PANEL_ID}.ms-panel-fullscreen #ms-footer>.ms-batch-bar{flex-wrap:wrap;}
-/* Use the actual footer height even when its actions wrap. */
-#${PANEL_ID}.ms-panel-fullscreen>:is(#ms-scroll-top,#ms-scroll-bottom){right:calc(env(safe-area-inset-right,0px) + 10px);}
-#${PANEL_ID}.ms-panel-fullscreen>#ms-scroll-top{bottom:calc(env(safe-area-inset-bottom,0px) + var(--ms-fullscreen-footer-height,0px) + 44px);}
-#${PANEL_ID}.ms-panel-fullscreen>#ms-scroll-bottom{bottom:calc(env(safe-area-inset-bottom,0px) + var(--ms-fullscreen-footer-height,0px) + 6px);}
-#${PANEL_ID}:has(#ms-body>.ms-form-edit):is(.ms-panel-fullscreen,.ms-focus-mode,[data-ms-edit-keyboard])>:is(#ms-scroll-top,#ms-scroll-bottom){display:none!important;}
+/* 表单末尾直接放操作按钮时，只在右侧让出滚动按钮的位置，不额外抬高操作区。 */
+#${PANEL_ID}.ms-panel-fullscreen #ms-body:has(+.ms-scroll-dock>.visible)>.ms-form:only-child:not(.ms-form-edit)>:is(.ms-form-btns,.ms-page-end):last-child{margin-right:34px;max-width:calc(100% - 34px);}
+#${PANEL_ID}:has(#ms-body>.ms-form-edit):is(.ms-panel-fullscreen,.ms-focus-mode,[data-ms-edit-keyboard])>.ms-scroll-dock{display:none;}
 #${PANEL_ID}.ms-panel-fullscreen #ms-body>.ms-form>.ms-field:has(>#ms-qpe-content){flex:1 0 auto;}
 #${PANEL_ID}.ms-panel-fullscreen #ms-qpe-content{flex:1;max-height:none;resize:none;}
 /* 弹窗原本可能用 vh/vw 限制尺寸；全屏时必须以键盘上方的容器为准。 */
@@ -8215,9 +8216,14 @@ function getPanelHTML() {
       </div>
       <div class="ms-toolbar" id="ms-toolbar"></div>
       <div class="ms-body" id="ms-body"></div>
+      <div class="ms-scroll-dock">
+        <button type="button" id="ms-scroll-top" title="回到顶部" aria-label="回到顶部"><i class="fa-solid fa-angle-up" aria-hidden="true"></i></button>
+        <button type="button" id="ms-scroll-bottom" title="回到底部" aria-label="回到底部"><i class="fa-solid fa-angle-down" aria-hidden="true"></i></button>
+      </div>
       <div class="ms-footer" id="ms-footer"></div>
       <div class="ms-dropdown" id="ms-dropdown"></div>
-      <input type="file" id="ms-file-input" accept=".json" style="display:none;"><button class="ms-scroll-top" id="ms-scroll-top" title="回到顶部"><i class="fa-solid fa-angle-up"></i></button><button class="ms-scroll-bottom" id="ms-scroll-bottom" title="回到底部"><i class="fa-solid fa-angle-down"></i></button></div>`;
+      <input type="file" id="ms-file-input" accept=".json" style="display:none;">
+    </div>`;
 }
 
 function renderView() {
@@ -26935,10 +26941,6 @@ function showPanel() {
       $p[0].style.removeProperty("transform");
     }
     makeDraggable();
-    const footer = $p.find("#ms-footer")[0];
-    new ResizeObserver(() => {
-      $p[0].style.setProperty("--ms-fullscreen-footer-height", footer.offsetHeight + "px");
-    }).observe(footer);
     setupKeyboardAdapt($p[0]);
     setupPanelInputPrivacy($p[0]);
     applyUICustomization();

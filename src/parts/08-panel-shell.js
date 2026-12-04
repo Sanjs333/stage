@@ -15,9 +15,14 @@ function getPanelHTML() {
       </div>
       <div class="ms-toolbar" id="ms-toolbar"></div>
       <div class="ms-body" id="ms-body"></div>
+      <div class="ms-scroll-dock">
+        <button type="button" id="ms-scroll-top" title="回到顶部" aria-label="回到顶部"><i class="fa-solid fa-angle-up" aria-hidden="true"></i></button>
+        <button type="button" id="ms-scroll-bottom" title="回到底部" aria-label="回到底部"><i class="fa-solid fa-angle-down" aria-hidden="true"></i></button>
+      </div>
       <div class="ms-footer" id="ms-footer"></div>
       <div class="ms-dropdown" id="ms-dropdown"></div>
-      <input type="file" id="ms-file-input" accept=".json" style="display:none;"><button class="ms-scroll-top" id="ms-scroll-top" title="回到顶部"><i class="fa-solid fa-angle-up"></i></button><button class="ms-scroll-bottom" id="ms-scroll-bottom" title="回到底部"><i class="fa-solid fa-angle-down"></i></button></div>`;
+      <input type="file" id="ms-file-input" accept=".json" style="display:none;">
+    </div>`;
 }
 
 function renderView() {
