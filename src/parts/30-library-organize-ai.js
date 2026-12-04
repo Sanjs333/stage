@@ -217,7 +217,7 @@ function stageLibraryOrganizeReplyFailure(raw) {
   }
 }
 
-function runStageLibraryOrganize(plan, { signal, request, stream, onStream } = {}) {
+function runStageLibraryOrganize(plan, { signal, request, stream, onStream, onReasoning, onStop } = {}) {
   return batchStageAiRunOnce(stageLibraryOrganizePlans, plan, async ({ work, system, user }) => {
     const requestedIndexes = [...work.keys()];
     const result = { suggestions: [], errors: [], requestedIndexes, completedIndexes: [], remainingIndexes: [] };
@@ -235,7 +235,7 @@ function runStageLibraryOrganize(plan, { signal, request, stream, onStream } = {
       return onStream?.(text);
     } : undefined;
     try {
-      raw = await batchStageAiCall(system, user, signal, request, { stream, onStream: receive });
+      raw = await batchStageAiCall(system, user, signal, request, { stream, onStream: receive, onReasoning, onStop });
       if (signal?.aborted) return cancelled();
       failure = stageLibraryOrganizeReplyFailure(raw);
     } catch (error) {
@@ -248,6 +248,7 @@ function runStageLibraryOrganize(plan, { signal, request, stream, onStream } = {
     const text = useSnapshot ? snapshot : rawText;
     stageLibraryOrganizeReadLines(failure && !useSnapshot ? "" : text, work, result);
     if (failure) Object.assign(result, failure);
+    else if (!text.trim() && (raw == null || typeof raw === "string")) result.issue = "empty-response";
     else if (!result.completedIndexes.length) result.issue = "invalid-response";
     if ((result.issue || result.errors.length) && (text || raw != null)) {
       // The response viewer receives original model text, never a stitched or repaired version.

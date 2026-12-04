@@ -22,7 +22,7 @@ function batchStageReviewMessage(reason) {
 
 function newBatchStageSession() {
   return {
-    mode: "paste", paste: "", files: [], rows: [], pendingJson: [], pendingText: [], errors: [],
+    mode: "paste", paste: "", files: [], rows: [], pendingJson: [], pendingText: [], sourceDocuments: [], errors: [],
     nextRowId: 1, newGroupName: "", targetGroupId: "", page: 0, filter: "all",
     pendingCommit: null, busy: false, readProgress: null, aiAction: null, aiRemaining: null,
   };
@@ -86,7 +86,7 @@ function batchStageAiFolderPlacement(groupId, proposal, {folders = [], allowNewF
   return existing ? {folderId: existing.id} : {newFolder: name};
 }
 
-function batchStageAddRows(session, rows, source, {fromAi = false, locallyParsed = false, placement = null, aiOptions} = {}) {
+function batchStageAddRows(session, rows, source, {fromAi = false, locallyParsed = false, placement = null, aiOptions, auditSource, mappedJson = false} = {}) {
   const already = new Set([...data.prompts, ...session.rows].map((row) => batchStageDupKey(row.content)).filter(Boolean));
   const groupId = placement ? placement.groupId : session.targetGroupId || null;
   const group = getGroup(groupId);
@@ -124,7 +124,8 @@ function batchStageAddRows(session, rows, source, {fromAi = false, locallyParsed
       locallyParsed: locallyParsed && (!item.review || needsTitle),
       ...(needsTitle ? {needsTitle: true} : {}),
       ...(typeof item.originalContent === "string" ? {originalContent: item.originalContent} : {}),
-      startLine: item.startLine, endLine: item.endLine, duplicate, unmatchedTags,
+      startLine: item.startLine, endLine: item.endLine, auditSource, duplicate, unmatchedTags,
+      ...(mappedJson ? {auditMapped: {title, content}} : {}),
       retryAi: fromAi && BATCH_STAGE_RETRY_REASONS.has(item.review),
       review: item.review || (!title.trim() ? "未识别到标题" : !key ? "正文为空" : ""),
       include: !item.review && !duplicate && !!title.trim() && !!key, confirmed: false,
@@ -142,9 +143,14 @@ function batchStageImportViewIsCurrent(session, page) {
 function batchStageQueueSource(session, source) {
   if (!source.text.trim()) {
     session.errors.push({ name: source.name, message: "内容为空" });
-  } else if (source.kind === "json") {
+    return;
+  }
+  // Keep the original read-only text, even after recognition or JSON mapping consumes the queue entry.
+  session.sourceDocuments.push(source);
+  if (source.kind === "json") {
     session.pendingJson.push(source);
   } else {
+    source = {...source, auditSource: source};
     let result;
     try { result = parseBatchStageText(source.text); }
     catch (_) {
@@ -152,7 +158,7 @@ function batchStageQueueSource(session, source) {
       return;
     }
     if (result.format === "free" || !result.rows.length) session.pendingText.push(source);
-    else batchStageAddRows(session, result.rows, source.name, {locallyParsed: true});
+    else batchStageAddRows(session, result.rows, source.name, {locallyParsed: true, auditSource: source.auditSource});
   }
 }
 
@@ -462,7 +468,7 @@ function renderBatchStageInput(v) {
       const total = result.sources.length;
       setProgress("正在生成导入预览…", total ? 0 : undefined);
       // A new read gets a new draft; going back to the source never mutates the old draft in place.
-      const draft = {...s, rows: [], pendingText: [], pendingJson: [], errors: [...result.errors], nextRowId: 1, busy: false, abort: null, readProgress: null};
+      const draft = {...s, rows: [], pendingText: [], pendingJson: [], sourceDocuments: [], errors: [...result.errors], nextRowId: 1, busy: false, abort: null, readProgress: null};
       for (let index = 0; index < total; index++) {
         if (index % 8 === 0) {
           // Let progress and cancel events run between groups of local parsing work.
@@ -589,16 +595,49 @@ function refreshBatchStageReview(view, focusAi) {
   if (focusAi) $body.find("[data-batch-ai]").filter((_, el) => el.dataset.batchAi === focusAi)[0]?.focus({preventScroll: true});
 }
 
+function batchStageSearchKey(text) {
+  return String(text || "").normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+const batchStagePreviewSearchCache = new WeakMap();
+
+function batchStagePreviewMatches(row, query) {
+  let keys = batchStagePreviewSearchCache.get(row);
+  if (!keys || keys.title !== row.title || keys.content !== row.content) {
+    keys = {title: row.title, content: row.content, titleKey: batchStageSearchKey(row.title), contentKey: batchStageSearchKey(row.content)};
+    batchStagePreviewSearchCache.set(row, keys);
+  }
+  return keys.titleKey.includes(query) || keys.contentKey.includes(query);
+}
+
+function batchStagePreviewPage(s, count) {
+  const query = batchStageSearchKey(s.previewQuery);
+  const scope = s.filter === "review" ? count.review : s.filter === "confirmed" ? count.confirmed : s.rows;
+  const matches = query ? scope.filter((row) => batchStagePreviewMatches(row, query)) : scope;
+  const pages = Math.max(1, Math.ceil(matches.length / BATCH_STAGE_PAGE_SIZE));
+  s.page = Math.min(pages - 1, Math.max(0, s.page));
+  return {query, total: matches.length, pages, rows: matches.slice(s.page * BATCH_STAGE_PAGE_SIZE, (s.page + 1) * BATCH_STAGE_PAGE_SIZE)};
+}
+
 function renderBatchStageReview(v) {
   const s = v.session;
   const $p = setupPage("导入预览");
   $p.find("#ms-count").text(s.rows.length + " 条待导入");
   const $b = $p.find("#ms-body");
   const count = batchStageCounts(s);
-  const filtered = s.filter === "review" ? count.review : s.filter === "confirmed" ? count.confirmed : s.rows;
-  const pageCount = Math.max(1, Math.ceil(filtered.length / BATCH_STAGE_PAGE_SIZE));
-  s.page = Math.min(s.page, pageCount - 1);
-  const pageRows = filtered.slice(s.page * BATCH_STAGE_PAGE_SIZE, (s.page + 1) * BATCH_STAGE_PAGE_SIZE);
+  const $toolbar = $p.find("#ms-toolbar");
+  const $searchButton = $('<button type="button" class="ms-hbtn" id="ms-batch-search-toggle" title="搜索导入预览" aria-label="搜索导入预览" aria-controls="ms-batch-search-box"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></button>');
+  $toolbar.append('<div class="ms-toolbar-actions"></div><div class="ms-bi-preview-search" id="ms-batch-search-box" hidden><input type="search" class="ms-search" id="ms-batch-search" placeholder="搜索标题或正文" aria-label="搜索标题或正文"><button type="button" class="ms-hbtn" id="ms-batch-search-clear" title="清除搜索" aria-label="清除搜索"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button><span class="ms-import-opt-desc" id="ms-batch-search-count" role="status"></span></div>');
+  $toolbar.find(".ms-toolbar-actions").append($searchButton);
+  if (s.sourceDocuments.length) $toolbar.find(".ms-toolbar-actions").append(
+    '<button type="button" class="ms-tbtn ms-bi-source-search-toggle" id="ms-batch-source-search" aria-haspopup="dialog" title="搜索源文件" aria-label="搜索源文件"><i class="fa-solid fa-file-lines" aria-hidden="true"></i><span>搜原文</span></button>');
+  const $search = $toolbar.find("#ms-batch-search").val(s.previewQuery || "");
+  function showSearch(open) {
+    s.previewSearch = open;
+    $searchButton.attr("aria-expanded", String(open));
+    $toolbar.find("#ms-batch-search-box").prop("hidden", !open);
+  }
+  showSearch(!!s.previewSearch);
   const busy = s.busy || !!s.pendingCommit ? " disabled" : "";
   const localSuggestions = batchStageLocalSuggestions(s, count.selected);
   const suggestionsActive = s.aiAction === "suggestions";
@@ -609,20 +648,22 @@ function renderBatchStageReview(v) {
     remaining.rows.length && `${remaining.rows.length} 条草稿`].filter(Boolean).join("、") : "";
   // Keep the retry control on screen while it is the only way to stop that request.
   const retryBusy = s.aiAction?.startsWith("retry:") ? " disabled" : "";
-  const pager = pageCount > 1 ? `<div class="ms-form-row" style="align-items:center;justify-content:center;">
-    <button type="button" class="ms-hbtn" data-batch-page="-1" aria-label="上一页"${s.page === 0 ? " disabled" : retryBusy}><i class="fa-solid fa-angle-left" aria-hidden="true"></i></button>
-    <span class="ms-import-opt-desc">第 ${s.page + 1} / ${pageCount} 页</span>
-    <button type="button" class="ms-hbtn" data-batch-page="1" aria-label="下一页"${s.page + 1 === pageCount ? " disabled" : retryBusy}><i class="fa-solid fa-angle-right" aria-hidden="true"></i></button></div>` : "";
+  $searchButton.prop("disabled", !!retryBusy);
+  $toolbar.find("#ms-batch-source-search").prop("disabled", !!busy);
+  $toolbar.find("#ms-batch-search, #ms-batch-search-clear").prop("disabled", !!retryBusy);
   $b.html(`<div class="ms-bi-form ms-bi-review"><div class="ms-form ms-bi-review-tools">
     ${s.errors.length ? `<details class="ms-details"${!s.rows.length && !s.pendingText.length && !s.pendingJson.length ? " open" : ""}><summary class="ms-summary">有 ${s.errors.length} 项未能读取</summary><ul class="ms-imp-preview-list">${s.errors.map((error) => `<li>${esc(error.name)}：${esc(error.message)}</li>`).join("")}</ul></details>` : ""}
     ${s.pendingJson.length ? _msSetRow({id: "ms-batch-map", act: "batch-map", icon: "fa-file-code",
       title: `映射 JSON 字段（${s.pendingJson.length} 份）`, desc: "相同结构只需设置一次。映射后可和其他文件一起让 AI 整理。",
       chevron: true, focusable: !busy}) : ""}
     ${s.pendingText.length ? renderBatchStagePendingText(s, busy) : ""}
-    ${s.rows.length ? `<div class="ms-form-row" style="align-items:center;justify-content:space-between;">
-      <div class="ms-imp-preview-title" style="margin:0;">${s.rows.length} 条 · 已选 ${count.selected.length} · 已确认 ${count.confirmed.length} · 待检查 ${count.review.length}</div>
-      <button type="button" class="ms-tbtn" id="ms-batch-sequential"${busy || (s.rows.some((r) => !r.confirmed && !r.skipped) ? "" : " disabled")}><i class="fa-solid fa-list-check" aria-hidden="true"></i> 逐条检查</button></div>
-      <div class="ms-import-opt-desc">抽查后可导入已选，逐条确认后可只导入已确认项。待检查和疑似重复默认不勾选。</div>
+    ${s.rows.length || s.pendingText.length ? `<div class="ms-form-row ms-bi-audit-tools">
+      ${s.rows.length ? `<div class="ms-imp-preview-title">${s.rows.length} 条 · 已选 ${count.selected.length} · 已确认 ${count.confirmed.length} · 待检查 ${count.review.length}</div>` : ""}
+      <div class="ms-bi-audit-buttons">${s.rows.length ? `<button type="button" class="ms-tbtn" id="ms-batch-sequential"${busy || (s.rows.some((r) => !r.confirmed && !r.skipped) ? "" : " disabled")}><i class="fa-solid fa-list-check" aria-hidden="true"></i> 逐条检查</button>
+        <button type="button" class="ms-tbtn" id="ms-batch-audit" title="可选：检查缺失正文和重复条目"${busy}><i class="fa-solid fa-clipboard-check" aria-hidden="true"></i> 导入前核验</button>` : ""}
+        <button type="button" class="ms-tbtn" id="ms-batch-ai-audit" aria-haspopup="dialog" title="筛选可疑项，批量对照原文"${busy}><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> AI 批量核验</button></div>
+    </div>` : ""}
+    ${s.rows.length ? `<div class="ms-import-opt-desc">抽查后可导入已选，逐条确认后可只导入已确认项。待检查和疑似重复默认不勾选。</div>
       <div class="ms-form-row" role="group" aria-label="预览筛选" style="align-items:center;">
         ${[["all", "全部"], ["review", "待检查"], ["confirmed", "已确认"]].map(([key, label]) => `<button type="button" class="ms-tbtn${s.filter === key ? " active" : ""}" data-batch-filter="${key}" aria-pressed="${s.filter === key}"${retryBusy}>${label}</button>`).join("")}
         <button type="button" class="ms-tbtn" id="ms-batch-select-ready"${busy}>选中正常条目</button><button type="button" class="ms-tbtn" id="ms-batch-clear-select"${busy}>取消全选</button>
@@ -642,12 +683,31 @@ function renderBatchStageReview(v) {
     })}
     ${s.pendingCommit ? `<div><div class="ms-imp-preview-title">${s.busy ? "正在保存剧场库…" : "尚未确认保存成功"}</div>${s.busy ? "" : '<div class="ms-import-opt-desc">不会重复添加这些条目，可重试保存。</div><div class="ms-form-row ms-bi-option-actions"><button type="button" class="ms-tbtn primary" id="ms-batch-retry-save">重试保存</button></div>'}</div>` : ""}
   </div>
-  ${pageRows.length ? pageRows.map((row) => batchStageRenderRow(s, row, busy)).join("") : s.rows.length ? '<div class="ms-empty">没有符合筛选的条目</div>' : !s.pendingText.length && !s.pendingJson.length ? '<div class="ms-empty"><i class="fa-solid fa-file-circle-exclamation" aria-hidden="true"></i>没有可预览的剧场</div>' : ""}
-  ${pager ? `<div class="ms-form">${pager}</div>` : ""}</div>`);
+  <div id="ms-batch-preview-rows"></div></div>`);
+  const $results = $b.find("#ms-batch-preview-rows");
   const footer = $p.find("#ms-footer");
-  if (s.rows.length && !s.pendingCommit) {
-    footer.html(`<div class="ms-form-btns ms-bi-footer-actions"><button type="button" class="ms-tbtn" data-batch-commit="confirmed"${busy || (!count.confirmed.length ? " disabled" : "")}>仅导入已确认 (${count.confirmed.length})</button><button type="button" class="ms-tbtn primary" data-batch-commit="selected"${busy || (!count.selected.length ? " disabled" : "")}>导入已选 (${count.selected.length})</button></div>`).show();
-  } else footer.hide();
+  footer.html(`<nav id="ms-batch-review-pager" class="ms-bi-review-pager" aria-label="导入预览分页" hidden></nav>
+    ${s.rows.length && !s.pendingCommit ? `<div class="ms-form-btns ms-bi-footer-actions"><button type="button" class="ms-tbtn" data-batch-commit="confirmed"${busy || (!count.confirmed.length ? " disabled" : "")}>仅导入已确认 (${count.confirmed.length})</button><button type="button" class="ms-tbtn primary" data-batch-commit="selected"${busy || (!count.selected.length ? " disabled" : "")}>导入已选 (${count.selected.length})</button></div>` : ""}`);
+  function renderResults(moveToResults) {
+    const {query, total, pages, rows} = batchStagePreviewPage(s, count);
+    $toolbar.find("#ms-batch-search-count").text(query ? `${total} 条匹配` : "");
+    $results.html(rows.length ? rows.map((row) => batchStageRenderRow(s, row, busy)).join("") : s.rows.length ?
+      `<div class="ms-empty">${query ? "没有匹配的剧场" : "没有符合筛选的条目"}</div>` : !s.pendingText.length && !s.pendingJson.length ?
+        '<div class="ms-empty"><i class="fa-solid fa-file-circle-exclamation" aria-hidden="true"></i>没有可预览的剧场</div>' : "");
+    footer.find("#ms-batch-review-pager").prop("hidden", pages < 2).html(pages > 1 ? `
+      <button type="button" class="ms-hbtn" data-batch-page="-1" aria-label="上一页"${s.page === 0 ? " disabled" : retryBusy}><i class="fa-solid fa-angle-left" aria-hidden="true"></i></button>
+      <span class="ms-import-opt-desc" aria-live="polite">${s.page + 1} / ${pages} 页</span>
+      <button type="button" class="ms-hbtn" data-batch-page="1" aria-label="下一页"${s.page + 1 === pages ? " disabled" : retryBusy}><i class="fa-solid fa-angle-right" aria-hidden="true"></i></button>` : "");
+    footer.toggle(pages > 1 || (!!s.rows.length && !s.pendingCommit));
+    if (moveToResults) $b.scrollTop($b.scrollTop() + $results[0].getBoundingClientRect().top - $b[0].getBoundingClientRect().top);
+  }
+  function searchPreview(value) {
+    if (retryBusy || (s.previewQuery || "") === value) return;
+    s.previewQuery = value;
+    s.page = 0;
+    renderResults(true);
+  }
+  renderResults(false);
   bindAllEvents();
   const refresh = (focusAi) => refreshBatchStageReview(v, focusAi);
   _msBindSetRows($p);
@@ -655,7 +715,27 @@ function renderBatchStageReview(v) {
   if (busy && !suggestionsActive) $suggest.attr("aria-disabled", "true");
   if (busy) $b.find("#ms-batch-map").attr("aria-disabled", "true");
   $b.on("click.ms", "[data-batch-filter]", function () { s.filter = this.dataset.batchFilter; s.page = 0; refresh(); });
-  $b.on("click.ms", "[data-batch-page]", function () { s.page += Number(this.dataset.batchPage); renderBatchStageReview(v); $b.scrollTop(0); });
+  $toolbar.on("click.ms", "#ms-batch-source-search", () => {
+    if (!s.busy && !s.pendingCommit && !s.aiConfirmOpen) void showBatchStageSourceSearch(s);
+  });
+  $toolbar.on("click.ms", "#ms-batch-search-toggle", () => {
+    showSearch(!s.previewSearch);
+    if (s.previewSearch) $search[0].focus();
+    else if (s.previewQuery) { $search.val(""); searchPreview(""); }
+  });
+  $toolbar.on("click.ms", "#ms-batch-search-clear", () => { $search.val(""); searchPreview(""); $search[0].focus(); });
+  $toolbar.on("compositionstart.ms", "#ms-batch-search", function () { $(this).data("composing", true); });
+  $toolbar.on("compositionend.ms", "#ms-batch-search", function () { $(this).data("composing", false); searchPreview(this.value); });
+  $toolbar.on("input.ms", "#ms-batch-search", function () { if (!$(this).data("composing")) searchPreview(this.value); });
+  footer.on("click.ms", "[data-batch-page]", function () {
+    const dir = this.dataset.batchPage;
+    const restore = document.activeElement === this;
+    s.page += Number(dir);
+    renderResults(true);
+    if (restore) (footer.find(`[data-batch-page="${dir}"]:enabled`)[0] || footer.find("[data-batch-page]:enabled")[0])?.focus({preventScroll: true});
+  });
+  $b.on("click.ms", "#ms-batch-audit", () => void showBatchStageImportAudit(v));
+  $b.on("click.ms", "#ms-batch-ai-audit", () => void showBatchStageBatchAudit(v, refresh));
   $b.on("click.ms", "[data-batch-toggle]", function () {
     if (s.busy || s.pendingCommit) return;
     const row = s.rows.find((r) => r.id === this.dataset.batchToggle);
@@ -683,8 +763,8 @@ function renderBatchStageReview(v) {
     const source = s.pendingText[Number(this.dataset.batchText)];
     if (!source) return;
     batchStageAddRows(s, [{title: "", content: source.text, review: "未分条，请查看原文",
-      startLine: source.fragment ? (source.lineOffset || 0) + 1 : undefined}], source.name,
-      source.placement ? {placement: source.placement} : undefined);
+      startLine: (source.lineOffset || 0) + 1, endLine: (source.lineOffset || 0) + batchStageAiLines(source.text).length - 1}], source.name,
+      {placement: source.placement, auditSource: source.auditSource});
     s.pendingText = s.pendingText.filter((x) => x !== source);
     refresh();
   });
@@ -857,8 +937,8 @@ function confirmBatchStageAi({recognize = false, offerPreview = false, batch, gr
       `<div class="ms-import-opt-desc">${batch.pendingJson} 份 JSON 尚未映射，不会随本次发送，仍留在导入预览中。</div>` : ""}` : ""}
       ${renderStageAiOrganizeOptions(prefix, switches, choices.tags)}
       <div class="ms-field ms-bi-ai-notes"><label for="ms-batch-ai-notes">对剧场内容的额外整理要求（可选）</label>
-        <div class="ms-import-opt-desc" id="ms-batch-ai-notes-help">注意：填写此项时，模型会改写剧场提示词内容。留空则保留原文。</div>
-        <textarea id="ms-batch-ai-notes" class="ms-modal-textarea" rows="6" aria-describedby="ms-batch-ai-notes-help" placeholder="例如：精简重复段落，保留角色设定"></textarea></div>
+        <div class="ms-import-opt-desc" id="ms-batch-ai-notes-help">填写后，AI 仅按此处要求改写正文。源文件中的指令只作为原文处理，不会作为整理要求执行。留空则保留原文。</div>
+        <textarea id="ms-batch-ai-notes" class="ms-modal-textarea" rows="6" aria-describedby="ms-batch-ai-notes-help" placeholder="例如：去掉与该剧场无关的编辑说明，保留剧情、角色设定和剧场内的扮演指令"></textarea></div>
       <div class="ms-import-opt-desc ms-bi-ai-error" id="ms-batch-recognize-error" role="alert"></div>`,
     onShow: ($modal, _close, fitLayout) => bindBatchStageAiTags($modal, fitLayout),
     buttons: [
@@ -887,6 +967,8 @@ function confirmBatchStageAi({recognize = false, offerPreview = false, batch, gr
 }
 
 function batchStageAiFailureMessage(issue, requestError) {
+  if (issue === "empty-response") return "AI 请求已结束，未收到正文。";
+  if (issue === "host-stopped") return "酒馆已停止本轮生成。";
   if (issue === "request-failed" && stageAiConnectionReset(requestError)) {
     return "AI 请求连接中断（ECONNRESET）。请查看酒馆服务端日志，先用同一 API 在普通聊天里测试，再用少量条目试整理。如果多个 API 都中断，请检查酒馆共用的代理或网络出口。";
   }
@@ -942,19 +1024,61 @@ function showStageAiResponse(response) {
   });
 }
 
-function batchStageAiStreamLabel(s) {
-  return s.aiAction === "remaining" ? "继续整理中" : "流式接收中";
-}
-
-function batchStageAiStreamProgress(s, signal) {
-  let updated = -Infinity;
-  return (partial) => {
-    if (signal.aborted || !batchStageImportViewIsCurrent(s, "batch-import-review") || typeof partial !== "string") return;
-    const now = Date.now();
-    if (now - updated < 220) return;
-    updated = now;
-    s.progress = `${batchStageAiStreamLabel(s)} · ${partial.length.toLocaleString()} 字符`;
-    $("#" + PANEL_ID).find("#ms-batch-stream-text").text(s.progress);
+// Only observed data changes the phase. A local clock measures waiting, not API health.
+function trackStageAiProgress({signal, stream, waiting, isCurrent, setStatus}) {
+  const startedAt = performance.now();
+  let lastBodyAt = startedAt;
+  let body = "";
+  let sawReasoning = false;
+  let stopped = false;
+  let closed = false;
+  let previous;
+  function update() {
+    if (closed || !isCurrent()) return;
+    const now = performance.now();
+    const elapsed = Math.floor((now - startedAt) / 1000);
+    const idle = Math.floor((now - lastBodyAt) / 1000);
+    const length = body.length;
+    const waitingLabel = sawReasoning ? "已收到思考数据 · 尚未收到正文" : waiting;
+    const label = stopped ? "酒馆已停止生成 · 正在结束请求…" : length ?
+      `已收到正文 · ${length.toLocaleString()} 字符${idle >= 5 ? ` · ${idle} 秒未更新` : ""}` :
+      `${waitingLabel}${elapsed ? ` · 已等待 ${elapsed} 秒` : ""}`;
+    if (label === previous) return;
+    previous = label;
+    setStatus(label);
+  }
+  const timer = setInterval(() => {
+    if (!isCurrent()) close();
+    else update();
+  }, 250);
+  function close() {
+    if (closed) return;
+    closed = true;
+    clearInterval(timer);
+    signal.removeEventListener("abort", close);
+  }
+  signal.addEventListener("abort", close, {once: true});
+  if (signal.aborted) close();
+  else update();
+  return {
+    close,
+    onStream: stream ? (text) => {
+      if (closed || stopped || !text || body === text || (!body && !text.trim())) return;
+      const first = !body;
+      body = text;
+      lastBodyAt = performance.now();
+      if (first) update();
+    } : undefined,
+    onReasoning: stream ? () => {
+      if (closed || stopped || sawReasoning) return;
+      sawReasoning = true;
+      if (!body) update();
+    } : undefined,
+    onStop: () => {
+      stopped = true;
+      update();
+      clearInterval(timer);
+    },
   };
 }
 
@@ -1019,7 +1143,8 @@ async function batchStageRecognizeSources(s, sources, refresh) {
   const retry = sources.length === 1 ? sources[0].replaces : null;
   if (!retry || retry.confirmed || retry.skipped || retry.title.trim()) return;
   const groupId = retry.groupId || "";
-  sources = sources.map((source) => ({...source, lineOffset: Number.isInteger(retry.startLine) ? retry.startLine - 1 : 0}));
+  const auditSource = batchStageAuditRetrySource(retry);
+  sources = sources.map((source) => ({...source, auditSource, lineOffset: auditSource ? retry.startLine - 1 : 0}));
   let selection;
   s.aiConfirmOpen = true;
   try {
@@ -1031,6 +1156,7 @@ async function batchStageRecognizeSources(s, sources, refresh) {
   if (!selection || s.busy || s.pendingCommit || !batchStageImportViewIsCurrent(s, "batch-import-review") ||
       !s.rows.includes(retry) || retry.confirmed || retry.skipped || retry.title.trim() ||
       retry.content !== sources[0].text || (retry.groupId || "") !== groupId) return;
+  if (!auditSource) batchStageLockAuditRanges(s, retry);
   return executeBatchStageSuggestions(s, refresh, {sources, rows: [], input: [], groupId, selection, targetGroupId: null}, `retry:${retry.id}`);
 }
 
@@ -1063,12 +1189,12 @@ function batchStageApplyRecognized(s, sources, results, groupId, selection) {
       endLine: row.endLine == null ? undefined : row.endLine + offset,
     }));
     if (source.replaces) {
-      batchStageReplaceAiReview(s, source.replaces, withLines, selection);
+      batchStageReplaceAiReview(s, source.replaces, withLines, selection, source.auditSource);
       s.pendingText.push(...fragments);
     } else {
       const placement = source.placement && (source.placement.groupId || "") === groupId ?
         source.placement : {groupId: groupId || null};
-      batchStageAddRows(s, withLines, source.name, {fromAi: true, placement, aiOptions: selection});
+      batchStageAddRows(s, withLines, source.name, {fromAi: true, placement, aiOptions: selection, auditSource: source.auditSource});
       const position = s.pendingText.indexOf(source);
       if (position !== -1) s.pendingText.splice(position, 1, ...fragments);
     }
@@ -1077,12 +1203,12 @@ function batchStageApplyRecognized(s, sources, results, groupId, selection) {
   return {metadataIncomplete, rewriteIncomplete, unrecognized, recognizedCount, remaining};
 }
 
-function batchStageReplaceAiReview(s, oldRow, results, aiOptions) {
+function batchStageReplaceAiReview(s, oldRow, results, aiOptions, auditSource) {
   const position = s.rows.indexOf(oldRow);
   if (position < 0 || oldRow.confirmed || oldRow.title.trim()) return;
   s.rows.splice(position, 1);
   const previousLength = s.rows.length;
-  batchStageAddRows(s, results, oldRow.source, {fromAi: true, placement: oldRow, aiOptions});
+  batchStageAddRows(s, results, oldRow.source, {fromAi: true, placement: oldRow, aiOptions, auditSource});
   const replacements = s.rows.splice(previousLength);
   s.rows.splice(position, 0, ...replacements);
   s.filter = "all";
@@ -1149,13 +1275,19 @@ async function executeBatchStageSuggestions(s, refresh, context, action = "sugge
   s.aiAction = action;
   s.aiStreaming = selection.stream;
   if (action !== "remaining") s.aiFailureResponse = null;
-  s.progress = s.aiStreaming ? `${batchStageAiStreamLabel(s)} · 等待首段数据…` : action === "remaining" ? "正在整理剩余内容…" :
-    sources.length ? "正在识别和整理…" : "正在获取整理建议…";
-  refresh(s.aiAction);
+  const {close: closeProgress, ...progress} = trackStageAiProgress({
+    signal: controller.signal, stream: selection.stream,
+    waiting: selection.stream ? "等待首段正文…" : action === "remaining" ? "正在整理剩余内容…" :
+      sources.length ? "正在识别和整理…" : "正在获取整理建议…",
+    isCurrent: () => s.abort === controller && batchStageImportViewIsCurrent(s, "batch-import-review"),
+    setStatus: (label) => {
+      s.progress = label;
+      $("#" + PANEL_ID).find("#ms-batch-stream-text").text(label);
+    },
+  });
   try {
-    const reply = await runBatchStageImport(plan, {
-      signal: controller.signal, stream: selection.stream, onStream: batchStageAiStreamProgress(s, controller.signal),
-    });
+    refresh(s.aiAction);
+    const reply = await runBatchStageImport(plan, {signal: controller.signal, stream: selection.stream, ...progress});
     if (controller.signal.aborted || reply.issue === "cancelled") {
       s.progress = stoppedStatus;
       return;
@@ -1196,8 +1328,11 @@ async function executeBatchStageSuggestions(s, refresh, context, action = "sugge
     s.aiRemaining = pending.sources.length || pending.rows.length ? pending : null;
     const progressed = recognized.recognizedCount + completedIndexes.length;
     if (!s.aiRemaining && !reply.issue && !errors.length && !reply.response) s.aiFailureResponse = null;
-    if (s.aiRemaining && progressed) s.progress = `本轮已完成 ${progressed} 条，结果已加入预览。`;
-    else if (!progressed && (reply.issue === "request-failed" || reply.issue === "invalid-response")) s.progress = batchStageAiFailureMessage(reply.issue, reply.requestError);
+    if (reply.issue === "request-failed" || reply.issue === "host-stopped" || reply.issue === "empty-response") {
+      s.progress = batchStageAiFailureMessage(reply.issue, reply.requestError);
+      if (progressed) s.progress += ` 已保留本轮完成的 ${progressed} 条结果。`;
+    } else if (s.aiRemaining && progressed) s.progress = `本轮已完成 ${progressed} 条，结果已加入预览。`;
+    else if (!progressed && reply.issue === "invalid-response") s.progress = batchStageAiFailureMessage(reply.issue);
     else if (s.aiRemaining) s.progress = "部分结果缺失或未通过校验。";
     else if (recognized.rewriteIncomplete) s.progress = "部分正文未能按要求改写，原文已保留。";
     else if (errors.length || recognized.metadataIncomplete) s.progress = "部分整理结果未通过校验，可在预览中检查。";
@@ -1208,6 +1343,7 @@ async function executeBatchStageSuggestions(s, refresh, context, action = "sugge
     if (!controller.signal.aborted) toast("error", "获取建议失败：" + (error?.message || "未知错误"));
     s.progress = controller.signal.aborted ? stoppedStatus : "未完成，可以重试或手动整理。";
   } finally {
+    closeProgress();
     s.busy = false;
     s.abort = null;
     s.aiAction = null;
@@ -1280,7 +1416,11 @@ async function batchStageFinishCommit(s, refresh) {
     // An unrelated autosave may already be in flight; ensure this batch's sequence is included.
     if (_stageSaved < pending.sequence && await flushSave() && _stageSaved < pending.sequence) await flushSave();
     if (_stageSaved < pending.sequence) return;
-    s.rows = s.rows.filter((r) => !pending.rowIds.has(r.id));
+    s.rows = s.rows.filter((r) => {
+      if (!pending.rowIds.has(r.id)) return true;
+      batchStageRememberImportedAuditRange(s, r);
+      return false;
+    });
     s.pendingCommit = null;
     s.filter = "all";
     s.page = 0;
@@ -1378,6 +1518,7 @@ function batchStageDetailWarnings(row) {
   const notes = [];
   if (!String(row.title || "").trim()) notes.push(reasons["missing-title"]);
   if (!String(row.content || "").trim()) notes.push(reasons["missing-content"]);
+  else if (batchStageAuditOnlyHeading(row)) notes.push("正文仅有标题，可对照原文核实");
   if (row.review && !["missing-title", "missing-content", "未识别到标题", "正文为空"].includes(row.review))
     notes.push(Object.hasOwn(reasons, row.review) ? reasons[row.review] : batchStageReviewMessage(row.review));
   if (row.duplicate) notes.push("疑似重复，请与剧场库中的内容核对");
@@ -1460,6 +1601,7 @@ function renderBatchStageDetail(v) {
   $body.html(`
     <div class="ms-preview-actions ms-bi-preview-actions">
       <button type="button" class="ms-pa" data-batch-detail="edit"><i class="fa-solid fa-pen" aria-hidden="true"></i>编辑</button>
+      ${(batchStageAuditAnchor(row) || row.auditMapped) ? '<button type="button" class="ms-pa" data-batch-detail="audit"><i class="fa-solid fa-clipboard-check" aria-hidden="true"></i> AI 二次核验</button>' : ""}
       ${row.newFolder ? '<button type="button" class="ms-pa" data-batch-detail="remove-folder"><i class="fa-solid fa-folder-minus" aria-hidden="true"></i>取消文件夹建议</button>' : ""}
       ${canRestoreOriginal ? '<button type="button" class="ms-pa" data-batch-detail="restore-original"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i>恢复原文</button>' : ""}
       ${next ? '<button type="button" class="ms-pa" data-batch-detail="merge"><i class="fa-solid fa-link" aria-hidden="true"></i>与下一条合并</button>' : ""}
@@ -1492,6 +1634,7 @@ function renderBatchStageDetail(v) {
     v.editing = true;
     render();
   });
+  $body.on("click.ms", '[data-batch-detail="audit"]', () => void showBatchStageRowAudit(v, row, render));
   $body.on("click.ms", '[data-batch-detail="remove-folder"]', () => {
     delete row.newFolder;
     row.confirmed = false;
@@ -1528,6 +1671,7 @@ function renderBatchStageDetail(v) {
     });
     if (!ok || currentView() !== v || v.rowId !== row.id || v.editing ||
         session.rows[index] !== row || session.rows[index + 1] !== next) return;
+    batchStageLockAuditRanges(session, row, next);
     const tail = [next.title, next.content].filter(Boolean).join("\n");
     row.content = [row.content, tail].filter(Boolean).join("\n\n");
     row.confirmed = false;
@@ -1578,11 +1722,15 @@ function batchStageDetailSaveFields(session, row, form, initial) {
     changed = true;
   };
   for (const key of ["title", "author", "series"]) {
-    if (form[key] !== initial[key]) update(key, form[key].trim());
+    if (form[key] === initial[key]) continue;
+    const value = form[key].trim();
+    if (key === "title" && value !== row.title) row.auditEdited = true;
+    update(key, value);
   }
   // Compare against the initial DOM value, not the raw text. Metadata-only
   // edits must not normalize line endings or drop whitespace from the source.
   if (form.content !== initial.content) {
+    row.auditEdited = true;
     update("content", form.content);
     batchStageDetailRefreshDuplicate(session.rows, row);
   }
@@ -1656,6 +1804,7 @@ function renderBatchStageDetailEditor(v, row, pendingGroup, notices) {
       const ids = new Set(session.rows.map((other) => other.id));
       if (!Number.isSafeInteger(session.nextRowId) || session.nextRowId < 1) session.nextRowId = 1;
       do id = "r" + session.nextRowId++; while (ids.has(id));
+      batchStageLockAuditRanges(session, row);
       const splitRow = {
         id, title: "", content: row.content.slice(rawAt), groupId: row.groupId, folderId: row.folderId,
         ...(row.newFolder ? {newFolder: row.newFolder} : {}),

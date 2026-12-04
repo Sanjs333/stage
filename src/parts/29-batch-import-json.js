@@ -387,7 +387,7 @@ function renderBatchStageJsonMap(v) {
     let count = 0;
     for (const {source: item, entries: rows} of targets) {
       if (!session.pendingJson.includes(item)) continue;
-      batchStageAddRows(session, batchStageJsonMapRows(rows, mapping), item.name, {locallyParsed: true});
+      batchStageAddRows(session, batchStageJsonMapRows(rows, mapping), item.name, {locallyParsed: true, mappedJson: true});
       applied.add(item);
       count += rows.length;
     }

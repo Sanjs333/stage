@@ -512,35 +512,27 @@ async function executeStageLibraryOrganize(v, round, plan, retrying) {
   v.abort = abort;
   v.busy = true;
   v.streaming = stream;
-  const streamStatus = (length) => `流式接收中 · ${length.toLocaleString()} 字符`;
-  v.status = stream ? streamStatus(0) : `正在整理 ${round.length} 条剧场…`;
-  if (retrying) renderStageLibraryReviewUpdate(v, "#ms-lo-stop");
-  else renderStageLibraryOrganize(v, "#ms-lo-stop");
-  let progressTimer = null;
-  let received = 0;
-  let displayed = 0;
-  const onStream = stream ? (partialText) => {
-    if (abort.signal.aborted || v.abort !== abort || typeof partialText !== "string") return;
-    received = partialText.length;
-    if (progressTimer !== null || received === displayed) return;
-    progressTimer = setTimeout(() => {
-      progressTimer = null;
-      if (abort.signal.aborted || v.abort !== abort || currentView() !== v || received === displayed) return;
-      displayed = received;
-      v.status = streamStatus(displayed);
-      const status = $("#" + PANEL_ID).find("#ms-lo-stream-status-text")[0];
-      if (status) status.textContent = v.status;
-    }, 150);
-  } : undefined;
+  const {close: closeProgress, ...progress} = trackStageAiProgress({
+    signal: abort.signal, stream, waiting: stream ? "等待首段正文…" : `正在整理 ${round.length} 条剧场…`,
+    isCurrent: () => v.abort === abort && currentView() === v,
+    setStatus: (label) => {
+      v.status = label;
+      $("#" + PANEL_ID).find("#ms-lo-stream-status-text").text(label);
+    },
+  });
   try {
-    const reply = await runStageLibraryOrganize(plan, {signal: abort.signal, stream, onStream});
+    if (retrying) renderStageLibraryReviewUpdate(v, "#ms-lo-stop");
+    else renderStageLibraryOrganize(v, "#ms-lo-stop");
+    const reply = await runStageLibraryOrganize(plan, {signal: abort.signal, stream, ...progress});
     mergeStageLibraryOrganizeRound(v, round, reply);
     const remaining = v.batch.remaining.size;
     const hasErrors = reply.errors?.length > 0;
     if (reply.response) v.aiFailureResponse = reply.response;
     else if (!abort.signal.aborted && !reply.issue && !remaining && !hasErrors) v.aiFailureResponse = null;
     if (abort.signal.aborted) v.status = "已停止整理。";
-    else if (reply.issue === "request-failed") v.status = batchStageAiFailureMessage(reply.issue, reply.requestError);
+    else if (reply.issue === "request-failed" || reply.issue === "host-stopped" || reply.issue === "empty-response") {
+      v.status = batchStageAiFailureMessage(reply.issue, reply.requestError);
+    }
     else if (reply.issue === "cancelled") v.status = "整理已中止。";
     else if (reply.issue === "invalid-response") v.status = "未收到有效的整理结果。";
     else if (remaining) v.status = "部分结果缺失或无效。";
@@ -551,7 +543,7 @@ async function executeStageLibraryOrganize(v, round, plan, retrying) {
   } catch (error) {
     v.status = abort.signal.aborted ? "已停止整理。" : `整理未完成：${error?.message || "未知错误"}`;
   } finally {
-    if (progressTimer !== null) clearTimeout(progressTimer);
+    closeProgress();
     v.abort = null;
     v.busy = false;
     v.streaming = false;
