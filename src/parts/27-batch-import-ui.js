@@ -627,7 +627,11 @@ function renderBatchStageReview(v) {
       desc: s.pendingJson.length && !suggestionsActive ? "先确认如何处理尚未映射的 JSON，再开始整理" :
          s.pendingText.length ? `识别 ${s.pendingText.length} 份文本，可同时整理已映射或已识别的条目` : "整理本批已选条目，也可补标题",
       chevron: !suggestionsActive, focusable: suggestionsActive || !busy}) : ""}
-    <div class="ms-import-opt-desc${s.aiStreaming ? " ms-ai-stream-status" : ""}" id="ms-batch-progress"${s.aiStreaming ? "" : ' aria-live="polite"'}>${s.aiStreaming ? `<i class="fa-solid fa-wave-square" aria-hidden="true"></i> <span id="ms-batch-stream-text">${esc(s.progress || "")}</span>` : esc(s.progress || "") + renderStageAiResponseButton(s.aiFailureResponse)}${renderStageAiContinueButton(s.aiContinuation, s.aiAction === "continue", busy)}</div>
+    ${renderStageAiStatus(s.progress, {
+      streaming: s.aiStreaming, continuing: s.aiAction === "continue", textId: "ms-batch-stream-text",
+      response: s.busy ? null : s.aiFailureResponse,
+      action: renderStageAiContinueButton(s.aiContinuation, s.aiAction === "continue", busy),
+    })}
     ${s.pendingCommit ? `<div><div class="ms-imp-preview-title">${s.busy ? "正在保存剧场库…" : "尚未确认保存成功"}</div>${s.busy ? "" : '<div class="ms-import-opt-desc">不会重复添加这些条目，可重试保存。</div><div class="ms-form-row ms-bi-option-actions"><button type="button" class="ms-tbtn primary" id="ms-batch-retry-save">重试保存</button></div>'}</div>` : ""}
   </div>
   ${pageRows.length ? pageRows.map((row) => batchStageRenderRow(s, row, busy)).join("") : s.rows.length ? '<div class="ms-empty">没有符合筛选的条目</div>' : !s.pendingText.length && !s.pendingJson.length ? '<div class="ms-empty"><i class="fa-solid fa-file-circle-exclamation" aria-hidden="true"></i>没有可预览的剧场</div>' : ""}
@@ -884,13 +888,25 @@ function batchStageAiFailureMessage(issue, requestError, continuation) {
 }
 
 function renderStageAiResponseButton(response) {
-  return response ? ' <button type="button" class="ms-tbtn ms-ai-response-btn" title="查看 AI 原始返回" aria-label="查看 AI 原始返回"><i class="fa-solid fa-file-code" aria-hidden="true"></i></button>' : "";
+  return response ? '<button type="button" class="ms-tbtn ms-ai-response-btn" title="查看 AI 原始返回" aria-label="查看 AI 原始返回"><i class="fa-solid fa-file-code" aria-hidden="true"></i></button>' : "";
 }
 
 function renderStageAiContinueButton(available, active = false, disabled = "") {
-  if (active) return ' <button type="button" class="ms-tbtn ms-ai-continue-btn" data-stage-ai-continue data-batch-ai="continue"><i class="fa-solid fa-stop" aria-hidden="true"></i> 停止续写</button>';
+  if (active) return '<button type="button" class="ms-tbtn ms-ai-continue-btn ms-ai-stop-btn" data-stage-ai-continue data-batch-ai="continue"><i class="fa-solid fa-stop" aria-hidden="true"></i><span>停止续写</span></button>';
   if (!available) return "";
-  return ` <button type="button" class="ms-tbtn ms-ai-continue-btn" data-stage-ai-continue data-batch-ai="continue" title="从最后一条完整记录续写；点击会再发一次 AI 请求"${disabled}><i class="fa-solid fa-play" aria-hidden="true"></i> 续写</button>`;
+  return `<button type="button" class="ms-tbtn ms-ai-continue-btn" data-stage-ai-continue data-batch-ai="continue" title="从最后一条完整记录续写；点击会再发一次 AI 请求"${disabled}><i class="fa-solid fa-play" aria-hidden="true"></i><span>续写</span></button>`;
+}
+
+function renderStageAiStatus(message, {streaming = false, continuing = false, response, action = "", textId} = {}) {
+  const actions = renderStageAiResponseButton(response) + action;
+  if (!message && !actions) return "";
+  const active = streaming || continuing;
+  const icon = streaming ? "fa-wave-square" : continuing ? "fa-rotate" : actions ? "fa-circle-exclamation" : "";
+  return `<div class="ms-ai-status${active ? " ms-ai-status-activity" : actions ? " ms-ai-status-notice" : " ms-import-opt-desc"}">
+    <div class="ms-ai-status-message" role="status"${streaming ? ' aria-live="off"' : ""}>
+      ${icon ? `<i class="fa-solid ${icon}" aria-hidden="true"></i>` : ""}<span${textId ? ` id="${textId}"` : ""}>${esc(message || "")}</span></div>
+    ${actions ? `<div class="ms-ai-status-actions">${actions}</div>` : ""}
+  </div>`;
 }
 
 function showStageAiResponse(response) {
@@ -919,6 +935,10 @@ function showStageAiResponse(response) {
   });
 }
 
+function batchStageAiStreamLabel(s) {
+  return s.aiAction === "continue" ? "续写接收中" : "流式接收中";
+}
+
 function batchStageAiStreamProgress(s, signal) {
   let updated = -Infinity;
   return (partial) => {
@@ -926,7 +946,7 @@ function batchStageAiStreamProgress(s, signal) {
     const now = Date.now();
     if (now - updated < 220) return;
     updated = now;
-    s.progress = `流式接收中 · ${partial.length.toLocaleString()} 字符`;
+    s.progress = `${batchStageAiStreamLabel(s)} · ${partial.length.toLocaleString()} 字符`;
     $("#" + PANEL_ID).find("#ms-batch-stream-text").text(s.progress);
   };
 }
@@ -982,6 +1002,7 @@ async function batchStageRecognizeSources(s, sources, refresh) {
 
 async function executeBatchStageRecognition(s, sources, refresh, context, continuation) {
   const {action, groupId, selection, unchanged} = context;
+  const stoppedStatus = continuation ? "已停止续写，之前收到的内容已保留。" : "已停止识别，原文未改动。";
   const active = continuation ? "continue" : action;
   const controller = new AbortController();
   s.busy = true;
@@ -992,14 +1013,14 @@ async function executeBatchStageRecognition(s, sources, refresh, context, contin
     s.aiFailureResponse = null;
     s.aiContinuation = null;
   }
-  s.progress = s.aiStreaming ? "流式接收中 · 等待首段数据…" : continuation ? "正在续写…" : "正在识别…";
+  s.progress = s.aiStreaming ? `${batchStageAiStreamLabel(s)} · 等待首段数据…` : continuation ? "正在续写…" : "正在识别…";
   refresh(active);
   try {
     const reply = await runBatchStageRecognition(selection.plan, {
       signal: controller.signal, stream: selection.stream, onStream: batchStageAiStreamProgress(s, controller.signal), continuation,
     });
     if (controller.signal.aborted) {
-      s.progress = "已停止识别，原文未改动。";
+      s.progress = stoppedStatus;
       return;
     }
     if (reply.issue) return batchStageAiImportFailure(s, refresh, reply, unchanged,
@@ -1012,7 +1033,7 @@ async function executeBatchStageRecognition(s, sources, refresh, context, contin
       "部分整理建议未能应用，可在预览中手动修改。" : "识别结束，请检查预览和未能识别的段落。";
   } catch (error) {
     if (!controller.signal.aborted) toast("error", "AI 识别未完成：" + (error?.message || "未知错误"));
-    s.progress = controller.signal.aborted ? "已停止识别，原文未改动。" : "识别中断，可以重试，或作为一条手动整理。";
+    s.progress = controller.signal.aborted ? stoppedStatus : "识别中断，可以重试，或作为一条手动整理。";
   } finally {
     s.busy = false;
     s.abort = null;
@@ -1110,6 +1131,7 @@ async function batchStageSuggest(s, refresh, {offerPreview = false, wholeBatch =
 
 async function executeBatchStageSuggestions(s, refresh, context, continuation) {
   const {sources, rows, groupId, input, selection, unchanged} = context;
+  const stoppedStatus = continuation ? "已停止续写，之前收到的内容已保留。" : "已停止获取建议。";
   const isInScope = (row) => (row.groupId || "") === groupId;
   s.busy = true;
   const controller = new AbortController();
@@ -1120,14 +1142,14 @@ async function executeBatchStageSuggestions(s, refresh, context, continuation) {
     s.aiFailureResponse = null;
     s.aiContinuation = null;
   }
-  s.progress = s.aiStreaming ? "流式接收中 · 等待首段数据…" : continuation ? "正在续写…" : sources.length ? "正在识别和整理…" : "正在获取整理建议…";
+  s.progress = s.aiStreaming ? `${batchStageAiStreamLabel(s)} · 等待首段数据…` : continuation ? "正在续写…" : sources.length ? "正在识别和整理…" : "正在获取整理建议…";
   refresh(s.aiAction);
   try {
     const reply = await runBatchStageImport(selection.plan, {
       signal: controller.signal, stream: selection.stream, onStream: batchStageAiStreamProgress(s, controller.signal), continuation,
     });
     if (controller.signal.aborted) {
-      s.progress = "已停止获取建议。";
+      s.progress = stoppedStatus;
       return;
     }
     if (reply.issue) return batchStageAiImportFailure(s, refresh, reply, unchanged,
@@ -1170,7 +1192,7 @@ async function executeBatchStageSuggestions(s, refresh, context, continuation) {
       "有未能识别的内容，请在预览中检查。" : "已应用整理结果，可在预览中继续修改。";
   } catch (error) {
     if (!controller.signal.aborted) toast("error", "获取建议失败：" + (error?.message || "未知错误"));
-    s.progress = controller.signal.aborted ? "已停止获取建议。" : "未完成，可以重试或手动整理。";
+    s.progress = controller.signal.aborted ? stoppedStatus : "未完成，可以重试或手动整理。";
   } finally {
     s.busy = false;
     s.abort = null;

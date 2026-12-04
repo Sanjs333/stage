@@ -431,13 +431,15 @@ async function executeStageLibraryOrganize(v, rows, confirmed, continuation) {
   v.abort = abort;
   v.busy = true;
   v.streaming = stream;
+  v.continuing = !!continuation;
   if (!continuation) {
     v.aiFailureResponse = null;
     v.aiContinuation = null;
   }
-  const streamStatus = (length) => `流式接收中 · ${length} 字`;
+  const streamStatus = (length) => `${continuation ? "续写接收中" : "流式接收中"} · ${length.toLocaleString()} 字符`;
+  const stoppedStatus = continuation ? "已停止续写，之前收到的内容已保留。" : "已停止整理。";
   v.status = stream ? streamStatus(0) : continuation ? "正在续写…" : `正在整理 ${rows.length} 条剧场…`;
-  renderStageLibraryOrganize(v, "#ms-lo-start");
+  renderStageLibraryOrganize(v, continuation ? "[data-stage-ai-continue]" : "#ms-lo-start");
   let progressTimer = null;
   let received = 0;
   let displayed = 0;
@@ -456,7 +458,7 @@ async function executeStageLibraryOrganize(v, rows, confirmed, continuation) {
   } : undefined;
   try {
     const reply = await runStageLibraryOrganize(plan, {signal: abort.signal, stream, onStream, continuation});
-    if (abort.signal.aborted) v.status = "已停止整理。";
+    if (abort.signal.aborted) v.status = stoppedStatus;
     else if (reply.issue) {
       v.status = batchStageAiFailureMessage(reply.issue, reply.requestError, reply.continuation);
       if (reply.response) v.aiFailureResponse = reply.response;
@@ -478,12 +480,13 @@ async function executeStageLibraryOrganize(v, rows, confirmed, continuation) {
         found.length ? "" : "这次没有需要应用的改动。";
     }
   } catch (error) {
-    v.status = abort.signal.aborted ? "已停止整理。" : "整理未完成：" + (error?.message || "未知错误");
+    v.status = abort.signal.aborted ? stoppedStatus : "整理未完成：" + (error?.message || "未知错误");
   } finally {
     if (progressTimer !== null) clearTimeout(progressTimer);
     v.abort = null;
     v.busy = false;
     v.streaming = false;
+    v.continuing = false;
     if (currentView() === v) renderStageLibraryOrganize(v, v.phase === "review" ? "#ms-lo-heading" : v.aiContinuation ? "[data-stage-ai-continue]" : "#ms-lo-start");
   }
 }
@@ -610,17 +613,21 @@ function renderStageLibraryOrganize(v, focus) {
     renderStageLibraryOrganize(v, anchor);
     $body.scrollTop(scroll);
   };
-  const note = `<div class="ms-import-opt-desc" role="status" aria-live="polite">${esc(v.status || "")}${renderStageAiResponseButton(v.aiFailureResponse)}${renderStageAiContinueButton(!v.busy && v.aiContinuation)}</div>`;
+  const note = renderStageAiStatus(v.status, {
+    response: v.aiFailureResponse,
+    action: renderStageAiContinueButton(!v.busy && v.aiContinuation),
+  });
   const off = v.busy || v.pending ? " disabled" : "";
   if (!review) {
     $p.find("#ms-toolbar").append('<span class="ms-form-title">选择整理范围</span>');
-    const streaming = !!(v.abort && v.streaming);
-    $body.html(`<div class="ms-lo-scope"><div id="ms-lo-scope"></div>${streaming ? "" : note}</div>`);
-    $footer.html(`<div class="ms-form-btns ms-bi-footer-actions">
-      ${streaming ? `<div class="ms-import-opt-desc ms-ai-stream-status ms-lo-stream-status" role="status">
-        <i class="fa-solid fa-wave-square" aria-hidden="true"></i> <span id="ms-lo-stream-status-text">${esc(v.status)}</span></div>` : ""}
-      <button type="button" class="ms-tbtn primary" id="ms-lo-start"
-      ${!selectCount() && !v.abort ? " disabled" : ""}><i class="fa-solid ${v.abort ? "fa-stop" : "fa-wand-magic-sparkles"}" aria-hidden="true"></i> ${v.abort ? "停止整理" : "整理选项"}</button></div>`).show();
+    const inlineProgress = !!(v.abort && (v.streaming || v.continuing));
+    const startButton = `<button type="button" class="ms-tbtn ${inlineProgress ? "ms-ai-stop-btn" : "primary"}" id="ms-lo-start"
+      ${!selectCount() && !v.abort ? " disabled" : ""}><i class="fa-solid ${v.abort ? "fa-stop" : "fa-wand-magic-sparkles"}" aria-hidden="true"></i> <span>${v.abort ? "停止整理" : "整理选项"}</span></button>`;
+    $body.html(`<div class="ms-lo-scope"><div id="ms-lo-scope"></div>${inlineProgress ? "" : note}</div>`);
+    $footer.html(inlineProgress ? renderStageAiStatus(v.status, {
+      streaming: v.streaming, continuing: v.continuing, textId: "ms-lo-stream-status-text",
+      action: v.continuing ? renderStageAiContinueButton(false, true) : startButton,
+    }) : `<div class="ms-form-btns ms-bi-footer-actions">${startButton}</div>`).show();
     const update = () => {
       const count = selectCount();
       $count.text(`已选 ${count} 条`);
@@ -653,6 +660,7 @@ function renderStageLibraryOrganize(v, focus) {
   bindAllEvents();
   $body.on("click.ms", ".ms-ai-response-btn", () => showStageAiResponse(v.aiFailureResponse));
   $body.on("click.ms", "[data-stage-ai-continue]", () => void v.aiContinuation?.());
+  $footer.on("click.ms", "[data-stage-ai-continue]", () => v.abort?.abort());
   $footer.on("click.ms", "#ms-lo-start", () => void startStageLibraryOrganize(v));
   $footer.on("click.ms", "#ms-lo-apply", () => void applyStageLibraryOrganize(v));
   $footer.on("click.ms", "#ms-lo-retry", () => void finishStageLibraryOrganize(v));
