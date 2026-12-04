@@ -1,5 +1,6 @@
   function batchStageLegacyTitle(line) {
-    return /^ {0,3}【小剧场[ \t]*ver[.．][ \t]*(.+?)】(?:[ \t]*\\)?[ \t]*$/i.exec(line)?.[1].trim() || "";
+    const match = /^ {0,3}【小剧场[ \t]*ver[.．][ \t]*(.+?)】((?:[ \t]*(?:（[^）\r\n]+）|\([^\r\n)]+\)))*)[ \t]*(?:\\)?[ \t]*$/i.exec(line);
+    return match ? (match[1] + match[2]).trim() : "";
   }
 
   function batchStageCleanTitle(value) {
@@ -97,7 +98,7 @@
   }
 
   function batchStageRow(lines, start, end, title, bodyStart = start, bodyEnd = end) {
-    return { title: batchStageCleanTitle(title), content: lines.slice(bodyStart, bodyEnd).join("\n"), startLine: start + 1, endLine: end };
+    return { title: batchStageCleanTitle(title), content: lines.slice(bodyStart, bodyEnd).join("\n"), startLine: start + 1, endLine: end, bodyStartLine: bodyStart + 1, bodyEndLine: bodyEnd };
   }
 
   function batchStagePushReview(rows, lines, start, end, review) {

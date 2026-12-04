@@ -9,79 +9,109 @@ function batchStageAuditOnlyHeading(row) {
     !!title && title === batchStageSearchKey(batchStageCleanTitle(row.title));
 }
 
-function batchStageAuditDraftNotes(row, onlyHeading = batchStageAuditOnlyHeading(row)) {
-  const notes = [];
-  if (onlyHeading) notes.push("正文仅有标题");
-  else if (!row.content.trim()) notes.push("缺少正文");
-  if (!row.title.trim() && !onlyHeading) notes.push("缺少标题");
-  if (row.review && !["missing-title", "missing-content", "未识别到标题", "正文为空"].includes(row.review)) {
-    notes.push(batchStageReviewMessage(row.review));
-  }
-  return notes;
+function batchStageLocalLibraryKeys() {
+  return new Set(data.prompts.map((row) => batchStageDupKey(row.content)).filter(Boolean));
 }
 
-function batchStageImportAudit(rows, library) {
-  const bodies = new Map();
-  const libraryBodies = new Set();
-  for (const row of library) {
-    const key = batchStageDupKey(row.content);
-    if (key) libraryBodies.add(key);
-  }
-  const entries = rows.map((row) => {
-    const key = batchStageDupKey(row.content);
-    const onlyHeading = batchStageAuditOnlyHeading(row);
-    const validBody = key && !onlyHeading;
-    if (validBody) bodies.set(key, (bodies.get(key) || 0) + 1);
-    return {row, key: validBody ? key : "", onlyHeading};
-  });
-  return entries.flatMap(({row, key, onlyHeading}) => {
-    const notes = batchStageAuditDraftNotes(row, onlyHeading);
-    if (key && bodies.get(key) > 1) notes.push("与本批草稿正文相同");
-    if (key && libraryBodies.has(key)) notes.push("与剧场库中条目正文相同");
-    return notes.length ? [{row, notes}] : [];
-  });
+function batchStageIsLocalDuplicate(row, library) {
+  const key = batchStageDupKey(row.content);
+  return !!key && !batchStageAuditOnlyHeading(row) && library.has(key);
 }
 
-async function showBatchStageImportAudit(v) {
-  const s = v.session;
-  if (s.busy || s.pendingCommit || s.aiConfirmOpen) return;
-  const issues = batchStageImportAudit(s.rows, data.prompts);
-  const pages = Math.ceil(issues.length / BATCH_STAGE_AUDIT_PAGE_SIZE);
-  const pending = s.pendingText.length + s.pendingJson.length;
-  let page = 0;
-  const result = await showModal({
-    title: "导入前核验", icon: "fa-clipboard-check", modalStyle: "width:min(540px,100%);",
-    body: `<div class="ms-bi-audit">
-      <p class="ms-modal-message">可选的本地检查。不会发送 AI 请求，也不会更改勾选或导入结果。</p>
-      <div class="ms-import-opt-desc">已检查 ${s.rows.length} 条草稿。${pending ? `另有 ${pending} 份来源尚未生成草稿，未纳入检查。` : ""}</div>
-      ${issues.length ? `<div><span class="ms-bi-audit-badge">${issues.length} 条建议核对</span><div class="ms-import-opt-desc">可打开草稿查看详情，也可返回预览发起「AI 批量核验」。</div></div>
-        <div class="ms-bi-audit-list"></div>${pages > 1 ? `<nav class="ms-bi-review-pager" aria-label="核验结果分页"><button type="button" class="ms-hbtn" data-audit-page="-1" aria-label="上一页"><i class="fa-solid fa-angle-left" aria-hidden="true"></i></button><span class="ms-import-opt-desc" role="status"></span><button type="button" class="ms-hbtn" data-audit-page="1" aria-label="下一页"><i class="fa-solid fa-angle-right" aria-hidden="true"></i></button></nav>` : ""}` : '<div class="ms-bi-audit-badge">未发现正文缺失或完全重复等问题</div>'}
-    </div>`,
-    buttons: [{text: "关闭", value: null}],
-    onShow($modal, close, fitLayout) {
-      function render() {
-        const start = page * BATCH_STAGE_AUDIT_PAGE_SIZE;
-        $modal.find(".ms-bi-audit-list").html(issues.slice(start, start + BATCH_STAGE_AUDIT_PAGE_SIZE).map(({row, notes}, i) =>
-          `<button type="button" class="ms-bi-audit-row" data-audit-row="${start + i}"><span><span class="ms-card-title">${esc(row.title || batchStageLegacyTitle(row.content.trim()) || "未命名")}</span><span class="ms-import-opt-desc">${esc(notes.join(" · "))}</span></span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>`).join(""));
-        $modal.find(".ms-bi-review-pager [role=status]").text(`${page + 1} / ${pages} 页`);
-        $modal.find('[data-audit-page="-1"]').prop("disabled", page === 0);
-        $modal.find('[data-audit-page="1"]').prop("disabled", page + 1 >= pages);
-        fitLayout?.();
-      }
-      $modal.on("click", "[data-audit-row]", function () { close(issues[Number(this.dataset.auditRow)]?.row); });
-      $modal.on("click", "[data-audit-page]", function () {
-        page += Number(this.dataset.auditPage);
-        render();
-        if (this.disabled) $modal.find("[data-audit-page]:enabled")[0]?.focus({preventScroll: true});
-      });
-      if (issues.length) render();
-    },
-  });
-  if (result && currentView() === v && !s.busy && !s.pendingCommit && s.rows.includes(result)) {
-    navigateTo({name: "batch-import-detail", session: s, rowId: result.id, sequential: false});
+function batchStageSetDuplicateFlag(row, excluded) {
+  if (excluded && !row.localDuplicate) {
+    row.includeBeforeDedup = row.include;
+    row.include = false;
+  } else if (!excluded && row.localDuplicate) {
+    row.include = !!row.includeBeforeDedup;
+    delete row.includeBeforeDedup;
   }
+  row.localDuplicate = excluded;
 }
 
+function batchStageTextSlice(text, lines, start, end) {
+  return text.slice(lines[start].start, lines[end].end);
+}
+
+function batchStagePendingDedupRanges(text, lines, library) {
+  // Only compare a whole source or a whole explicitly delimited entry, never a substring.
+  const raw = lines.slice(1).map((line) => text.slice(line.start, line.end));
+  const first = raw.findIndex((line) => line.trim());
+  const isHeading = (line) => !!batchStageLegacyTitle(line);
+  if (first < 0) return [];
+  const parsed = parseBatchStageText(text);
+  if (parsed.format !== "free") {
+    return parsed.rows.filter((row) => (!row.review || row.review === "missing-title") && batchStageIsLocalDuplicate(row, library))
+      .map(({startLine: start, endLine: end}) => ({start, end}));
+  }
+  const fences = batchStageFenceLines(raw);
+  const starts = raw.flatMap((line, i) => !fences[i] && isHeading(line) ? [i + 1] : []);
+  if (starts.length) {
+    return starts.flatMap((start, i) => {
+      const end = (starts[i + 1] || lines.length) - 1;
+      if (end <= start) return [];
+      const content = batchStageTextSlice(text, lines, start + 1, end);
+      return batchStageIsLocalDuplicate({title: batchStageLegacyTitle(raw[start - 1]), content}, library) ? [{start, end}] : [];
+    });
+  }
+  return batchStageIsLocalDuplicate({content: text}, library) ? [{start: 1, end: lines.length - 1}] : [];
+}
+
+function batchStageDedupPending(session, library) {
+  const deferred = session.dedupText ??= [];
+  const replacements = new Map();
+  session.pendingText = session.pendingText.flatMap((source) => {
+    // A retry fragment can begin in the middle of an entry; never match it as a whole document.
+    if (source.fragment && !source.dedupSegment) return [source];
+    const lines = batchStageAiLines(source.text);
+    const ranges = batchStagePendingDedupRanges(source.text, lines, library);
+    if (!ranges.length) return [source];
+    const kept = [];
+    function add(to, start, end) {
+      if (start > end) return;
+      const text = batchStageTextSlice(source.text, lines, start, end);
+      if (text.trim()) to.push({...source, text, fragment: true, dedupSegment: true,
+        lineOffset: (source.lineOffset || 0) + start - 1});
+    }
+    let start = 1;
+    for (const range of ranges) {
+      add(kept, start, range.start - 1);
+      add(deferred, range.start, range.end);
+      start = range.end + 1;
+    }
+    add(kept, start, lines.length - 1);
+    replacements.set(source, kept);
+    return kept;
+  });
+  if (session.aiRemaining) session.aiRemaining.sources = session.aiRemaining.sources.flatMap((source) => replacements.get(source) ?? [source]);
+}
+
+function batchStageUpdateLocalDedup(session) {
+  const library = session.dedupEnabled ? batchStageLocalLibraryKeys() : null;
+  for (const row of session.rows) batchStageSetDuplicateFlag(row, !!library && batchStageIsLocalDuplicate(row, library));
+  if (library?.size && session.pendingText.length) batchStageDedupPending(session, library);
+}
+
+async function showBatchStageImportDedup(view, refresh) {
+  const session = view.session;
+  if (session.busy || session.pendingCommit || session.aiConfirmOpen) return;
+  const enabled = !!session.dedupEnabled;
+  const toggle = await showModal({
+    title: "导入前去重", icon: "fa-clone",
+    body: `<div class="ms-modal-message">${enabled ? "关闭后，跳过的内容会回到本批预览，可重新选择整理或导入。" :
+      "对照本地剧场库，跳过完整正文一致的条目。跳过的内容不会发送给 AI，也不会导入；仅标题相同的条目会保留。"}</div>
+      <div class="ms-import-opt-desc">此操作在本地完成，不调用 AI，不删除源文件、草稿或剧场库内容。</div>`,
+    buttons: [{text: "取消", value: false}, {text: enabled ? "关闭去重" : "启用去重", value: true, cls: "primary", primary: true}],
+  });
+  if (!toggle || currentView() !== view || session.busy || session.pendingCommit) return;
+  session.dedupEnabled = !enabled;
+  if (enabled) {
+    session.pendingText.push(...(session.dedupText || []));
+    session.dedupText = [];
+  }
+  batchStageUpdateLocalDedup(session);
+  refresh();
+}
 function batchStageAuditAnchor(row) {
   const source = row.auditSource;
   const {startLine: start, endLine: end} = row;
@@ -117,7 +147,11 @@ function batchStageRememberImportedAuditRange(session, row) {
   const {source, start, end} = anchor;
   const index = session.auditImportedRanges ??= new WeakMap();
   if (!index.has(source)) index.set(source, []);
-  index.get(source).push({start, end});
+  index.get(source).push({start, end, row: {...row}});
+  for (const anchor of row.auditMergedAnchors || []) {
+    if (!index.has(anchor.source)) index.set(anchor.source, []);
+    index.get(anchor.source).push({start: anchor.start, end: anchor.end});
+  }
 }
 
 function batchStageAuditClip(text, limit) {
@@ -230,7 +264,7 @@ function batchStageAuditProposal(session, row, context, fix) {
   const original = batchStageDupKey(source.text.slice(lines[anchor.start].start, lines[anchor.end].end));
   if (oldBody && !original.includes(oldBody)) return null;
   if (row.title === title && row.content === content) return null;
-  return {title, content, startLine: start, endLine: end};
+  return {title, content, startLine: start, endLine: end, auditSpan: {title, titleLine, bodyStart, bodyEnd}};
 }
 
 function applyBatchStageAuditProposal(row, proposal) {
@@ -240,7 +274,7 @@ function applyBatchStageAuditProposal(row, proposal) {
 
 async function showBatchStageRowAudit(v, row, render) {
   const session = v.session;
-  if (session.busy || session.pendingCommit || session.aiConfirmOpen || v.editing) return;
+  if (session.busy || session.pendingCommit || session.aiConfirmOpen || v.editing || row.localDuplicate) return;
   const context = batchStageMakeAuditContext(session, row);
   if (!context) return toast("warning", "此条没有可对照的原文记录");
   const {payload, scope, excerpt} = context;
@@ -252,7 +286,7 @@ async function showBatchStageRowAudit(v, row, render) {
   let proposedFix;
   try {
     const result = await showModal({
-      title: "AI 二次核验", icon: "fa-clipboard-check", modalStyle: "width:min(620px,100%);",
+      title: "AI 检查此条", icon: "fa-clipboard-check", modalStyle: "width:min(620px,100%);",
       body: `<div class="ms-bi-audit">
         <p class="ms-modal-message">对照原文核对当前草稿是否漏识别、缺正文或归错条目。不会重新整理，也不发送剧场库。</p>
         <div class="ms-import-opt-desc">核验范围：${esc(scope)}。${excerpt ? "过长的内容仅提供摘要。" : ""} 每次开始核验仅发送一次请求。</div>
@@ -338,6 +372,7 @@ async function showBatchStageRowAudit(v, row, render) {
     if (!proposal) return toast("warning", "草稿或原文范围已变化，未应用修正");
     applyBatchStageAuditProposal(row, proposal);
     batchStageDetailRefreshDuplicate(session.rows, row);
+    if (session.dedupEnabled) batchStageUpdateLocalDedup(session);
     render();
     toast("success", "已更新预览草稿，尚未导入");
   } finally {

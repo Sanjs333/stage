@@ -320,11 +320,12 @@ function stageLibraryCatalogs(rows) {
 }
 
 function makeStageLibraryOrganizePlan(rows, authorization) {
-  const {tagIds, ...options} = authorization;
-  // Refresh names by ID, without adding tags that were not selected in the confirmation.
-  const catalog = batchStageAiCatalog(data.settings.definedTags, batchStageAiIsGenericTagName);
+  const {tagIds, allowNewTags, ...options} = authorization;
+  // Refresh only the confirmed IDs for sending. The full catalog is for local deduplication only.
+  const knownTags = data.settings.definedTags;
+  const catalog = batchStageAiCatalog(knownTags, batchStageAiIsGenericTagName);
   const tags = tagIds.map((id) => catalog.get(id)).filter(Boolean);
-  return planStageLibraryOrganize(rows, {scopes: stageLibraryCatalogs(rows), tags, ...options});
+  return planStageLibraryOrganize(rows, {scopes: stageLibraryCatalogs(rows), tags, knownTags, allowNewTags: allowNewTags === true, ...options});
 }
 
 function confirmStageLibraryOrganize(rows) {
@@ -341,6 +342,7 @@ function confirmStageLibraryOrganize(rows) {
     ["series", "发送已有系列", `${series ? "发送各分组下的已有系列。" : "当前没有可匹配的系列。"}继续整理时，包括本次确认保存的系列。`, newSeries],
     ["new-series", "允许建议新系列", "没有合适的已有系列时，可按内容建议新系列。", newSeries],
     ["stream", "流式接收", "接收时显示进度，完整结果仍需先预览再应用。", true],
+    ["library-new-tags", "允许建议新标签", "只建议能筛选同类剧场的主题、设定或情境标签，不按单条标题、格式或泛称随意新建。下方选中并发送的已有标签可作为风格参考；不发送也可建议。确认应用后才会创建。", true],
   ];
   return showModal({
     title: `AI 整理 · ${rows.length} 条`, iconType: "question", cancelValue: null,
@@ -354,7 +356,8 @@ function confirmStageLibraryOrganize(rows) {
     buttons: [{text: "取消", value: null}, {text: "开始整理", primary: true, cls: "primary", action: ($modal) => {
       const {preferences, tags: selectedTags} = readStageAiOrganizeOptions($modal, prefix, switches, tags);
       const authorization = {
-        tagIds: selectedTags.map(({id}) => id), sendFolders: preferences.folders === true, allowNewFolder: preferences["new-folder"] === true,
+        tagIds: selectedTags.map(({id}) => id), allowNewTags: preferences["library-new-tags"] === true,
+        sendFolders: preferences.folders === true, allowNewFolder: preferences["new-folder"] === true,
         sendSeries: preferences.series === true, allowNewSeries: preferences["new-series"] === true,
         notes: String($modal.find("#ms-lo-notes").val() || "").trim(),
       };
@@ -377,15 +380,33 @@ function stageLibrarySamePrompt(current, before) {
     before.tagIds.every((tag, i) => tag === current.tags[i]);
 }
 
-function stageLibraryIdea(before, suggestion) {
+function stageLibraryTagNameIndex() {
+  const byName = new Map();
+  for (const tag of data.settings.definedTags) {
+    const key = stageLibraryOrganizeTagKey(tag.name);
+    if (tag.id && key && !byName.has(key)) byName.set(key, tag);
+  }
+  return byName;
+}
+
+function stageLibraryIdea(before, suggestion, allowNewTags) {
   const tags = [...new Set((suggestion.tagIds || []).filter((id) => !before.tagIds.includes(id)))];
+  const newTags = new Map();
+  if (allowNewTags === true && Array.isArray(suggestion.newTags)) {
+    for (const value of suggestion.newTags) {
+      const name = typeof value === "string" ? stageLibraryOrganizeNewTagName(value) : "";
+      if (!name) continue;
+      const key = stageLibraryOrganizeTagKey(name);
+      if (key && !newTags.has(key)) newTags.set(key, name);
+    }
+  }
   const folderId = !before.folderId && suggestion.folderId || "";
   const newFolder = !before.folderId && before.groupId && !folderId && typeof suggestion.newFolder === "string"
     ? batchStageAiNewFolderName(suggestion.newFolder) || "" : "";
   const series = !before.series.trim() && suggestion.series || "";
   const content = typeof suggestion.content === "string" && suggestion.content.trim() && suggestion.content !== before.content ? suggestion.content : null;
-  if (!folderId && !newFolder && !series && !tags.length && content === null) return null;
-  return {before, tags, folderId, newFolder, series, content,
+  if (!folderId && !newFolder && !series && !tags.length && !newTags.size && content === null) return null;
+  return {before, tags, newTags: [...newTags.values()], allowNewTags: allowNewTags === true, folderId, newFolder, series, content,
     selected: stageLibrarySamePrompt(getPrompt(before.id), before)};
 }
 
@@ -403,8 +424,28 @@ function stageLibraryPatch(entry) {
     }
   }
   if (entry.series && (!before.groupId || group)) patch.series = entry.series;
-  const tags = entry.tags.filter((id) => getTag(id));
-  if (tags.length) patch.tags = [...before.tagIds, ...tags];
+  if (entry.tags.length || entry.newTags.length) {
+    const ids = new Set(before.tagIds);
+    const originalCount = ids.size;
+    // With new tags enabled, returned IDs can also be resolved from proposed names.
+    // Otherwise existing-tag suggestions retain the normal exact-ID semantics.
+    const nameKeys = entry.allowNewTags
+      ? new Set(before.tagIds.map(getTag).filter(Boolean).map((tag) => stageLibraryOrganizeTagKey(tag.name))) : null;
+    for (const id of entry.tags) {
+      const tag = getTag(id);
+      if (!tag || ids.has(id)) continue;
+      const key = nameKeys ? stageLibraryOrganizeTagKey(tag.name) : "";
+      if (key && nameKeys.has(key)) continue;
+      ids.add(id);
+      if (key) nameKeys.add(key);
+    }
+    if (ids.size > originalCount) patch.tags = [...ids];
+    // Keep the reviewed names stable even if a matching tag appears while the confirmation is open.
+    if (nameKeys && entry.newTags.length) {
+      const newTags = entry.newTags.filter((name) => !nameKeys.has(stageLibraryOrganizeTagKey(name)));
+      if (newTags.length) patch.newTags = newTags;
+    }
+  }
   if (entry.content !== null && entry.content !== before.content && entry.content.trim()) patch.content = entry.content;
   return Object.keys(patch).length ? patch : null;
 }
@@ -488,7 +529,7 @@ function mergeStageLibraryOrganizeRound(v, round, reply) {
     }
     if (!completed.has(localIndex) || pending.has(localIndex)) return;
     const suggestion = byIndex.get(localIndex);
-    const idea = suggestion && stageLibraryIdea(before, suggestion);
+    const idea = suggestion && stageLibraryIdea(before, suggestion, batch.authorization.allowNewTags);
     if (idea) v.results.push({index, ...idea});
     batch.remaining.delete(index);
     batch.completed++;
@@ -574,15 +615,18 @@ async function applyStageLibraryOrganize(v) {
   const folders = proposals.filter(({patch}) => patch.subGroupId || patch.newFolder).length;
   const newFolders = proposals.some(({patch}) => patch.newFolder);
   const folderNote = folders ? `其中 ${folders} 条会归入文件夹。${newFolders ? "缺少的文件夹会新建，同名文件夹会复用。" : ""}` : "";
+  const tagged = proposals.filter(({patch}) => patch.tags || patch.newTags).length;
+  const namedTags = proposals.some(({patch}) => patch.newTags);
+  const tagNote = tagged ? `其中 ${tagged} 条会添加标签。${namedTags ? "缺少的标签会新建，同名标签会复用。" : ""}` : "";
   v.confirming = true;
   let apply;
   try {
-    apply = await msConfirm(`将应用 ${proposals.length} 条剧场的整理建议。${folderNote}${rewrites ? `其中 ${rewrites} 条会更新正文。` : ""}未选中的剧场不会修改。`, {
+    apply = await msConfirm(`将应用 ${proposals.length} 条剧场的整理建议。${folderNote}${tagNote}${rewrites ? `其中 ${rewrites} 条会更新正文。` : ""}未选中的剧场不会修改。`, {
       title: "应用整理建议？", okText: "确认应用",
     });
   } finally { v.confirming = false; }
   if (!apply || currentView() !== v || v.busy || !batchStageIsWritable()) return;
-  // Recheck before creating any folders, so one proposal cannot invalidate another with the same name.
+  // Validate every selected row before creating anything shared by more than one proposal.
   const valid = proposals.filter(({entry, patch}) => {
     if (!entry.selected) return false;
     const current = stageLibraryPatch(entry);
@@ -591,7 +635,8 @@ async function applyStageLibraryOrganize(v) {
     return false;
   });
   const applied = new Set();
-  for (const {entry, patch: {newFolder, ...patch}} of valid) {
+  const tagsByName = valid.some(({patch}) => patch.newTags) ? stageLibraryTagNameIndex() : null;
+  for (const {entry, patch: {newFolder, newTags, ...patch}} of valid) {
     if (newFolder) {
       const group = getGroup(entry.before.groupId);
       const folder = group && stageResolveNamedFolder(group, newFolder);
@@ -600,6 +645,19 @@ async function applyStageLibraryOrganize(v) {
         continue;
       }
       patch.subGroupId = folder.id;
+    }
+    if (newTags) {
+      const ids = new Set(patch.tags || entry.before.tagIds);
+      for (const name of newTags) {
+        const key = stageLibraryOrganizeTagKey(name);
+        let tag = tagsByName.get(key);
+        if (!tag) {
+          tag = createTag(name, {deferSave: true});
+          tagsByName.set(key, tag);
+        }
+        ids.add(tag.id);
+      }
+      patch.tags = [...ids];
     }
     updatePrompt(entry.before.id, patch, {deferSave: true});
     applied.add(entry.before.id);
@@ -633,7 +691,7 @@ async function finishStageLibraryOrganize(v) {
   }
 }
 
-function renderStageLibraryIdea(entry, disabled) {
+function renderStageLibraryIdea(entry, disabled, tagsByName) {
   const {before} = entry;
   const patch = stageLibraryPatch(entry);
   const group = before.groupId && getGroup(before.groupId);
@@ -647,14 +705,21 @@ function renderStageLibraryIdea(entry, disabled) {
       `<span class="ms-lo-new-folder" title="${escAttr(entry.newFolder)}">${buildPvChip("fa-folder-plus", `新建 · ${entry.newFolder}`)}</span>`,
     ] : []),
     ...(entry.series ? [buildPvChip("fa-layer-group", formatStageSeriesName(entry.series))] : []),
-    ...entry.tags.map(getTag).filter(Boolean).map((tag) => buildPvChip("fa-tag", tag.name)),
+    ...(patch?.tags || []).filter((id) => !before.tagIds.includes(id)).map((id) => buildPvChip("fa-tag", getTag(id).name)),
+    ...(patch?.newTags || []).map((name) => {
+      const existing = tagsByName?.get(stageLibraryOrganizeTagKey(name));
+      const label = existing ? `复用标签 · ${existing.name}` : `待新建标签 · ${name}`;
+      const removeLabel = escAttr(`移除建议（${label}）`);
+      return `<button type="button" class="ms-tbtn ms-pv-chip" data-lo-remove-new-tag="${entry.index}" data-lo-new-tag-index="${entry.newTags.indexOf(name)}"
+        aria-label="${removeLabel}" title="${removeLabel}"${disabled}><span class="ms-pv-chip-label">${esc(label)}</span><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`;
+    }),
     ...(entry.content !== null ? [buildPvChip("fa-pen", "正文改写")] : []),
   ];
   return `<article class="ms-card ms-bi-row ms-lo-idea${active ? " selected" : ""}">
     <button type="button" class="ms-card-check" data-lo-toggle="${entry.index}" aria-pressed="${active}"
       aria-label="${active ? "取消选择" : "选择"} ${escAttr(title)}"${!patch || disabled ? " disabled" : ""}>
       <i class="fa-solid fa-check" aria-hidden="true"></i></button>
-    <div class="ms-card-info"><div class="ms-card-title">${esc(title)}</div>
+    <div class="ms-card-info"><div class="ms-card-title" id="ms-lo-idea-title-${entry.index}" tabindex="-1">${esc(title)}</div>
       <div class="ms-card-meta">${esc(group?.name || (before.groupId ? "分组已不存在" : "未分组"))}${before.folderId ?
         ` · ${esc(getSubGroup(before.groupId, before.folderId)?.name || "原文件夹")}` : ""}${existingSeries ? ` · ${esc(existingSeries)}` : ""}${!patch ? ` · ${unavailable}` : ""}</div>
       ${chips.length ? `<div class="ms-pv-meta ms-lo-chips">${chips.join("")}</div>` : ""}
@@ -699,6 +764,8 @@ function renderStageLibraryOrganize(v, focus) {
     const pages = Math.max(1, Math.ceil(v.results.length / STAGE_LIBRARY_REVIEW_PAGE));
     v.page = Math.min(v.page, pages - 1);
     const start = v.page * STAGE_LIBRARY_REVIEW_PAGE;
+    const entries = v.results.slice(start, start + STAGE_LIBRARY_REVIEW_PAGE);
+    const tagsByName = entries.some((entry) => entry.newTags.length) ? stageLibraryTagNameIndex() : null;
     const selected = chosen();
     const {completed, skipped, remaining} = v.batch;
     const total = completed + skipped + remaining.size;
@@ -707,11 +774,12 @@ function renderStageLibraryOrganize(v, focus) {
       <div class="ms-imp-preview-title" id="ms-lo-heading" tabindex="-1" aria-describedby="ms-lo-summary">${v.results.length} 条整理建议</div>
       <div class="ms-import-opt-desc" id="ms-lo-summary">已完成 ${completed} / ${total} 条 · 待整理 ${remaining.size} 条${skipped ? ` · 已跳过 ${skipped} 条` : ""}</div>
       ${v.results.length ? '<div class="ms-import-opt-desc">只应用勾选的建议。原有标题和分组不会改变。</div>' : ""}
+      ${tagsByName ? '<div class="ms-import-opt-desc">可点击带 × 的标签，单独移除该建议；其它建议不受影响。</div>' : ""}
       ${remaining.size ? '<div class="ms-import-opt-desc">继续整理仅发送待整理条目，不会重复发送已完成的条目。</div>' : ""}${note}
       ${v.pending ? `<div class="ms-set-desc" role="status">${v.busy ? "正在保存剧场库…" : "尚未确认保存，可重试。不会重复应用建议。"}</div>` : ""}
       ${v.results.length ? `<div class="ms-form-row"><button type="button" class="ms-tbtn" id="ms-lo-select-all"${off}>选中可应用项</button>
         <button type="button" class="ms-tbtn" id="ms-lo-select-none"${off}>取消全选</button></div>` : ""}
-      </div>${v.results.slice(start, start + STAGE_LIBRARY_REVIEW_PAGE).map((entry) => renderStageLibraryIdea(entry, off)).join("")}
+      </div>${entries.map((entry) => renderStageLibraryIdea(entry, off, tagsByName)).join("")}
       ${pages > 1 ? `<div class="ms-form-row ms-lo-pager"><button type="button" class="ms-hbtn" data-lo-page="-1" aria-label="上一页"${off || (!v.page ? " disabled" : "")}><i class="fa-solid fa-angle-left" aria-hidden="true"></i></button>
         <span class="ms-import-opt-desc">${v.page + 1} / ${pages}</span><button type="button" class="ms-hbtn" data-lo-page="1" aria-label="下一页"${off || (v.page === pages - 1 ? " disabled" : "")}><i class="fa-solid fa-angle-right" aria-hidden="true"></i></button></div>` : ""}
       </div>`);
@@ -756,6 +824,23 @@ function renderStageLibraryOrganize(v, focus) {
       if (entry && stageLibraryPatch(entry)) entry.selected = !entry.selected;
     } else for (const entry of v.results) entry.selected = this.id === "ms-lo-select-all" && !!stageLibraryPatch(entry);
     renderStageLibraryReviewUpdate(v, index !== undefined ? `[data-lo-toggle="${Number(index)}"]` : `#${this.id}`);
+  });
+  $body.on("click.ms", "[data-lo-remove-new-tag]", function () {
+    if (this.disabled || !review || v.busy || v.pending || v.confirming || currentView() !== v) return;
+    const entry = v.results.find((item) => item.index === Number(this.dataset.loRemoveNewTag));
+    const index = Number(this.dataset.loNewTagIndex);
+    if (!entry || !Number.isInteger(index)) return;
+    const position = stageLibraryPatch(entry)?.newTags?.indexOf(entry.newTags[index]);
+    if (position == null || position < 0) return;
+    entry.newTags.splice(index, 1);
+    const patch = stageLibraryPatch(entry);
+    if (!patch) entry.selected = false;
+    const tags = patch?.newTags || [];
+    const next = tags[Math.min(position, tags.length - 1)];
+    const focus = next !== undefined
+      ? `[data-lo-remove-new-tag="${entry.index}"][data-lo-new-tag-index="${entry.newTags.indexOf(next)}"]`
+      : patch ? `[data-lo-toggle="${entry.index}"]` : `#ms-lo-idea-title-${entry.index}`;
+    renderStageLibraryReviewUpdate(v, focus);
   });
   $body.on("input.ms", "[data-lo-body]", function () {
     this.parentElement.dataset.loText = this.value;

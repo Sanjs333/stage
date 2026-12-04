@@ -313,7 +313,7 @@ function pushHistory(p) {
   if (p.history.length > 5) p.history.shift();
 }
 
-function createTag(name) {
+function createTag(name, {deferSave = false} = {}) {
   const t = {
     id: uid(),
     name,
@@ -321,7 +321,7 @@ function createTag(name) {
   };
   data.settings.definedTags.push(t);
   _tagOrderVersion++;
-  saveData();
+  if (!deferSave) saveData();
   return t;
 }
 function updateTag(id, u) {
