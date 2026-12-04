@@ -916,8 +916,8 @@ function showStageAiResponse(response) {
   return showModal({
     title: "AI 原始返回", icon: "fa-file-code", modalStyle: "width:min(680px,100%);",
     body: `<div class="ms-modal-message">${hasText ? (partial ?
-      "没有收到完整回复。以下是本次已收到的全部文本。" :
-      "以下是模型返回的完整原文，未截断或重新格式化。") : "本次请求没有返回可查看的文本。"}</div>${hasText ?
+      "回复可能不完整。以下为已接收的全部文本，未作修改。" :
+      "以下为收到的全部文本，未作修改。") : "本次请求没有返回可查看的文本。"}</div>${hasText ?
       '<pre class="ms-ai-response-text" tabindex="0" aria-label="AI 返回原文"></pre>' : ""}`,
     onShow: ($modal) => $modal.find(".ms-ai-response-text").text(text),
     buttons: [

@@ -183,7 +183,9 @@ async function batchStageAiFetch(system, user, key, { signal, request, stream, o
     if (saved && scan && batchStageAiContinuationConflicts(saved.scan.reply, scan.reply)) {
       return { issue: "continuation-mismatch", response, continuation };
     }
-    if (saved && scan?.complete && !failure) return keys.length === 1 ? { items: scan.reply[key] } : scan.reply;
+    if (scan?.complete && !failure && (saved || scan.repaired)) {
+      return keys.length === 1 ? { items: scan.reply[key] } : scan.reply;
+    }
     const next = batchStageAiCheckpoint(scan, joined, system, user, keys);
     return { ...(failure ?? { issue: next ? "truncated-response" : saved ? "continuation-mismatch" : "invalid-response" }),
       response: next ? { ...response, partial: true } : response, continuation: next ?? continuation };

@@ -392,6 +392,7 @@ function getCSS() {
   .ms-footer-btns:has([data-action="library-organize"]) a i{font-size:12px;}
   .ms-batch-bar:has([data-batch="library-organize"]) .ms-btn-label{display:none;}
 }
+.ms-lo-footer-actions{flex-shrink:1;max-width:100%;}
 .ms-lo-pager{align-items:center;justify-content:center;padding:4px 0;}
 .ms-bi-format-example{margin:3px 0 8px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;}
 .ms-macro-info .ms-bi-format-example code{display:block;white-space:inherit;line-height:inherit;}

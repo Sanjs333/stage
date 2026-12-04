@@ -279,15 +279,17 @@ function guardStageLibraryOrganizeBack(v) {
     toast("info", v.abort ? "请先停止整理" : "请等当前操作完成");
     return true;
   }
-  if (v._discardApproved || (!v.pending && !v.results.length)) return false;
+  if (v._discardApproved || (!v.pending && !v.results.length && !v.batch?.remaining.size)) return false;
   v.confirming = true;
-  msConfirm(v.pending ? "部分改动已提交，尚未确认保存。离开后会丢弃未应用的建议。" : "返回后不会保留这次未应用的建议。", {
+  msConfirm(v.pending ? "已提交的改动尚未确认保存。离开后将放弃本次预览和待整理条目。" :
+    "离开后将放弃本次预览和待整理条目，已保存的改动不受影响。", {
     title: "离开整理预览？", type: "warning", okText: "离开",
   }).then((ok) => {
-    v.confirming = false;
     if (!ok || currentView() !== v) return;
     v._discardApproved = true;
-    navigateBack();
+  }).finally(() => {
+    v.confirming = false;
+    if (v._discardApproved && currentView() === v) navigateBack();
   });
   return true;
 }
@@ -317,6 +319,14 @@ function stageLibraryCatalogs(rows) {
   return scopes;
 }
 
+function makeStageLibraryOrganizePlan(rows, authorization) {
+  const {tagIds, ...options} = authorization;
+  // Refresh names by ID, without adding tags that were not selected in the confirmation.
+  const catalog = batchStageAiCatalog(data.settings.definedTags, batchStageAiIsGenericTagName);
+  const tags = tagIds.map((id) => catalog.get(id)).filter(Boolean);
+  return planStageLibraryOrganize(rows, {scopes: stageLibraryCatalogs(rows), tags, ...options});
+}
+
 function confirmStageLibraryOrganize(rows) {
   const scopes = stageLibraryCatalogs(rows);
   const tags = [...batchStageAiCatalog(data.settings.definedTags, batchStageAiIsGenericTagName).values()];
@@ -326,9 +336,9 @@ function confirmStageLibraryOrganize(rows) {
   const newSeries = rows.some((row) => !row.series.trim() && scopes.get(row.groupId).seriesEligible);
   const prefix = "ms-lo";
   const switches = [
-    ["folders", "发送已有子文件夹", "发送各自分组下的已有子文件夹，仅供匹配，不移动已在子文件夹中的剧场。", folder],
+    ["folders", "发送已有子文件夹", `${folder ? "发送各分组下的已有子文件夹。" : "当前没有可匹配的子文件夹。"}继续整理时，包括本次确认保存的子文件夹。`, newFolder],
     ["new-folder", "允许建议新文件夹", "只为尚未归入子文件夹的剧场建议名称，确认应用后才会新建或复用同名文件夹。", newFolder],
-    ["series", "建议已有系列", "只匹配各自分组内的系列，不替换已有设置。", series],
+    ["series", "发送已有系列", `${series ? "发送各分组下的已有系列。" : "当前没有可匹配的系列。"}继续整理时，包括本次确认保存的系列。`, newSeries],
     ["new-series", "允许建议新系列", "没有合适的已有系列时，可按内容建议新系列。", newSeries],
     ["stream", "流式接收", "接收时显示进度，完整结果仍需先预览再应用。", true],
   ];
@@ -343,14 +353,15 @@ function confirmStageLibraryOrganize(rows) {
     onShow: ($modal, _close, fit) => bindBatchStageAiTags($modal, fit),
     buttons: [{text: "取消", value: null}, {text: "开始整理", primary: true, cls: "primary", action: ($modal) => {
       const {preferences, tags: selectedTags} = readStageAiOrganizeOptions($modal, prefix, switches, tags);
-      const plan = planStageLibraryOrganize(rows, {
-        scopes, tags: selectedTags, sendFolders: preferences.folders === true, allowNewFolder: preferences["new-folder"] === true,
+      const authorization = {
+        tagIds: selectedTags.map(({id}) => id), sendFolders: preferences.folders === true, allowNewFolder: preferences["new-folder"] === true,
         sendSeries: preferences.series === true, allowNewSeries: preferences["new-series"] === true,
         notes: String($modal.find("#ms-lo-notes").val() || "").trim(),
-      });
+      };
+      const plan = makeStageLibraryOrganizePlan(rows, authorization);
       if (!plan.issue) {
         rememberStageAiOrganizePreferences(preferences);
-        return {plan, stream: preferences.stream === true};
+        return {plan, authorization, stream: preferences.stream === true};
       }
       $modal.find("#ms-lo-error").text("请开启一项可用的整理选项，或填写正文整理要求。未发送请求。");
       return false;
@@ -374,9 +385,8 @@ function stageLibraryIdea(before, suggestion) {
   const series = !before.series.trim() && suggestion.series || "";
   const content = typeof suggestion.content === "string" && suggestion.content.trim() && suggestion.content !== before.content ? suggestion.content : null;
   if (!folderId && !newFolder && !series && !tags.length && content === null) return null;
-  const incomplete = !!(suggestion.metadataIncomplete || suggestion.rewriteIncomplete);
-  return {before, tags, folderId, newFolder, series, content, incomplete,
-    selected: !incomplete && stageLibrarySamePrompt(getPrompt(before.id), before)};
+  return {before, tags, folderId, newFolder, series, content,
+    selected: stageLibrarySamePrompt(getPrompt(before.id), before)};
 }
 
 function stageLibraryPatch(entry) {
@@ -399,11 +409,14 @@ function stageLibraryPatch(entry) {
   return Object.keys(patch).length ? patch : null;
 }
 
+function renderStageLibraryReviewUpdate(v, focus) {
+  const $body = $("#" + PANEL_ID).find("#ms-body");
+  const scroll = $body.scrollTop();
+  renderStageLibraryOrganize(v, focus);
+  $body.scrollTop(scroll);
+}
+
 async function startStageLibraryOrganize(v) {
-  if (v.abort) {
-    v.abort.abort();
-    return;
-  }
   if (v.busy || v.confirming || v.phase !== "scope") return;
   const rows = stageLibrarySelection(v).map(stageLibrarySnapshot);
   if (!rows.length) return;
@@ -412,34 +425,97 @@ async function startStageLibraryOrganize(v) {
   try { confirmed = await confirmStageLibraryOrganize(rows); }
   finally { v.confirming = false; }
   if (!confirmed || currentView() !== v) return;
-  return executeStageLibraryOrganize(v, rows, confirmed);
-}
-
-async function executeStageLibraryOrganize(v, rows, confirmed, continuation) {
-  if (v.busy || v.confirming || currentView() !== v || v.phase !== "scope") return;
-  const {plan, stream} = confirmed;
-  const selected = continuation ? new Set(stageLibrarySelection(v).map((row) => row.id)) : null;
-  if ((selected && (selected.size !== rows.length || rows.some((row) => !selected.has(row.id)))) ||
-      rows.some((row) => !stageLibrarySamePrompt(getPrompt(row.id), row))) {
-    v.aiFailureResponse = null;
-    v.aiContinuation = null;
+  if (rows.some((row) => !stageLibrarySamePrompt(getPrompt(row.id), row))) {
     v.status = "所选剧场已变化，请检查范围后重新开始。";
-    renderStageLibraryOrganize(v);
+    v.aiFailureResponse = null;
+    renderStageLibraryOrganize(v, "#ms-lo-start");
     return;
   }
+  // Use the confirmed order for card actions. Each new plan has its own local row indexes.
+  const round = rows.map((before, index) => ({index, before}));
+  v.batch = {
+    authorization: confirmed.authorization, stream: confirmed.stream, completed: 0, skipped: 0,
+    remaining: new Map(round.map(({index, before: {id, groupId, folderId}}) => [index, {id, groupId, folderId}])),
+  };
+  v.aiFailureResponse = null;
+  return executeStageLibraryOrganize(v, round, confirmed.plan, false);
+}
+
+function continueStageLibraryOrganize(v) {
+  if (v.busy || v.pending || v.confirming || v.phase !== "review" || !v.batch?.remaining.size) return;
+  const {remaining, authorization} = v.batch;
+  const round = [];
+  for (const [index, {id, groupId, folderId}] of remaining) {
+    const prompt = getPrompt(id);
+    // Retain the original scope: do not send deleted entries or entries moved elsewhere.
+    if (!isStageLibraryOrganizable(prompt) || (prompt.groupId || "") !== groupId || (prompt.subGroupId || "") !== folderId) {
+      remaining.delete(index);
+      v.batch.skipped++;
+    } else round.push({index, before: stageLibrarySnapshot(prompt)});
+  }
+  const plan = round.length ? makeStageLibraryOrganizePlan(round.map(({before}) => before), authorization) : null;
+  if (!plan || plan.issue === "empty") {
+    v.batch.skipped += remaining.size;
+    remaining.clear();
+    v.status = "没有符合当前整理选项的待处理条目。";
+    renderStageLibraryReviewUpdate(v, "#ms-lo-heading");
+    return;
+  }
+  if (plan.issue) {
+    v.status = "无法准备待整理条目，未发送请求。";
+    renderStageLibraryReviewUpdate(v, "#ms-lo-heading");
+    return;
+  }
+  return executeStageLibraryOrganize(v, round, plan, true);
+}
+
+function mergeStageLibraryOrganizeRound(v, round, reply) {
+  const {suggestions, requestedIndexes, completedIndexes, remainingIndexes} = reply;
+  if (![suggestions, requestedIndexes, completedIndexes, remainingIndexes].every(Array.isArray)) {
+    throw new Error("整理结果缺少条目状态");
+  }
+  const requested = new Set(requestedIndexes);
+  const completed = new Set(completedIndexes);
+  const pending = new Set(remainingIndexes);
+  const byIndex = new Map(suggestions.map((item) => [item.index, item]));
+  const batch = v.batch;
+  round.forEach(({index, before}, localIndex) => {
+    if (!batch.remaining.has(index)) return;
+    if (!requested.has(localIndex)) {
+      batch.remaining.delete(index);
+      batch.skipped++;
+      return;
+    }
+    if (!completed.has(localIndex) || pending.has(localIndex)) return;
+    const suggestion = byIndex.get(localIndex);
+    const idea = suggestion && stageLibraryIdea(before, suggestion);
+    if (idea) v.results.push({index, ...idea});
+    batch.remaining.delete(index);
+    batch.completed++;
+  });
+  v.results.sort((a, b) => a.index - b.index);
+}
+
+function stopStageLibraryOrganize(v) {
+  if (!v.abort || v.abort.signal.aborted) return;
+  v.abort.abort();
+  v.status = "正在停止整理…";
+  const status = $("#" + PANEL_ID).find("#ms-lo-stream-status-text")[0];
+  if (status) status.textContent = v.status;
+  // Keep keyboard focus on the stop button until the preview is restored.
+  $("#" + PANEL_ID).find("#ms-lo-stop").attr("aria-disabled", "true");
+}
+
+async function executeStageLibraryOrganize(v, round, plan, retrying) {
+  const {stream} = v.batch;
   const abort = new AbortController();
   v.abort = abort;
   v.busy = true;
   v.streaming = stream;
-  v.continuing = !!continuation;
-  if (!continuation) {
-    v.aiFailureResponse = null;
-    v.aiContinuation = null;
-  }
-  const streamStatus = (length) => `${continuation ? "续写接收中" : "流式接收中"} · ${length.toLocaleString()} 字符`;
-  const stoppedStatus = continuation ? "已停止续写，之前收到的内容已保留。" : "已停止整理。";
-  v.status = stream ? streamStatus(0) : continuation ? "正在续写…" : `正在整理 ${rows.length} 条剧场…`;
-  renderStageLibraryOrganize(v, continuation ? "[data-stage-ai-continue]" : "#ms-lo-start");
+  const streamStatus = (length) => `流式接收中 · ${length.toLocaleString()} 字符`;
+  v.status = stream ? streamStatus(0) : `正在整理 ${round.length} 条剧场…`;
+  if (retrying) renderStageLibraryReviewUpdate(v, "#ms-lo-stop");
+  else renderStageLibraryOrganize(v, "#ms-lo-stop");
   let progressTimer = null;
   let received = 0;
   let displayed = 0;
@@ -457,37 +533,36 @@ async function executeStageLibraryOrganize(v, rows, confirmed, continuation) {
     }, 150);
   } : undefined;
   try {
-    const reply = await runStageLibraryOrganize(plan, {signal: abort.signal, stream, onStream, continuation});
-    if (abort.signal.aborted) v.status = stoppedStatus;
-    else if (reply.issue) {
-      v.status = batchStageAiFailureMessage(reply.issue, reply.requestError, reply.continuation);
-      if (reply.response) v.aiFailureResponse = reply.response;
-      v.aiContinuation = reply.continuation ? () => executeStageLibraryOrganize(v, rows, confirmed, reply.continuation) : null;
-    } else {
-      v.aiContinuation = null;
-      v.aiFailureResponse = null;
-      const found = [];
-      for (const item of reply.suggestions) {
-        const before = rows[item.index];
-        const idea = before && stageLibraryIdea(before, item);
-        if (idea) found.push({index: item.index, ...idea});
-      }
-      found.sort((a, b) => a.index - b.index);
-      v.results = found;
-      v.phase = found.length ? "review" : "scope";
-      v.page = 0;
-      v.status = reply.errors.length ? (found.length ? "部分建议缺失或无效，请检查下方结果。" : "没有收到可应用的整理建议，原剧场未修改。") :
-        found.length ? "" : "这次没有需要应用的改动。";
+    const reply = await runStageLibraryOrganize(plan, {signal: abort.signal, stream, onStream});
+    mergeStageLibraryOrganizeRound(v, round, reply);
+    const remaining = v.batch.remaining.size;
+    const hasErrors = reply.errors?.length > 0;
+    if (reply.response) v.aiFailureResponse = reply.response;
+    else if (!abort.signal.aborted && !reply.issue && !remaining && !hasErrors) v.aiFailureResponse = null;
+    if (abort.signal.aborted) v.status = "已停止整理。";
+    else if (reply.issue === "request-failed") v.status = batchStageAiFailureMessage(reply.issue, reply.requestError);
+    else if (reply.issue === "cancelled") v.status = "整理已中止。";
+    else if (reply.issue === "invalid-response") v.status = "未收到有效的整理结果。";
+    else if (remaining) v.status = "部分结果缺失或无效。";
+    else {
+      v.status = !v.results.length ? (v.batch.skipped ? "没有待应用的整理建议。" : "整理已完成，无需应用改动。") : "";
+      if (reply.issue || hasErrors) v.status += "已忽略无效的整理结果。";
     }
   } catch (error) {
-    v.status = abort.signal.aborted ? stoppedStatus : "整理未完成：" + (error?.message || "未知错误");
+    v.status = abort.signal.aborted ? "已停止整理。" : `整理未完成：${error?.message || "未知错误"}`;
   } finally {
     if (progressTimer !== null) clearTimeout(progressTimer);
     v.abort = null;
     v.busy = false;
     v.streaming = false;
-    v.continuing = false;
-    if (currentView() === v) renderStageLibraryOrganize(v, v.phase === "review" ? "#ms-lo-heading" : v.aiContinuation ? "[data-stage-ai-continue]" : "#ms-lo-start");
+    v.phase = "review";
+    if (currentView() === v) {
+      if (retrying) renderStageLibraryReviewUpdate(v, v.batch.remaining.size ? "#ms-lo-continue" : "#ms-lo-heading");
+      else {
+        renderStageLibraryOrganize(v, "#ms-lo-heading");
+        $("#" + PANEL_ID).find("#ms-body").scrollTop(0);
+      }
+    }
   }
 }
 
@@ -547,7 +622,7 @@ async function applyStageLibraryOrganize(v) {
 async function finishStageLibraryOrganize(v) {
   if (v.busy || !v.pending) return;
   v.busy = true;
-  renderStageLibraryOrganize(v);
+  renderStageLibraryReviewUpdate(v, "#ms-lo-heading");
   const {applied, sequence} = v.pending;
   let leave = false;
   try {
@@ -556,12 +631,12 @@ async function finishStageLibraryOrganize(v) {
     v.pending = null;
     v.results = v.results.filter((entry) => !applied.has(entry.before.id));
     toast("success", `已整理 ${applied.size} 条剧场`);
-    leave = !v.results.length;
+    leave = !v.results.length && !v.batch?.remaining.size;
   } finally {
     v.busy = false;
     if (currentView() === v) {
       if (leave) navigateBack();
-      else renderStageLibraryOrganize(v);
+      else renderStageLibraryReviewUpdate(v, v.pending ? "#ms-lo-retry" : v.batch?.remaining.size ? "#ms-lo-continue" : "#ms-lo-heading");
     }
   }
 }
@@ -589,7 +664,7 @@ function renderStageLibraryIdea(entry, disabled) {
       <i class="fa-solid fa-check" aria-hidden="true"></i></button>
     <div class="ms-card-info"><div class="ms-card-title">${esc(title)}</div>
       <div class="ms-card-meta">${esc(group?.name || (before.groupId ? "分组已不存在" : "未分组"))}${before.folderId ?
-        ` · ${esc(getSubGroup(before.groupId, before.folderId)?.name || "原文件夹")}` : ""}${existingSeries ? ` · ${esc(existingSeries)}` : ""}${!patch ? ` · ${unavailable}` : entry.incomplete ? " · 部分建议待检查" : ""}</div>
+        ` · ${esc(getSubGroup(before.groupId, before.folderId)?.name || "原文件夹")}` : ""}${existingSeries ? ` · ${esc(existingSeries)}` : ""}${!patch ? ` · ${unavailable}` : ""}</div>
       ${chips.length ? `<div class="ms-pv-meta ms-lo-chips">${chips.join("")}</div>` : ""}
     </div>
     ${entry.content !== null ? `<details class="ms-details ms-lo-compare" data-lo-compare="${entry.index}"${entry.expanded ? " open" : ""}>
@@ -608,26 +683,19 @@ function renderStageLibraryOrganize(v, focus) {
   const $count = $p.find("#ms-count");
   const selectCount = () => stageLibrarySelection(v).length;
   const chosen = () => stageLibrarySelectedIdeas(v).length;
-  const refresh = (anchor) => {
-    const scroll = $body.scrollTop();
-    renderStageLibraryOrganize(v, anchor);
-    $body.scrollTop(scroll);
-  };
-  const note = renderStageAiStatus(v.status, {
-    response: v.aiFailureResponse,
-    action: renderStageAiContinueButton(!v.busy && v.aiContinuation),
-  });
+  const progress = v.abort ? renderStageAiStatus(v.status, {
+    streaming: v.streaming, continuing: !v.streaming, textId: "ms-lo-stream-status-text",
+    action: `<button type="button" class="ms-tbtn ms-ai-stop-btn" id="ms-lo-stop"${v.abort.signal.aborted ? ' aria-disabled="true"' : ""}>
+      <i class="fa-solid fa-stop" aria-hidden="true"></i><span>停止整理</span></button>`,
+  }) : "";
+  const note = progress ? "" : renderStageAiStatus(v.status, {response: v.aiFailureResponse});
   const off = v.busy || v.pending ? " disabled" : "";
   if (!review) {
     $p.find("#ms-toolbar").append('<span class="ms-form-title">选择整理范围</span>');
-    const inlineProgress = !!(v.abort && (v.streaming || v.continuing));
-    const startButton = `<button type="button" class="ms-tbtn ${inlineProgress ? "ms-ai-stop-btn" : "primary"}" id="ms-lo-start"
-      ${!selectCount() && !v.abort ? " disabled" : ""}><i class="fa-solid ${v.abort ? "fa-stop" : "fa-wand-magic-sparkles"}" aria-hidden="true"></i> <span>${v.abort ? "停止整理" : "整理选项"}</span></button>`;
-    $body.html(`<div class="ms-lo-scope"><div id="ms-lo-scope"></div>${inlineProgress ? "" : note}</div>`);
-    $footer.html(inlineProgress ? renderStageAiStatus(v.status, {
-      streaming: v.streaming, continuing: v.continuing, textId: "ms-lo-stream-status-text",
-      action: v.continuing ? renderStageAiContinueButton(false, true) : startButton,
-    }) : `<div class="ms-form-btns ms-bi-footer-actions">${startButton}</div>`).show();
+    const startButton = `<button type="button" class="ms-tbtn primary" id="ms-lo-start"${!selectCount() ? " disabled" : ""}>
+      <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> <span>整理选项</span></button>`;
+    $body.html(`<div class="ms-lo-scope"><div id="ms-lo-scope"></div>${note}</div>`);
+    $footer.html(progress || `<div class="ms-form-btns ms-bi-footer-actions">${startButton}</div>`).show();
     const update = () => {
       const count = selectCount();
       $count.text(`已选 ${count} 条`);
@@ -640,39 +708,49 @@ function renderStageLibraryOrganize(v, focus) {
     v.page = Math.min(v.page, pages - 1);
     const start = v.page * STAGE_LIBRARY_REVIEW_PAGE;
     const selected = chosen();
+    const {completed, skipped, remaining} = v.batch;
+    const total = completed + skipped + remaining.size;
     $count.text(`已选 ${selected} / ${v.results.length}`);
     $body.html(`<div class="ms-bi-form ms-lo-page"><div class="ms-form ms-bi-review-tools">
-      <div class="ms-imp-preview-title" id="ms-lo-heading" tabindex="-1">${v.results.length} 条整理建议</div>
-      <div class="ms-import-opt-desc">只应用勾选的建议。原有标题和分组不会改变。</div>${note}
+      <div class="ms-imp-preview-title" id="ms-lo-heading" tabindex="-1" aria-describedby="ms-lo-summary">${v.results.length} 条整理建议</div>
+      <div class="ms-import-opt-desc" id="ms-lo-summary">已完成 ${completed} / ${total} 条 · 待整理 ${remaining.size} 条${skipped ? ` · 已跳过 ${skipped} 条` : ""}</div>
+      ${v.results.length ? '<div class="ms-import-opt-desc">只应用勾选的建议。原有标题和分组不会改变。</div>' : ""}
+      ${remaining.size ? '<div class="ms-import-opt-desc">继续整理仅发送待整理条目，不会重复发送已完成的条目。</div>' : ""}${note}
       ${v.pending ? `<div class="ms-set-desc" role="status">${v.busy ? "正在保存剧场库…" : "尚未确认保存，可重试。不会重复应用建议。"}</div>` : ""}
-      <div class="ms-form-row"><button type="button" class="ms-tbtn" id="ms-lo-select-all"${off}>选中可应用项</button>
-        <button type="button" class="ms-tbtn" id="ms-lo-select-none"${off}>取消全选</button></div>
+      ${v.results.length ? `<div class="ms-form-row"><button type="button" class="ms-tbtn" id="ms-lo-select-all"${off}>选中可应用项</button>
+        <button type="button" class="ms-tbtn" id="ms-lo-select-none"${off}>取消全选</button></div>` : ""}
       </div>${v.results.slice(start, start + STAGE_LIBRARY_REVIEW_PAGE).map((entry) => renderStageLibraryIdea(entry, off)).join("")}
       ${pages > 1 ? `<div class="ms-form-row ms-lo-pager"><button type="button" class="ms-hbtn" data-lo-page="-1" aria-label="上一页"${off || (!v.page ? " disabled" : "")}><i class="fa-solid fa-angle-left" aria-hidden="true"></i></button>
         <span class="ms-import-opt-desc">${v.page + 1} / ${pages}</span><button type="button" class="ms-hbtn" data-lo-page="1" aria-label="下一页"${off || (v.page === pages - 1 ? " disabled" : "")}><i class="fa-solid fa-angle-right" aria-hidden="true"></i></button></div>` : ""}
       </div>`);
-    $footer.html(`<div class="ms-form-btns ms-bi-footer-actions">
-      <button type="button" class="ms-tbtn" id="ms-lo-scope-back"${off}>调整范围</button>
-      ${v.pending ? `<button type="button" class="ms-tbtn primary" id="ms-lo-retry"${v.busy ? " disabled" : ""}>重试保存</button>` :
-        `<button type="button" class="ms-tbtn primary" id="ms-lo-apply"${!selected ? " disabled" : ""}>应用已选 (${selected})</button>`}
-      </div>`).show();
+    const continueButton = remaining.size ? `<button type="button" class="ms-tbtn" id="ms-lo-continue" title="按已确认的选项发送一次 AI 请求"${off}>继续整理剩余</button>` : "";
+    const applyButton = v.results.length ? `<button type="button" class="ms-tbtn primary" id="ms-lo-apply"${off || (!selected ? " disabled" : "")}>应用已选 (${selected})</button>` : "";
+    const actions = progress || `<button type="button" class="ms-tbtn" id="ms-lo-scope-back"${off}>调整范围</button>
+      ${v.pending ? `<button type="button" class="ms-tbtn primary" id="ms-lo-retry"${v.busy ? " disabled" : ""}>重试保存</button>` : continueButton + applyButton}`;
+    $footer.html(`<div class="ms-form-btns ms-bi-footer-actions ms-lo-footer-actions">${actions}</div>`).show();
   }
   bindAllEvents();
   $body.on("click.ms", ".ms-ai-response-btn", () => showStageAiResponse(v.aiFailureResponse));
-  $body.on("click.ms", "[data-stage-ai-continue]", () => void v.aiContinuation?.());
-  $footer.on("click.ms", "[data-stage-ai-continue]", () => v.abort?.abort());
+  $footer.on("click.ms", "#ms-lo-stop", () => stopStageLibraryOrganize(v));
+  $footer.on("click.ms", "#ms-lo-continue", () => void continueStageLibraryOrganize(v));
   $footer.on("click.ms", "#ms-lo-start", () => void startStageLibraryOrganize(v));
   $footer.on("click.ms", "#ms-lo-apply", () => void applyStageLibraryOrganize(v));
   $footer.on("click.ms", "#ms-lo-retry", () => void finishStageLibraryOrganize(v));
   $footer.on("click.ms", "#ms-lo-scope-back", async () => {
     if (v.busy || v.pending || v.confirming) return;
-    v.confirming = true;
-    let ok;
-    try { ok = await msConfirm("调整范围会丢弃这次未应用的建议。", {title: "调整整理范围？", okText: "调整范围"}); }
-    finally { v.confirming = false; }
+    let ok = true;
+    if (v.results.length || v.batch?.remaining.size) {
+      v.confirming = true;
+      try { ok = await msConfirm("调整范围将放弃本次预览和待整理条目，已保存的改动不受影响。", {title: "调整整理范围？", okText: "调整范围"}); }
+      finally { v.confirming = false; }
+    }
     if (ok && currentView() === v) {
       v.phase = "scope";
+      v.scope = makeStageLibraryScope({promptIds: v.scope.selected});
       v.results = [];
+      v.page = 0;
+      v.batch = null;
+      v.aiFailureResponse = null;
       v.status = "";
       renderStageLibraryOrganize(v, "#ms-lo-start");
       $body.scrollTop(0);
@@ -685,7 +763,7 @@ function renderStageLibraryOrganize(v, focus) {
       const entry = v.results.find((item) => item.index === Number(index));
       if (entry && stageLibraryPatch(entry)) entry.selected = !entry.selected;
     } else for (const entry of v.results) entry.selected = this.id === "ms-lo-select-all" && !!stageLibraryPatch(entry);
-    refresh(index !== undefined ? `[data-lo-toggle="${Number(index)}"]` : `#${this.id}`);
+    renderStageLibraryReviewUpdate(v, index !== undefined ? `[data-lo-toggle="${Number(index)}"]` : `#${this.id}`);
   });
   $body.on("input.ms", "[data-lo-body]", function () {
     this.parentElement.dataset.loText = this.value;
@@ -706,6 +784,7 @@ function renderStageLibraryOrganize(v, focus) {
     if (entry) entry.expanded = this.open;
   });
   $body.on("click.ms", "[data-lo-page]", function () {
+    if (v.busy || v.pending || v.confirming) return;
     v.page += Number(this.dataset.loPage);
     renderStageLibraryOrganize(v, "#ms-lo-heading");
     $body.scrollTop(0);

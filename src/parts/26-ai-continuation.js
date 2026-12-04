@@ -83,7 +83,10 @@ function batchStageAiScanContinuation(text, keys) {
     if (order.length === keys.length) {
       if (text[i++] !== "}") return null;
       skip();
-      return i === text.length ? { reply, complete: true } : null;
+      if (i === text.length) return { reply, complete: true };
+      // The expected root already closed. Repair exactly one redundant brace at EOF.
+      if (/^}[ \t\r\n]*$/.test(text.slice(i))) return { reply, complete: true, repaired: true };
+      return null;
     }
     if (text[i++] !== ",") return null;
   }
