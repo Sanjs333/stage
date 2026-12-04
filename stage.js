@@ -1,8 +1,9 @@
-// Auto-generated from src/parts by scripts/build-stage.mjs.
-// Edit src/parts/*.js, then run: npm run build
+// Auto-generated from src/parts by src/parts/build-stage.mjs.
+// Edit src/parts/*.js, then run: node src/parts/build-stage.mjs
 
 (function () {
   "use strict";
+const SCRIPT_BUILD_ID = "17c657391d4b5415ec83c7beb7d651da3a8229165ba0734b29f3d4e9ec118f43";
 
 const STORAGE_KEY = "miniStage_data";
 const PANEL_ID = "mini-stage-panel";
@@ -18791,6 +18792,9 @@ function renderSettingsTransfer() {
 const STAGE_SCRIPT_RELEASE_URL = "https://sanjs333.github.io/stage/stage.js";
 const STAGE_SCRIPT_IMPORT = "import('" + STAGE_SCRIPT_RELEASE_URL + "?t=' + Date.now());";
 
+// Older bundles or custom builders may not include the generated fingerprint.
+const STAGE_SCRIPT_CURRENT_BUILD = typeof SCRIPT_BUILD_ID === "string" ? SCRIPT_BUILD_ID : "";
+
 function compareStageScriptVersions(a, b) {
   const left = a.split(".").map(Number);
   const right = b.split(".").map(Number);
@@ -18801,7 +18805,7 @@ function compareStageScriptVersions(a, b) {
   return 0;
 }
 
-async function fetchStageReleaseVersion() {
+async function fetchStageReleaseInfo() {
   const response = await msFetch(
     STAGE_SCRIPT_RELEASE_URL + "?t=" + Date.now(),
     { cache: "no-store", credentials: "omit" },
@@ -18811,7 +18815,16 @@ async function fetchStageReleaseVersion() {
   const source = await response.text();
   const version = source.match(/^const SCRIPT_VERSION = "(\d{1,9}(?:\.\d{1,9})*)";\r?$/m)?.[1];
   if (!version) throw new Error("未读到有效的脚本版本号");
-  return version;
+  const build = source.match(/^const SCRIPT_BUILD_ID = "([0-9a-f]{64})";\r?$/m)?.[1] || "";
+  return {version, build};
+}
+
+function getStageScriptUpdateKind(online) {
+  const order = compareStageScriptVersions(online.version, SCRIPT_VERSION);
+  if (order > 0) return "upgrade";
+  if (order < 0) return "older";
+  if (!online.build || !STAGE_SCRIPT_CURRENT_BUILD) return "unverified";
+  return online.build === STAGE_SCRIPT_CURRENT_BUILD ? "same" : "different-build";
 }
 
 async function copyStageScriptImport() {
@@ -18835,6 +18848,7 @@ function renderSettingsAbout() {
   html += _msSetRow({
     icon: "fa-masks-theater",
     title: "小剧场",
+    desc: STAGE_SCRIPT_CURRENT_BUILD ? "构建 " + STAGE_SCRIPT_CURRENT_BUILD.slice(0, 12) : "",
     value: "v" + SCRIPT_VERSION,
   });
 
@@ -18844,7 +18858,7 @@ function renderSettingsAbout() {
     id: "ms-update-script",
     icon: "fa-arrows-rotate",
     title: "检查脚本更新",
-    desc: "对比当前版本与线上版本",
+    desc: "对比版本号和构建指纹，同版本的小改动也能检查",
   });
   html += _msSetRow({
     act: "copy-script-import",
@@ -18897,23 +18911,28 @@ function renderSettingsAbout() {
     const $desc = $row.find(".ms-set-desc");
     if ($row.data("ms-busy")) return;
     $row.data("ms-busy", true);
-    $title.html('<i class="fa-solid fa-spinner fa-spin" style="margin-right:6px;"></i>正在检查版本...');
+    $title.html('<i class="fa-solid fa-spinner fa-spin" style="margin-right:6px;"></i>正在检查脚本更新...');
     try {
-      const online = await fetchStageReleaseVersion();
-      const order = compareStageScriptVersions(online, SCRIPT_VERSION);
-      if (order <= 0) {
-        const message = order === 0
-          ? "当前版本与线上版本号一致（v" + online + "）"
-          : "线上版本 v" + online + "，低于当前版本";
+      const online = await fetchStageReleaseInfo();
+      const kind = getStageScriptUpdateKind(online);
+      if (kind !== "upgrade" && kind !== "different-build") {
+        const message = kind === "same" ? "当前脚本已是线上最新构建（v" + SCRIPT_VERSION + "）"
+          : kind === "older" ? "线上版本 v" + online.version + "，低于当前版本"
+          : "版本号一致（v" + SCRIPT_VERSION + "），缺少构建指纹，无法确认内容是否相同";
         $desc.text(message);
         toast("info", message);
         return;
       }
-      $desc.text("发现新版本 v" + online);
+      const title = kind === "upgrade" ? "发现新版本 v" + online.version : "发现同版本的不同构建";
+      const details = kind === "upgrade"
+        ? "当前 v" + esc(SCRIPT_VERSION) + "，线上 v" + esc(online.version) + "。"
+        : "版本号仍是 v" + esc(SCRIPT_VERSION) + "，但脚本内容不同。<br>当前构建 " +
+          esc(STAGE_SCRIPT_CURRENT_BUILD.slice(0, 12)) + "，线上构建 " + esc(online.build.slice(0, 12)) + "。";
+      $desc.text(title);
       $title.text("检查脚本更新");
       const action = await showModal({
-        title: "发现新版本 v" + online,
-        body: '<div class="ms-modal-message">当前 v' + esc(SCRIPT_VERSION) + '，线上 v' + esc(online) + '。<br>如果酒馆助手里仍在用旧的固定地址 import，请先复制并替换加载代码，再刷新酒馆页面。</div>',
+        title,
+        body: '<div class="ms-modal-message">' + details + '<br>刷新酒馆会按现有加载代码重新加载脚本。如果还在用旧的固定地址 import，可先复制新版加载代码。</div>',
         buttons: [
           { text: "稍后", value: null },
           { text: "复制加载代码", value: "copy" },
