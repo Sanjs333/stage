@@ -1074,7 +1074,7 @@ function renderSettingsAbout() {
     id: "ms-update-script",
     icon: "fa-arrows-rotate",
     title: "检查脚本更新",
-    desc: "对比版本号和构建指纹，同版本的小改动也能检查",
+    desc: "对比版本号和构建指纹",
   });
   html += _msSetRow({
     act: "copy-script-import",

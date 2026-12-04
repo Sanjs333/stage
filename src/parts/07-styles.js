@@ -37,6 +37,10 @@ function getCSS() {
 .ms-tbtn.danger:hover{background:rgba(var(--ms-danger-rgb),0.08);border-color:var(--ms-danger);}
 .ms-tbtn.active{background:rgba(var(--ms-accent-rgb),0.15);color:var(--ms-accent);border-color:var(--ms-accent);}
 .ms-body{flex:1;overflow-y:auto;overflow-x:hidden;padding:4px 0;min-height:80px;}
+.ms-subgroup-parent{display:inline-flex;align-items:center;gap:6px;margin:0;padding:2px 0;border:0;border-radius:3px;background:none;color:inherit;font:inherit;cursor:pointer;}
+.ms-subgroup-parent>span{text-decoration:underline;text-underline-offset:2px;}
+.ms-subgroup-parent:hover{background:rgba(255,255,255,0.08);}
+.ms-subgroup-parent:focus-visible{outline:2px solid var(--ms-accent);outline-offset:2px;}
 .ms-body::-webkit-scrollbar{width:5px;}
 .ms-body::-webkit-scrollbar-thumb{background:var(--SmartThemeBorderColor,#444);border-radius:4px;}
 #${PANEL_ID} textarea::-webkit-scrollbar,#${PANEL_ID} #ms-edit-preview-pane::-webkit-scrollbar{width:5px;}

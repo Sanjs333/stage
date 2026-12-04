@@ -464,15 +464,15 @@ function renderSubGroup(v) {
   else if (v.charScope) scopeLabel = getCharDisplayName(v.charScope);
   var headerH =
     '<div style="padding:8px 14px;border-bottom:1px solid rgba(255,255,255,0.04);font-size:11px;color:var(--SmartThemeQuoteColor,#888);display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
-    '<i class="fa-solid fa-folder" style="color:' +
+    '<button type="button" class="ms-subgroup-parent" data-action="subgroup-back"><i class="fa-solid fa-folder" aria-hidden="true" style="color:' +
     g.color +
     ';font-size:10px;"></i><span>' +
     esc(g.name) +
-    "</span>" +
+    "</span></button>" +
     (scopeLabel
-      ? '<span style="opacity:0.4;">/</span><span style="color:#b48cc8;">' +
+      ? '<span style="opacity:0.4;">/</span><button type="button" class="ms-subgroup-parent" data-action="subgroup-back" style="color:#b48cc8;"><span>' +
         esc(scopeLabel) +
-        "</span>"
+        "</span></button>"
       : "") +
     '<span style="opacity:0.4;">/</span>' +
     (sg
@@ -548,6 +548,11 @@ function renderSubGroup(v) {
       renderView();
     });
   }
+  $p.find("#ms-body").on(
+    "click.ms",
+    "[data-action='subgroup-back']",
+    navigateBack,
+  );
   $p.find("#ms-body").on(
     "click.ms",
     "[data-action='subgroup-settings']",

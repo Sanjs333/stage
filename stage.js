@@ -3,7 +3,7 @@
 
 (function () {
   "use strict";
-const SCRIPT_BUILD_ID = "92f146cdd1f93bf2e46537179b58f7ca0cc557d36e3dbf4c7ffd079abe97c5aa";
+const SCRIPT_BUILD_ID = "f13f430ae27039bf104aaeaa170948bb1daf4485e605216386e2b72793abb65a";
 
 const STORAGE_KEY = "miniStage_data";
 const PANEL_ID = "mini-stage-panel";
@@ -7252,6 +7252,10 @@ function getCSS() {
 .ms-tbtn.danger:hover{background:rgba(var(--ms-danger-rgb),0.08);border-color:var(--ms-danger);}
 .ms-tbtn.active{background:rgba(var(--ms-accent-rgb),0.15);color:var(--ms-accent);border-color:var(--ms-accent);}
 .ms-body{flex:1;overflow-y:auto;overflow-x:hidden;padding:4px 0;min-height:80px;}
+.ms-subgroup-parent{display:inline-flex;align-items:center;gap:6px;margin:0;padding:2px 0;border:0;border-radius:3px;background:none;color:inherit;font:inherit;cursor:pointer;}
+.ms-subgroup-parent>span{text-decoration:underline;text-underline-offset:2px;}
+.ms-subgroup-parent:hover{background:rgba(255,255,255,0.08);}
+.ms-subgroup-parent:focus-visible{outline:2px solid var(--ms-accent);outline-offset:2px;}
 .ms-body::-webkit-scrollbar{width:5px;}
 .ms-body::-webkit-scrollbar-thumb{background:var(--SmartThemeBorderColor,#444);border-radius:4px;}
 #${PANEL_ID} textarea::-webkit-scrollbar,#${PANEL_ID} #ms-edit-preview-pane::-webkit-scrollbar{width:5px;}
@@ -11951,15 +11955,15 @@ function renderSubGroup(v) {
   else if (v.charScope) scopeLabel = getCharDisplayName(v.charScope);
   var headerH =
     '<div style="padding:8px 14px;border-bottom:1px solid rgba(255,255,255,0.04);font-size:11px;color:var(--SmartThemeQuoteColor,#888);display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
-    '<i class="fa-solid fa-folder" style="color:' +
+    '<button type="button" class="ms-subgroup-parent" data-action="subgroup-back"><i class="fa-solid fa-folder" aria-hidden="true" style="color:' +
     g.color +
     ';font-size:10px;"></i><span>' +
     esc(g.name) +
-    "</span>" +
+    "</span></button>" +
     (scopeLabel
-      ? '<span style="opacity:0.4;">/</span><span style="color:#b48cc8;">' +
+      ? '<span style="opacity:0.4;">/</span><button type="button" class="ms-subgroup-parent" data-action="subgroup-back" style="color:#b48cc8;"><span>' +
         esc(scopeLabel) +
-        "</span>"
+        "</span></button>"
       : "") +
     '<span style="opacity:0.4;">/</span>' +
     (sg
@@ -12035,6 +12039,11 @@ function renderSubGroup(v) {
       renderView();
     });
   }
+  $p.find("#ms-body").on(
+    "click.ms",
+    "[data-action='subgroup-back']",
+    navigateBack,
+  );
   $p.find("#ms-body").on(
     "click.ms",
     "[data-action='subgroup-settings']",
@@ -18991,7 +19000,7 @@ function renderSettingsAbout() {
     id: "ms-update-script",
     icon: "fa-arrows-rotate",
     title: "检查脚本更新",
-    desc: "对比版本号和构建指纹，同版本的小改动也能检查",
+    desc: "对比版本号和构建指纹",
   });
   html += _msSetRow({
     act: "copy-script-import",
