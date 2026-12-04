@@ -98,9 +98,7 @@ async function showBatchStageImportDedup(view, refresh) {
   const enabled = !!session.dedupEnabled;
   const toggle = await showModal({
     title: "导入前去重", icon: "fa-clone",
-    body: `<div class="ms-modal-message">${enabled ? "关闭后，跳过的内容会回到本批预览，可重新选择整理或导入。" :
-      "对照本地剧场库，跳过完整正文一致的条目。跳过的内容不会发送给 AI，也不会导入；仅标题相同的条目会保留。"}</div>
-      <div class="ms-import-opt-desc">此操作在本地完成，不调用 AI，不删除源文件、草稿或剧场库内容。</div>`,
+    body: `<div class="ms-modal-message">跳过与本地剧场库正文完全一致的内容</div>`,
     buttons: [{text: "取消", value: false}, {text: enabled ? "关闭去重" : "启用去重", value: true, cls: "primary", primary: true}],
   });
   if (!toggle || currentView() !== view || session.busy || session.pendingCommit) return;

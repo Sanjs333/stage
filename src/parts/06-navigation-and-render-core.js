@@ -111,7 +111,7 @@ function navigateBack() {
       return;
     }
     if (view.name === "batch-import-review" && !view._discardApproved &&
-        (s.rows.length || s.pendingText.length || s.pendingJson.length)) {
+        (s.rows.some(batchStageIsPreviewRow) || s.pendingText.length || s.pendingJson.length)) {
       if (view._askingDiscard) return;
       view._askingDiscard = true;
       msConfirm(s.pendingCommit ? "本批数据已提交给存储，当前尚未确认保存。离开会放弃未提交条目的预览。" : "返回来源页会放弃这次预览和其中未写入的修改。", {

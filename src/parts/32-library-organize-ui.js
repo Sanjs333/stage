@@ -331,26 +331,29 @@ function makeStageLibraryOrganizePlan(rows, authorization) {
 function confirmStageLibraryOrganize(rows) {
   const scopes = stageLibraryCatalogs(rows);
   const tags = [...batchStageAiCatalog(data.settings.definedTags, batchStageAiIsGenericTagName).values()];
-  const folder = rows.some((row) => scopes.get(row.groupId).folders.length);
   const newFolder = rows.some((row) => scopes.get(row.groupId).folderEligible);
-  const series = rows.some((row) => scopes.get(row.groupId).series.length);
   const newSeries = rows.some((row) => scopes.get(row.groupId).seriesEligible);
   const prefix = "ms-lo";
   const switches = [
-    ["folders", "发送已有子文件夹", `${folder ? "发送各分组下的已有子文件夹，可为已分类剧场调整位置。" : "当前没有可匹配的子文件夹。"}继续整理时，包括本次确认保存的子文件夹。`, newFolder],
-    ["new-folder", "允许建议新文件夹", "可为已分类或未分类剧场建议子文件夹，确认应用后才会新建或复用同名文件夹。", newFolder],
-    ["series", "发送已有系列", `${series ? "发送各分组下的已有系列，可为剧场调整系列归属。" : "当前没有可匹配的系列。"}继续整理时，包括本次确认保存的系列。`, newSeries],
-    ["new-series", "允许建议新系列", "没有合适的已有系列时，可按内容建议新系列。", newSeries],
-    ["stream", "流式接收", "接收时显示进度，完整结果仍需先预览再应用。", true],
-    ["library-new-tags", "允许建议新标签", "只建议能筛选同类剧场的主题、设定或情境标签，不按单条标题、格式或泛称随意新建。下方选中并发送的已有标签可作为风格参考；不发送也可建议。确认应用后才会创建。", true],
+    ["folders", "发送已有子文件夹", "", newFolder],
+    ["new-folder", "允许建议新文件夹", "", newFolder],
+    ["series", "发送已有系列", "", newSeries],
+    ["new-series", "允许建议新系列", "", newSeries],
+    ["stream", "流式接收", "", true],
+    ["library-new-tags", "允许建议新标签", "", true],
   ];
   return showModal({
     title: `AI 整理 · ${rows.length} 条`, iconType: "question", cancelValue: null,
-    body: `<div class="ms-modal-message">所选剧场会发送给酒馆当前连接的 API 模型，整理后先预览，不会直接修改原剧场。</div>
-      ${renderStageAiOrganizeOptions(prefix, switches, tags)}
-      ${renderStageAiOrganizePreferenceFields(prefix, "例如：精简重复段落，保留角色设定。")}
-      <div class="ms-import-opt-desc">调整文件夹或系列时，会发送条目的相关现有分类作为参考。发送已有标签后，AI 可建议添加标签，或从条目上移除不再适用的已发送标签，不会删除标签定义。</div>
-      <div class="ms-import-opt-desc">同系列中内容不同但标题相同的条目，AI 可建议区分标题；确认应用后才会改名。</div>
+    body: `<div class="ms-modal-message">所选内容将发送至当前API模型处理</div>
+      ${renderStageAiOrganizeOptions(prefix, switches, tags, {showTagDescription: false})}
+      ${renderStageAiOrganizePreferenceFields(prefix, "例如：精简重复段落，保留角色设定。", {
+        preferencesHelp: "用于标签、文件夹、系列及标题命名（不改写正文）。",
+        preferencesExample: "例如：条目较多时按场景细分子文件夹，根据剧场内容划分同系列、对分类、标签的要求等。",
+        bodyHelp: "仅按此处要求改写正文，留空则保留原文。",
+      })}
+      <div class="ms-import-opt-desc">调整文件夹或系列时，AI将参考条目的现有分类。</div>
+      <div class="ms-import-opt-desc">发送已有标签后，AI可建议增删标签，但不会删除标签定义。</div>
+      <div class="ms-import-opt-desc">同系列中同名但内容不同的条目，AI可建议区分标题，确认后才会生效。</div>
       <div class="ms-import-opt-desc ms-bi-ai-error" id="ms-lo-error" role="alert"></div>`,
     onShow: ($modal, _close, fit) => bindBatchStageAiTags($modal, fit),
     buttons: [{text: "取消", value: null}, {text: "开始整理", primary: true, cls: "primary", action: ($modal) => {

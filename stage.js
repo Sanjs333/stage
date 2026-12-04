@@ -3,7 +3,7 @@
 
 (function () {
   "use strict";
-const SCRIPT_BUILD_ID = "8c63267ac2d3c9cfcc62ab4ce696081b1d0cb925fae9e5289562dd40c379b512";
+const SCRIPT_BUILD_ID = "92f146cdd1f93bf2e46537179b58f7ca0cc557d36e3dbf4c7ffd079abe97c5aa";
 
 const STORAGE_KEY = "miniStage_data";
 const PANEL_ID = "mini-stage-panel";
@@ -7128,7 +7128,7 @@ function navigateBack() {
       return;
     }
     if (view.name === "batch-import-review" && !view._discardApproved &&
-        (s.rows.length || s.pendingText.length || s.pendingJson.length)) {
+        (s.rows.some(batchStageIsPreviewRow) || s.pendingText.length || s.pendingJson.length)) {
       if (view._askingDiscard) return;
       view._askingDiscard = true;
       msConfirm(s.pendingCommit ? "本批数据已提交给存储，当前尚未确认保存。离开会放弃未提交条目的预览。" : "返回来源页会放弃这次预览和其中未写入的修改。", {
@@ -34236,11 +34236,17 @@ function batchStageCanInclude(row) {
   return !row.localDuplicate && !!(row.title.trim() || row.content.trim());
 }
 
+function batchStageIsPreviewRow(row) {
+  return !row.localDuplicate;
+}
+
 function batchStageCounts(s) {
+  const visible = s.rows.filter(batchStageIsPreviewRow);
   return {
-    selected: s.rows.filter((r) => r.include && batchStageCanInclude(r)),
-    confirmed: s.rows.filter((r) => r.include && r.confirmed && batchStageCanInclude(r)),
-    review: s.rows.filter((r) => r.review || r.duplicate),
+    visible,
+    selected: visible.filter((r) => r.include && batchStageCanInclude(r)),
+    confirmed: visible.filter((r) => r.include && r.confirmed && batchStageCanInclude(r)),
+    review: visible.filter((r) => r.review || r.duplicate),
   };
 }
 
@@ -34253,7 +34259,7 @@ function batchStageRenderRow(s, row, busy) {
     <button type="button" class="ms-card-check" data-batch-toggle="${escAttr(row.id)}" aria-pressed="${!!row.include}" aria-label="${row.include ? "取消选择" : "选择"} ${escAttr(truncate(row.title || "未命名", 32))}"${batchStageCanInclude(row) ? "" : " disabled"}><i class="fa-solid fa-check" aria-hidden="true"></i></button>
     <button type="button" class="ms-card-info" data-batch-preview="${escAttr(row.id)}" style="min-width:0;background:transparent;border:0;text-align:left;padding:0;cursor:pointer;">
       <div class="ms-card-title">${esc(row.title || "未命名")}</div>
-      <div class="ms-card-meta"><span><i class="fa-solid fa-folder" aria-hidden="true"></i> ${esc(batchStageDraftGroupName(s, row))}</span>${proposedFolder ? `<span class="ms-bi-new-folder"><i class="fa-solid fa-folder-plus" aria-hidden="true"></i> ${esc(proposedFolder)}</span>` : ""}${row.confirmed ? '<span><i class="fa-solid fa-check" aria-hidden="true"></i> 已确认</span>' : ""}${row.review ? `<span><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> ${esc(batchStageReviewMessage(row.review))}</span>` : ""}${row.localDuplicate ? '<span><i class="fa-solid fa-clone" aria-hidden="true"></i> 已去重 · 与本地正文一致</span>' : row.duplicate ? '<span><i class="fa-solid fa-clone" aria-hidden="true"></i> 正文疑似重复</span>' : ""}</div>
+      <div class="ms-card-meta"><span><i class="fa-solid fa-folder" aria-hidden="true"></i> ${esc(batchStageDraftGroupName(s, row))}</span>${proposedFolder ? `<span class="ms-bi-new-folder"><i class="fa-solid fa-folder-plus" aria-hidden="true"></i> ${esc(proposedFolder)}</span>` : ""}${row.confirmed ? '<span><i class="fa-solid fa-check" aria-hidden="true"></i> 已确认</span>' : ""}${row.review ? `<span><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> ${esc(batchStageReviewMessage(row.review))}</span>` : ""}${row.duplicate ? '<span><i class="fa-solid fa-clone" aria-hidden="true"></i> 正文疑似重复</span>' : ""}</div>
       ${row.originalTitle ? `<div class="ms-card-meta">原标题：${esc(row.originalTitle)}</div>` : ""}
       ${row.category && !row.folderId && !row.newFolder ? `<div class="ms-card-meta">原分类：${esc(truncate(row.category, 100))}（未映射）</div>` : ""}
       ${row.unmatchedTags?.length ? `<div class="ms-card-meta">未匹配标签：${esc(truncate(row.unmatchedTags.join("、"), 100))}</div>` : ""}
@@ -34323,7 +34329,7 @@ function batchStagePreviewMatches(row, query) {
 
 function batchStagePreviewPage(s, count) {
   const query = batchStageSearchKey(s.previewQuery);
-  const scope = s.filter === "review" ? count.review : s.filter === "confirmed" ? count.confirmed : s.rows;
+  const scope = s.filter === "review" ? count.review : s.filter === "confirmed" ? count.confirmed : count.visible;
   const matches = query ? scope.filter((row) => batchStagePreviewMatches(row, query)) : scope;
   const pages = Math.max(1, Math.ceil(matches.length / BATCH_STAGE_PAGE_SIZE));
   s.page = Math.min(pages - 1, Math.max(0, s.page));
@@ -34333,9 +34339,12 @@ function batchStagePreviewPage(s, count) {
 function renderBatchStageReview(v) {
   const s = v.session;
   const $p = setupPage("导入预览");
-  $p.find("#ms-count").text(s.rows.length + " 条待导入");
-  const $b = $p.find("#ms-body");
   const count = batchStageCounts(s);
+  const totalRows = count.visible.length;
+  const dedupCount = s.rows.length - totalRows;
+  const hasPreviewWork = totalRows > 0 || s.pendingText.length > 0 || s.pendingJson.length > 0;
+  $p.find("#ms-count").text(totalRows + " 条待导入");
+  const $b = $p.find("#ms-body");
   const $toolbar = $p.find("#ms-toolbar");
   const $searchButton = $('<button type="button" class="ms-hbtn" id="ms-batch-search-toggle" title="搜索导入预览" aria-label="搜索导入预览" aria-controls="ms-batch-search-box"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></button>');
   $toolbar.append('<div class="ms-toolbar-actions"></div><div class="ms-bi-preview-search" id="ms-batch-search-box" hidden><input type="search" class="ms-search" id="ms-batch-search" placeholder="搜索标题或正文" aria-label="搜索标题或正文"><button type="button" class="ms-hbtn" id="ms-batch-search-clear" title="清除搜索" aria-label="清除搜索"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button><span class="ms-import-opt-desc" id="ms-batch-search-count" role="status"></span></div>');
@@ -34363,26 +34372,26 @@ function renderBatchStageReview(v) {
   $toolbar.find("#ms-batch-source-search").prop("disabled", !!busy);
   $toolbar.find("#ms-batch-search, #ms-batch-search-clear").prop("disabled", !!retryBusy);
   $b.html(`<div class="ms-bi-form ms-bi-review"><div class="ms-form ms-bi-review-tools">
-    ${s.errors.length ? `<details class="ms-details"${!s.rows.length && !s.pendingText.length && !s.pendingJson.length ? " open" : ""}><summary class="ms-summary">有 ${s.errors.length} 项未能读取</summary><ul class="ms-imp-preview-list">${s.errors.map((error) => `<li>${esc(error.name)}：${esc(error.message)}</li>`).join("")}</ul></details>` : ""}
+    ${s.errors.length ? `<details class="ms-details"${!hasPreviewWork ? " open" : ""}><summary class="ms-summary">有 ${s.errors.length} 项未能读取</summary><ul class="ms-imp-preview-list">${s.errors.map((error) => `<li>${esc(error.name)}：${esc(error.message)}</li>`).join("")}</ul></details>` : ""}
     ${s.pendingJson.length ? _msSetRow({id: "ms-batch-map", act: "batch-map", icon: "fa-file-code",
       title: `映射 JSON 字段（${s.pendingJson.length} 份）`, desc: "相同结构只需设置一次。映射后可和其他文件一起让 AI 整理。",
       chevron: true, focusable: !busy}) : ""}
     ${s.pendingText.length ? renderBatchStagePendingText(s, busy) : ""}
-    ${s.rows.length || s.pendingText.length || s.pendingJson.length || s.dedupEnabled ? `<div class="ms-form-row ms-bi-audit-tools">
-      ${s.rows.length ? `<div class="ms-imp-preview-title">${s.rows.length} 条 · 已选 ${count.selected.length} · 已确认 ${count.confirmed.length} · 待检查 ${count.review.length}</div>` : ""}
-      <div class="ms-bi-audit-buttons">${s.rows.length ? `<button type="button" class="ms-tbtn" id="ms-batch-sequential"${busy || (s.rows.some(batchStageDetailPending) ? "" : " disabled")}><i class="fa-solid fa-list-check" aria-hidden="true"></i> 逐条检查</button>` : ""}
+    ${hasPreviewWork || s.dedupEnabled ? `<div class="ms-form-row ms-bi-audit-tools">
+      ${totalRows ? `<div class="ms-imp-preview-title">${totalRows} 条 · 已选 ${count.selected.length} · 已确认 ${count.confirmed.length} · 待检查 ${count.review.length}</div>` : ""}
+      <div class="ms-bi-audit-buttons">${totalRows ? `<button type="button" class="ms-tbtn" id="ms-batch-sequential"${busy || (count.visible.some(batchStageDetailPending) ? "" : " disabled")}><i class="fa-solid fa-list-check" aria-hidden="true"></i> 逐条检查</button>` : ""}
         <button type="button" class="ms-tbtn${s.dedupEnabled ? " active" : ""}" id="ms-batch-audit" aria-haspopup="dialog" aria-pressed="${!!s.dedupEnabled}"${busy}><i class="fa-solid fa-clone" aria-hidden="true"></i> 导入前去重</button>
-        <button type="button" class="ms-tbtn" id="ms-batch-ai-audit" aria-haspopup="dialog" title="重新整理未对上的原文，补齐漏项或拆分误合并条目"${busy}><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> AI 二次整理</button></div>
+        ${hasPreviewWork ? `<button type="button" class="ms-tbtn" id="ms-batch-ai-audit" aria-haspopup="dialog" title="重新整理未对上的原文，补齐漏项或拆分误合并条目"${busy}><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> AI 二次整理</button>` : ""}</div>
     </div>` : ""}
-    ${s.dedupEnabled ? `<div class="ms-import-opt-desc">已启用本地去重：跳过 ${s.rows.filter((row) => row.localDuplicate).length} 条草稿、${s.dedupText.length} 段原文，不发送给 AI，也不写入剧场库。</div>` : ""}
-    ${s.rows.length ? `<div class="ms-import-opt-desc">抽查后可导入已选，逐条确认后可只导入已确认项。待检查和疑似重复默认不勾选。</div>
+    ${s.dedupEnabled ? `<div class="ms-import-opt-desc">已启用本地去重：跳过 ${dedupCount} 条草稿、${s.dedupText.length} 段原文，不发送给 AI，也不写入剧场库。</div>` : ""}
+    ${totalRows ? `<div class="ms-import-opt-desc">抽查后可导入已选，逐条确认后可只导入已确认项。待检查和疑似重复默认不勾选。</div>
       <div class="ms-form-row" role="group" aria-label="预览筛选" style="align-items:center;">
         ${[["all", "全部"], ["review", "待检查"], ["confirmed", "已确认"]].map(([key, label]) => `<button type="button" class="ms-tbtn${s.filter === key ? " active" : ""}" data-batch-filter="${key}" aria-pressed="${s.filter === key}"${retryBusy}>${label}</button>`).join("")}
         <button type="button" class="ms-tbtn" id="ms-batch-select-ready"${busy}>选中正常条目</button><button type="button" class="ms-tbtn" id="ms-batch-clear-select"${busy}>取消全选</button>
         <button type="button" class="ms-tbtn" id="ms-batch-move"${busy || (!count.selected.length ? " disabled" : "")}><i class="fa-solid fa-folder-open" aria-hidden="true"></i> 移动已选</button></div>` : ""}
     ${localSuggestions || s.pendingText.length || s.pendingJson.length || suggestionsActive ? _msSetRow({id: "ms-batch-request-suggestions", act: "batch-suggestions",
       icon: suggestionsActive ? "fa-stop" : "fa-wand-magic-sparkles",
-      title: suggestionsActive ? "停止整理" : pendingAi ? "重新选择整理选项" : "AI 整理这一批",
+      title: suggestionsActive ? "停止整理" : pendingAi ? "重新选择整理选项" : "AI 整理",
       desc: pendingAi && !suggestionsActive ? "按新选项开始一轮整理，将替换本轮待整理范围" :
         s.pendingJson.length && !suggestionsActive ? "先确认如何处理尚未映射的 JSON，再开始整理" :
          s.pendingText.length ? `识别 ${s.pendingText.length} 份文本，可同时整理已映射或已识别的条目` : "整理本批已选条目，也可补标题",
@@ -34399,18 +34408,18 @@ function renderBatchStageReview(v) {
   const $results = $b.find("#ms-batch-preview-rows");
   const footer = $p.find("#ms-footer");
   footer.html(`<nav id="ms-batch-review-pager" class="ms-bi-review-pager" aria-label="导入预览分页" hidden></nav>
-    ${s.rows.length && !s.pendingCommit ? `<div class="ms-form-btns ms-bi-footer-actions"><button type="button" class="ms-tbtn" data-batch-commit="confirmed"${busy || (!count.confirmed.length ? " disabled" : "")}>仅导入已确认 (${count.confirmed.length})</button><button type="button" class="ms-tbtn primary" data-batch-commit="selected"${busy || (!count.selected.length ? " disabled" : "")}>导入已选 (${count.selected.length})</button></div>` : ""}`);
+    ${totalRows && !s.pendingCommit ? `<div class="ms-form-btns ms-bi-footer-actions"><button type="button" class="ms-tbtn" data-batch-commit="confirmed"${busy || (!count.confirmed.length ? " disabled" : "")}>仅导入已确认 (${count.confirmed.length})</button><button type="button" class="ms-tbtn primary" data-batch-commit="selected"${busy || (!count.selected.length ? " disabled" : "")}>导入已选 (${count.selected.length})</button></div>` : ""}`);
   function renderResults(moveToResults) {
     const {query, total, pages, rows} = batchStagePreviewPage(s, count);
     $toolbar.find("#ms-batch-search-count").text(query ? `${total} 条匹配` : "");
-    $results.html(rows.length ? rows.map((row) => batchStageRenderRow(s, row, busy)).join("") : s.rows.length ?
-      `<div class="ms-empty">${query ? "没有匹配的剧场" : "没有符合筛选的条目"}</div>` : !s.pendingText.length && !s.pendingJson.length ?
-        '<div class="ms-empty"><i class="fa-solid fa-file-circle-exclamation" aria-hidden="true"></i>没有可预览的剧场</div>' : "");
+    $results.html(rows.length ? rows.map((row) => batchStageRenderRow(s, row, busy)).join("") : totalRows ?
+      `<div class="ms-empty">${query ? "没有匹配的剧场" : "没有符合筛选的条目"}</div>` : !hasPreviewWork ?
+        `<div class="ms-empty"><i class="fa-solid fa-file-circle-exclamation" aria-hidden="true"></i>${dedupCount || s.dedupText.length ? "去重后没有可预览的剧场" : "没有可预览的剧场"}</div>` : "");
     footer.find("#ms-batch-review-pager").prop("hidden", pages < 2).html(pages > 1 ? `
       <button type="button" class="ms-hbtn" data-batch-page="-1" aria-label="上一页"${s.page === 0 ? " disabled" : retryBusy}><i class="fa-solid fa-angle-left" aria-hidden="true"></i></button>
       <span class="ms-import-opt-desc" aria-live="polite">${s.page + 1} / ${pages} 页</span>
       <button type="button" class="ms-hbtn" data-batch-page="1" aria-label="下一页"${s.page + 1 === pages ? " disabled" : retryBusy}><i class="fa-solid fa-angle-right" aria-hidden="true"></i></button>` : "");
-    footer.toggle(pages > 1 || (!!s.rows.length && !s.pendingCommit));
+    footer.toggle(pages > 1 || (totalRows > 0 && !s.pendingCommit));
     if (moveToResults) $b.scrollTop($b.scrollTop() + $results[0].getBoundingClientRect().top - $b[0].getBoundingClientRect().top);
   }
   function searchPreview(value) {
@@ -34450,16 +34459,16 @@ function renderBatchStageReview(v) {
   $b.on("click.ms", "#ms-batch-ai-audit", () => void showBatchStageReorganization(v, refresh));
   $b.on("click.ms", "[data-batch-toggle]", function () {
     if (s.busy || s.pendingCommit) return;
-    const row = s.rows.find((r) => r.id === this.dataset.batchToggle);
+    const row = count.visible.find((r) => r.id === this.dataset.batchToggle);
     if (row && batchStageCanInclude(row)) { row.include = !row.include; if (row.include) row.skipped = false; refresh(); }
   });
-  $b.on("click.ms", "#ms-batch-select-ready", function () { s.rows.forEach((r) => { if (!r.review && !r.duplicate && !r.skipped && batchStageCanInclude(r)) r.include = true; }); refresh(); });
-  $b.on("click.ms", "#ms-batch-clear-select", function () { s.rows.forEach((r) => { r.include = false; }); refresh(); });
+  $b.on("click.ms", "#ms-batch-select-ready", function () { count.visible.forEach((r) => { if (!r.review && !r.duplicate && !r.skipped && batchStageCanInclude(r)) r.include = true; }); refresh(); });
+  $b.on("click.ms", "#ms-batch-clear-select", function () { count.visible.forEach((r) => { r.include = false; }); refresh(); });
   $b.on("click.ms", "#ms-batch-move", () => batchStageMoveSelected(s, refresh));
   $b.on("click.ms", "[data-batch-preview], #ms-batch-sequential", function () {
     if (s.busy || s.pendingCommit) return;
     const sequential = this.id === "ms-batch-sequential";
-    const row = sequential ? s.rows.find(batchStageDetailPending) : s.rows.find((r) => r.id === this.dataset.batchPreview);
+    const row = sequential ? count.visible.find(batchStageDetailPending) : count.visible.find((r) => r.id === this.dataset.batchPreview);
     if (row) navigateTo({name: "batch-import-detail", session: s, rowId: row.id, sequential});
   });
   $b.on("click.ms", ".ms-ai-response-btn", () => showStageAiResponse(s.aiFailureResponse));
@@ -34482,7 +34491,7 @@ function renderBatchStageReview(v) {
   });
   $b.on("click.ms", "[data-batch-retry-ai]", function () {
     if (batchStageStopAi(s, this.dataset.batchAi)) return;
-    const row = s.rows.find((r) => r.id === this.dataset.batchRetryAi);
+    const row = count.visible.find((r) => r.id === this.dataset.batchRetryAi);
     if (row?.retryAi && !s.busy && !s.pendingCommit) void batchStageRecognizeSources(s, [{name: row.source, text: row.content, replaces: row}], refresh);
   });
   $b.on("click.ms", "#ms-batch-request-suggestions", () => {
@@ -34574,21 +34583,21 @@ function readStageAiOrganizeOptions($modal, prefix, switches, tags) {
   return {preferences, sendTags, tags: sendTags ? selected : []};
 }
 
-function renderStageAiOrganizeOptions(prefix, switches, tags) {
+function renderStageAiOrganizeOptions(prefix, switches, tags, {showTagDescription = true} = {}) {
   const prefs = stageAiOrganizePreferences();
   return `<div class="ms-bi-recognize-options" role="group" aria-label="整理选项">${switches.map(([key, title, desc, available]) => _msSetRow({
     title, desc, sw: `${prefix}-${key}`, on: available && prefs[key] === true, disabled: !available,
-  })).join("")}${renderBatchStageAiTags(tags, prefs)}</div>`;
+  })).join("")}${renderBatchStageAiTags(tags, prefs, showTagDescription)}</div>`;
 }
 
-function renderBatchStageAiTags(tags, prefs) {
+function renderBatchStageAiTags(tags, prefs, showDescription) {
   const toggle = `ms-batch-recognize-tags`;
   const total = tags.length;
   const remembered = Array.isArray(prefs.tagIds) ? new Set(prefs.tagIds) : null;
   const selected = tags.map(({id}) => !remembered || remembered.has(id));
   const count = selected.filter(Boolean).length;
   const row = _msSetRow({title: "发送已有标签", sw: toggle, on: total > 0 && prefs.sendTags === true, disabled: !total,
-    desc: total ? "「通用」等泛用标签不发送" : "暂无可发送的内容标签",
+    desc: showDescription && (total ? "「通用」等泛用标签不发送" : "暂无可发送的内容标签"),
     value: total ? `<button type="button" class="ms-tbtn ms-bi-ai-tag-disclosure" aria-controls="ms-batch-ai-tag-panel" aria-expanded="false" aria-label="选择发送的标签，已选 ${count} / ${total}">
       <span>${count}/${total}</span><i class="fa-solid fa-angle-down" aria-hidden="true"></i></button>` : "",
   });
@@ -34623,12 +34632,16 @@ function bindBatchStageAiTags($modal, fitLayout) {
   });
 }
 
-function renderStageAiOrganizePreferenceFields(prefix, bodyExample) {
+function renderStageAiOrganizePreferenceFields(prefix, bodyExample, {
+  preferencesHelp = "用于标签、子文件夹、系列和标题命名，不改写正文。新建分类仍以所选选项为准。",
+  preferencesExample = "例如：条目较多时按场景细分子文件夹；同系列标题采用「系列名｜场景」。",
+  bodyHelp = "仅按此处要求改写正文。留空则保留原文。",
+} = {}) {
   return `<div class="ms-field ms-bi-ai-notes"><label for="${prefix}-preferences">整理偏好（可选）</label>
-      <div class="ms-import-opt-desc" id="${prefix}-preferences-help">用于标签、子文件夹、系列和标题命名，不改写正文。新建分类仍以所选选项为准。</div>
-      <textarea id="${prefix}-preferences" class="ms-modal-textarea" rows="3" aria-describedby="${prefix}-preferences-help" placeholder="例如：条目较多时按场景细分子文件夹；同系列标题采用「系列名｜场景」。"></textarea></div>
+      <div class="ms-import-opt-desc" id="${prefix}-preferences-help">${esc(preferencesHelp)}</div>
+      <textarea id="${prefix}-preferences" class="ms-modal-textarea" rows="3" aria-describedby="${prefix}-preferences-help" placeholder="${escAttr(preferencesExample)}"></textarea></div>
     <div class="ms-field ms-bi-ai-notes"><label for="${prefix}-notes">正文改写要求（可选）</label>
-      <div class="ms-import-opt-desc" id="${prefix}-notes-help">仅按此处要求改写正文。留空则保留原文。</div>
+      <div class="ms-import-opt-desc" id="${prefix}-notes-help">${esc(bodyHelp)}</div>
       <textarea id="${prefix}-notes" class="ms-modal-textarea" rows="4" aria-describedby="${prefix}-notes-help" placeholder="${escAttr(bodyExample)}"></textarea></div>`;
 }
 
@@ -34656,7 +34669,7 @@ function confirmBatchStageAi({recognize = false, offerPreview = false, batch, gr
   const message = recognize ? "待识别的内容会发送给酒馆当前连接的API模型，由AI辅助整理。" :
     (offerPreview ? "已识别出剧场条目，可以直接预览。" : "") + "开始整理后，内容会发送给酒馆当前连接的API模型。";
   return showModal({
-    title: batch ? "AI 整理这一批" : recognize ? "用 AI 识别标题和正文？" : "AI 整理建议", iconType: "question", cancelValue: null,
+    title: batch ? "AI 整理" : recognize ? "用 AI 识别标题和正文？" : "AI 整理建议", iconType: "question", cancelValue: null,
     body: `<div class="ms-modal-message">${message}</div>${batch ? `<div class="ms-import-opt-desc">${[
       batch.sources ? `识别 ${batch.sources} 份文本` : "",
       batch.rows ? `按所选选项整理最多 ${batch.rows} 条已有草稿` : "",
@@ -35111,7 +35124,7 @@ async function batchStageCommit(s, mode, refresh) {
   const pending = s.pendingText.length + s.pendingJson.length;
   const folderNote = rows.some((row) => row.newFolder) ? "\n会按所选条目的建议创建子文件夹，同一分组下的同名文件夹会复用。" : "";
   const tagNote = rows.some((row) => row.newTags?.length) ? "\n只会为本次写入的条目新建或复用它们保留的建议标签。" : "";
-  const ok = await msConfirm(`将追加 ${rows.length} 条剧场，不覆盖已有内容。${folderNote}${tagNote}${reviewCount ? `\n其中 ${reviewCount} 条待检查或疑似重复。` : ""}${pending ? `\n另有 ${pending} 份来源待处理，不会写入。` : ""}${rows.length < s.rows.length ? "\n其余条目仍留在预览。" : ""}`, {title: mode === "confirmed" ? "导入已确认的剧场" : "导入已选剧场", okText: "确认写入"});
+  const ok = await msConfirm(`将追加 ${rows.length} 条剧场，不覆盖已有内容。${folderNote}${tagNote}${reviewCount ? `\n其中 ${reviewCount} 条待检查或疑似重复。` : ""}${pending ? `\n另有 ${pending} 份来源待处理，不会写入。` : ""}${rows.length < count.visible.length ? "\n其余条目仍留在预览。" : ""}`, {title: mode === "confirmed" ? "导入已确认的剧场" : "导入已选剧场", okText: "确认写入"});
   if (!ok || s.busy || s.pendingCommit || !batchStageImportViewIsCurrent(s, "batch-import-review")) return;
   if (!batchStageIsWritable()) return toast("error", "剧场库暂不可写，未导入");
   for (const row of rows) {
@@ -35197,7 +35210,7 @@ async function batchStageFinishCommit(s, refresh) {
     s.filter = "all";
     s.page = 0;
     toast("success", "已导入 " + pending.rowIds.size + " 条剧场");
-    if (batchStageImportViewIsCurrent(s, "batch-import-review") && !s.rows.length && !s.pendingText.length && !s.pendingJson.length && !s.errors.length) navigateTo({name: "list"}, true);
+    if (batchStageImportViewIsCurrent(s, "batch-import-review") && !s.rows.some(batchStageIsPreviewRow) && !s.pendingText.length && !s.pendingJson.length && !s.errors.length) navigateTo({name: "list"}, true);
   } finally {
     s.busy = false;
     if (batchStageImportViewIsCurrent(s, "batch-import-review")) refresh();
@@ -35293,16 +35306,16 @@ function batchStageDetailWarnings(row) {
   else if (batchStageAuditOnlyHeading(row)) notes.push("正文仅有标题，可对照原文核实");
   if (row.review && !["missing-title", "missing-content", "未识别到标题", "正文为空"].includes(row.review))
     notes.push(Object.hasOwn(reasons, row.review) ? reasons[row.review] : batchStageReviewMessage(row.review));
-  if (row.localDuplicate) notes.push("已去重：正文与本地剧场一致，不整理、不导入");
-  else if (row.duplicate) notes.push("疑似重复，请与剧场库中的内容核对");
+  if (row.duplicate) notes.push("疑似重复，请与剧场库中的内容核对");
   return notes;
 }
 
 function renderBatchStageDetail(v) {
   const session = v.session;
   const rows = session.rows;
-  const index = rows.findIndex((row) => row.id === v.rowId);
-  const row = rows[index];
+  const visible = rows.filter(batchStageIsPreviewRow);
+  const index = visible.findIndex((row) => row.id === v.rowId);
+  const row = visible[index];
   if (!row) {
     navigateBack();
     return;
@@ -35338,7 +35351,7 @@ function renderBatchStageDetail(v) {
     render();
   };
   const advance = function () {
-    const next = batchStageDetailNextPending(rows, index);
+    const next = batchStageDetailNextPending(visible, index);
     if (next) goTo(next);
     else navigateBack();
   };
@@ -35351,9 +35364,11 @@ function renderBatchStageDetail(v) {
   const meta = chip("fa-folder", groupName, group?.color) +
     (folder ? chip("fa-folder-open", folder.name, folder.color) : proposedFolder ? `<span class="ms-bi-new-folder">${chip("fa-folder-plus", proposedFolder)}</span>` : "") +
     (seriesName ? chip("fa-layer-group", seriesName, "var(--ms-accent)") : "");
-  const position = `${index + 1}/${rows.length}`;
-  const prev = rows[index - 1];
-  const next = rows[index + 1];
+  const position = `${index + 1}/${visible.length}`;
+  const prev = visible[index - 1];
+  const next = visible[index + 1];
+  // Navigation skips deduplicated drafts; merging still requires adjacent drafts in the source order.
+  const canMergeNext = !!next && rows[rows.indexOf(row) + 1] === next;
   const navButton = (action, label, icon, enabled) =>
     `<button type="button" class="ms-hbtn" data-batch-detail="${action}" title="${label}" aria-label="${label}"${enabled ? "" : ' disabled style="opacity:0.2;"'}><i class="fa-solid ${icon}" aria-hidden="true"></i></button>`;
   $toolbar.html(`<button type="button" class="ms-hbtn" id="ms-go-back" title="返回列表" aria-label="返回列表"><i class="fa-solid fa-angle-left" aria-hidden="true"></i></button>
@@ -35374,11 +35389,11 @@ function renderBatchStageDetail(v) {
   $body.html(`
     <div class="ms-preview-actions ms-bi-preview-actions">
       <button type="button" class="ms-pa" data-batch-detail="edit"><i class="fa-solid fa-pen" aria-hidden="true"></i>编辑</button>
-      ${(!row.localDuplicate && (batchStageAuditAnchor(row) || row.auditMapped)) ? '<button type="button" class="ms-pa" data-batch-detail="audit"><i class="fa-solid fa-clipboard-check" aria-hidden="true"></i> AI 检查此条</button>' : ""}
+      ${(batchStageAuditAnchor(row) || row.auditMapped) ? '<button type="button" class="ms-pa" data-batch-detail="audit"><i class="fa-solid fa-clipboard-check" aria-hidden="true"></i> AI 检查此条</button>' : ""}
       ${row.newFolder ? '<button type="button" class="ms-pa" data-batch-detail="remove-folder"><i class="fa-solid fa-folder-minus" aria-hidden="true"></i>取消文件夹建议</button>' : ""}
       ${row.originalTitle ? '<button type="button" class="ms-pa" data-batch-detail="restore-title"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i>恢复原标题</button>' : ""}
       ${canRestoreOriginal ? '<button type="button" class="ms-pa" data-batch-detail="restore-original"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i>恢复原文</button>' : ""}
-      ${next && !next.localDuplicate && !row.localDuplicate ? '<button type="button" class="ms-pa" data-batch-detail="merge"><i class="fa-solid fa-link" aria-hidden="true"></i>与下一条合并</button>' : ""}
+      ${canMergeNext ? '<button type="button" class="ms-pa" data-batch-detail="merge"><i class="fa-solid fa-link" aria-hidden="true"></i>与下一条合并</button>' : ""}
       <button type="button" class="ms-pa" data-batch-detail="include" title="${row.include ? "从本次导入中排除此条" : "在本次导入中保留此条"}"${mayToggleInclude ? "" : ' disabled style="opacity:.5;"'}><i class="fa-solid ${row.include ? "fa-minus" : "fa-plus"}" aria-hidden="true"></i>${row.include ? "排除此条" : "纳入导入"}</button>
     </div>
     ${tagChips ? `<div style="padding:6px 14px;">${tagChips}</div>` : ""}
@@ -35465,11 +35480,14 @@ function renderBatchStageDetail(v) {
     $body.scrollTop(scrollTop);
   });
   $body.on("click.ms", '[data-batch-detail="merge"]', async function () {
+    if (!canMergeNext) return;
     const ok = await msConfirm("将「" + truncate(next.title || "未命名", 24) + "」的标题和正文追加到当前条目的正文。保留当前条目的归属、标签及勾选状态。", {
       title: "与下一条合并", type: "warning", okText: "合并草稿",
     });
+    const mergeIndex = rows.indexOf(row);
     if (!ok || currentView() !== v || v.rowId !== row.id || v.editing ||
-        session.rows[index] !== row || session.rows[index + 1] !== next) return;
+        session.rows !== rows || mergeIndex < 0 || rows[mergeIndex + 1] !== next ||
+        row.localDuplicate || next.localDuplicate) return;
     batchStageLockAuditRanges(session, row, next);
     (row.auditMergedAnchors ??= []).push(...[batchStageAuditAnchor(next), ...(next.auditMergedAnchors || [])].filter(Boolean));
     const tail = [next.title, next.content].filter(Boolean).join("\n");
@@ -35478,8 +35496,9 @@ function renderBatchStageDetail(v) {
     row.confirmed = false;
     row.needsTitle = false;
     row.review = "已合并，请核对条目边界";
-    rows.splice(index + 1, 1);
+    rows.splice(mergeIndex + 1, 1);
     batchStageDetailRefreshDuplicate(rows, row);
+    if (session.dedupEnabled) batchStageUpdateLocalDedup(session);
     render();
   });
   $footer.on("click.ms", '[data-batch-detail="back"]', navigateBack);
@@ -36784,26 +36803,29 @@ function makeStageLibraryOrganizePlan(rows, authorization) {
 function confirmStageLibraryOrganize(rows) {
   const scopes = stageLibraryCatalogs(rows);
   const tags = [...batchStageAiCatalog(data.settings.definedTags, batchStageAiIsGenericTagName).values()];
-  const folder = rows.some((row) => scopes.get(row.groupId).folders.length);
   const newFolder = rows.some((row) => scopes.get(row.groupId).folderEligible);
-  const series = rows.some((row) => scopes.get(row.groupId).series.length);
   const newSeries = rows.some((row) => scopes.get(row.groupId).seriesEligible);
   const prefix = "ms-lo";
   const switches = [
-    ["folders", "发送已有子文件夹", `${folder ? "发送各分组下的已有子文件夹，可为已分类剧场调整位置。" : "当前没有可匹配的子文件夹。"}继续整理时，包括本次确认保存的子文件夹。`, newFolder],
-    ["new-folder", "允许建议新文件夹", "可为已分类或未分类剧场建议子文件夹，确认应用后才会新建或复用同名文件夹。", newFolder],
-    ["series", "发送已有系列", `${series ? "发送各分组下的已有系列，可为剧场调整系列归属。" : "当前没有可匹配的系列。"}继续整理时，包括本次确认保存的系列。`, newSeries],
-    ["new-series", "允许建议新系列", "没有合适的已有系列时，可按内容建议新系列。", newSeries],
-    ["stream", "流式接收", "接收时显示进度，完整结果仍需先预览再应用。", true],
-    ["library-new-tags", "允许建议新标签", "只建议能筛选同类剧场的主题、设定或情境标签，不按单条标题、格式或泛称随意新建。下方选中并发送的已有标签可作为风格参考；不发送也可建议。确认应用后才会创建。", true],
+    ["folders", "发送已有子文件夹", "", newFolder],
+    ["new-folder", "允许建议新文件夹", "", newFolder],
+    ["series", "发送已有系列", "", newSeries],
+    ["new-series", "允许建议新系列", "", newSeries],
+    ["stream", "流式接收", "", true],
+    ["library-new-tags", "允许建议新标签", "", true],
   ];
   return showModal({
     title: `AI 整理 · ${rows.length} 条`, iconType: "question", cancelValue: null,
-    body: `<div class="ms-modal-message">所选剧场会发送给酒馆当前连接的 API 模型，整理后先预览，不会直接修改原剧场。</div>
-      ${renderStageAiOrganizeOptions(prefix, switches, tags)}
-      ${renderStageAiOrganizePreferenceFields(prefix, "例如：精简重复段落，保留角色设定。")}
-      <div class="ms-import-opt-desc">调整文件夹或系列时，会发送条目的相关现有分类作为参考。发送已有标签后，AI 可建议添加标签，或从条目上移除不再适用的已发送标签，不会删除标签定义。</div>
-      <div class="ms-import-opt-desc">同系列中内容不同但标题相同的条目，AI 可建议区分标题；确认应用后才会改名。</div>
+    body: `<div class="ms-modal-message">所选内容将发送至当前API模型处理</div>
+      ${renderStageAiOrganizeOptions(prefix, switches, tags, {showTagDescription: false})}
+      ${renderStageAiOrganizePreferenceFields(prefix, "例如：精简重复段落，保留角色设定。", {
+        preferencesHelp: "用于标签、文件夹、系列及标题命名（不改写正文）。",
+        preferencesExample: "例如：条目较多时按场景细分子文件夹，根据剧场内容划分同系列、对分类、标签的要求等。",
+        bodyHelp: "仅按此处要求改写正文，留空则保留原文。",
+      })}
+      <div class="ms-import-opt-desc">调整文件夹或系列时，AI将参考条目的现有分类。</div>
+      <div class="ms-import-opt-desc">发送已有标签后，AI可建议增删标签，但不会删除标签定义。</div>
+      <div class="ms-import-opt-desc">同系列中同名但内容不同的条目，AI可建议区分标题，确认后才会生效。</div>
       <div class="ms-import-opt-desc ms-bi-ai-error" id="ms-lo-error" role="alert"></div>`,
     onShow: ($modal, _close, fit) => bindBatchStageAiTags($modal, fit),
     buttons: [{text: "取消", value: null}, {text: "开始整理", primary: true, cls: "primary", action: ($modal) => {
@@ -37446,9 +37468,7 @@ async function showBatchStageImportDedup(view, refresh) {
   const enabled = !!session.dedupEnabled;
   const toggle = await showModal({
     title: "导入前去重", icon: "fa-clone",
-    body: `<div class="ms-modal-message">${enabled ? "关闭后，跳过的内容会回到本批预览，可重新选择整理或导入。" :
-      "对照本地剧场库，跳过完整正文一致的条目。跳过的内容不会发送给 AI，也不会导入；仅标题相同的条目会保留。"}</div>
-      <div class="ms-import-opt-desc">此操作在本地完成，不调用 AI，不删除源文件、草稿或剧场库内容。</div>`,
+    body: `<div class="ms-modal-message">跳过与本地剧场库正文完全一致的内容</div>`,
     buttons: [{text: "取消", value: false}, {text: enabled ? "关闭去重" : "启用去重", value: true, cls: "primary", primary: true}],
   });
   if (!toggle || currentView() !== view || session.busy || session.pendingCommit) return;
