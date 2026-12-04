@@ -915,9 +915,11 @@ function readStageAiOrganizeOptions($modal, prefix, switches, tags) {
 
 function renderStageAiOrganizeOptions(prefix, switches, tags, {showTagDescription = true} = {}) {
   const prefs = stageAiOrganizePreferences();
-  return `<div class="ms-bi-recognize-options" role="group" aria-label="整理选项">${switches.map(([key, title, desc, available]) => _msSetRow({
+  const renderSwitch = ([key, title, desc, available]) => _msSetRow({
     title, desc, sw: `${prefix}-${key}`, on: available && prefs[key] === true, disabled: !available,
-  })).join("")}${renderBatchStageAiTags(tags, prefs, showTagDescription)}</div>`;
+  });
+  const stream = switches.find(([key]) => key === "stream");
+  return `<div class="ms-bi-recognize-options" role="group" aria-label="整理选项">${switches.filter(([key]) => key !== "stream").map(renderSwitch).join("")}${renderBatchStageAiTags(tags, prefs, showTagDescription)}${stream ? renderSwitch(stream) : ""}</div>`;
 }
 
 function renderBatchStageAiTags(tags, prefs, showDescription) {

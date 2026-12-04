@@ -339,8 +339,8 @@ function confirmStageLibraryOrganize(rows) {
     ["new-folder", "允许建议新文件夹", "", newFolder],
     ["series", "发送已有系列", "", newSeries],
     ["new-series", "允许建议新系列", "", newSeries],
-    ["stream", "流式接收", "", true],
     ["library-new-tags", "允许建议新标签", "", true],
+    ["stream", "流式接收", "", true],
   ];
   return showModal({
     title: `AI 整理 · ${rows.length} 条`, iconType: "question", cancelValue: null,

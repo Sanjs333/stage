@@ -3,7 +3,7 @@
 
 (function () {
   "use strict";
-const SCRIPT_BUILD_ID = "95b08d7dc6543f6344bcea82c8b42865edcb6268337783bfb6819f60b6ae276f";
+const SCRIPT_BUILD_ID = "073fdd754ffd0d2afa876029aa7394bfa8df3d353c4dc03efe71e0f6acf70e13";
 
 const STORAGE_KEY = "miniStage_data";
 const PANEL_ID = "mini-stage-panel";
@@ -35138,9 +35138,11 @@ function readStageAiOrganizeOptions($modal, prefix, switches, tags) {
 
 function renderStageAiOrganizeOptions(prefix, switches, tags, {showTagDescription = true} = {}) {
   const prefs = stageAiOrganizePreferences();
-  return `<div class="ms-bi-recognize-options" role="group" aria-label="整理选项">${switches.map(([key, title, desc, available]) => _msSetRow({
+  const renderSwitch = ([key, title, desc, available]) => _msSetRow({
     title, desc, sw: `${prefix}-${key}`, on: available && prefs[key] === true, disabled: !available,
-  })).join("")}${renderBatchStageAiTags(tags, prefs, showTagDescription)}</div>`;
+  });
+  const stream = switches.find(([key]) => key === "stream");
+  return `<div class="ms-bi-recognize-options" role="group" aria-label="整理选项">${switches.filter(([key]) => key !== "stream").map(renderSwitch).join("")}${renderBatchStageAiTags(tags, prefs, showTagDescription)}${stream ? renderSwitch(stream) : ""}</div>`;
 }
 
 function renderBatchStageAiTags(tags, prefs, showDescription) {
@@ -37442,8 +37444,8 @@ function confirmStageLibraryOrganize(rows) {
     ["new-folder", "允许建议新文件夹", "", newFolder],
     ["series", "发送已有系列", "", newSeries],
     ["new-series", "允许建议新系列", "", newSeries],
-    ["stream", "流式接收", "", true],
     ["library-new-tags", "允许建议新标签", "", true],
+    ["stream", "流式接收", "", true],
   ];
   return showModal({
     title: `AI 整理 · ${rows.length} 条`, iconType: "question", cancelValue: null,
