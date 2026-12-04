@@ -11,6 +11,7 @@ function createGroup(name, {deferSave = false} = {}) {
     subGroups: [],
   };
   data.groups.push(g);
+  _groupIdx = null;
   _invalidateCharGroupCache();
   if (!deferSave) saveData();
   return g;
@@ -66,7 +67,7 @@ function deleteGroupWithPrompts(gid) {
   if (ids.length > 0) deletePrompts(ids);
   deleteGroup(gid);
 }
-function createSubGroup(gid, name) {
+function createSubGroup(gid, name, {deferSave = false} = {}) {
   var g = getGroup(gid);
   if (!g) return null;
   if (!Array.isArray(g.subGroups)) g.subGroups = [];
@@ -78,8 +79,21 @@ function createSubGroup(gid, name) {
   };
   g.subGroups.push(sg);
   g.subGroupEnabled = true;
-  saveData();
+  _subGroupIdx = null;
+  if (!deferSave) saveData();
   return sg;
+}
+
+function stageFindNamedFolder(group, name) {
+  if (!group || !name) return null;
+  const key = (value) => String(value ?? "").normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
+  const wanted = key(name);
+  return getSubGroups(group).find((folder) => key(folder?.name) === wanted) || null;
+}
+
+// AI proposals stay as names until the user confirms the enclosing write.
+function stageResolveNamedFolder(group, name) {
+  return group && name ? stageFindNamedFolder(group, name) || createSubGroup(group.id, name, {deferSave: true}) : null;
 }
 function updateSubGroup(gid, sgid, u) {
   var sg = getSubGroup(gid, sgid);

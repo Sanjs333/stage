@@ -75,13 +75,24 @@ function batchStageAiSeriesResolver(session, groupId, {series = [], allowNewSeri
   };
 }
 
-function batchStageAddRows(session, rows, source, {fromAi = false, locallyParsed = false, placement = null, series = [], allowNewSeries = false} = {}) {
+function batchStageAiFolderPlacement(groupId, proposal, {folders = [], allowNewFolder = false} = {}) {
+  const group = groupId && groupId !== "_new" ? getGroup(groupId) : null;
+  if (proposal.folderId && folders.some(({id}) => id === proposal.folderId) && getSubGroup(group?.id, proposal.folderId)) {
+    return {folderId: proposal.folderId};
+  }
+  const name = allowNewFolder && (group || groupId === "_new") ? batchStageAiNewFolderName(proposal.newFolder) : "";
+  if (!name) return {};
+  const existing = stageFindNamedFolder(group, name);
+  return existing ? {folderId: existing.id} : {newFolder: name};
+}
+
+function batchStageAddRows(session, rows, source, {fromAi = false, locallyParsed = false, placement = null, aiOptions} = {}) {
   const already = new Set([...data.prompts, ...session.rows].map((row) => batchStageDupKey(row.content)).filter(Boolean));
   const groupId = placement ? placement.groupId : session.targetGroupId || null;
   const group = getGroup(groupId);
   const folders = isSubGroupEnabled(group) ? getSubGroups(group) : [];
   const definedTags = data.settings.definedTags || [];
-  const resolveSeries = fromAi && !placement?.series ? batchStageAiSeriesResolver(session, groupId, {series, allowNewSeries}) : null;
+  const resolveSeries = fromAi && !placement?.series ? batchStageAiSeriesResolver(session, groupId, aiOptions) : null;
   const added = [];
   for (const item of rows) {
     const title = batchStageCleanTitle(item.title);
@@ -93,7 +104,8 @@ function batchStageAddRows(session, rows, source, {fromAi = false, locallyParsed
     const tagIds = new Set(placement?.tagIds || []);
     const needsTitle = !title && !!key && (item.needsTitle === true || (locallyParsed && (!item.review || item.review === "missing-title")));
     const useSuggestions = fromAi && (!item.review || needsTitle);
-    const suggestedFolder = useSuggestions && folders.some((option) => option.id === item.folderId) ? item.folderId : null;
+    const suggestedFolder = useSuggestions && !placement?.folderId && !placement?.newFolder && !folder
+      ? batchStageAiFolderPlacement(groupId, item, aiOptions) : {};
     const suggestedSeries = useSuggestions && resolveSeries?.(item);
     if (useSuggestions) for (const id of item.tagIds || []) {
       if (definedTags.some((tag) => tag.id === id)) tagIds.add(id);
@@ -106,7 +118,8 @@ function batchStageAddRows(session, rows, source, {fromAi = false, locallyParsed
     }
     added.push({
       id: "r" + session.nextRowId++, title, content,
-      groupId, folderId: placement?.folderId ?? folder?.id ?? suggestedFolder,
+      groupId, folderId: placement?.folderId || (!placement?.newFolder && folder?.id) || suggestedFolder.folderId || null,
+      ...(placement?.newFolder || suggestedFolder.newFolder ? {newFolder: placement?.newFolder || suggestedFolder.newFolder} : {}),
       tagIds: [...tagIds], source, category: item.category || "", series: placement?.series || suggestedSeries || "",
       locallyParsed: locallyParsed && (!item.review || needsTitle),
       ...(needsTitle ? {needsTitle: true} : {}),
@@ -493,6 +506,13 @@ function batchStageDraftGroupName(session, row) {
   return [group ? group.name : "未分组", folder?.name, series].filter(Boolean).join(" / ");
 }
 
+function batchStageDraftFolderLabel(row) {
+  if (!row.newFolder || row.folderId) return "";
+  const group = row.groupId && row.groupId !== "_new" ? getGroup(row.groupId) : null;
+  const existing = stageFindNamedFolder(group, row.newFolder);
+  return existing?.name || `${row.newFolder}（待新建）`;
+}
+
 function batchStageIsWritable() {
   return !!_stageRevision && !_stageResetting && !_stageResetAttempt && !_stageResetDone && !_stageWriteConflict;
 }
@@ -510,6 +530,7 @@ function batchStageCounts(s) {
 }
 
 function batchStageRenderRow(s, row, busy) {
+  const proposedFolder = batchStageDraftFolderLabel(row);
   const retryKey = `retry:${row.id}`;
   const retryActive = s.aiAction === retryKey;
   const retryLabel = retryActive ? "停止识别此段" : "重试识别此段";
@@ -517,8 +538,8 @@ function batchStageRenderRow(s, row, busy) {
     <button type="button" class="ms-card-check" data-batch-toggle="${escAttr(row.id)}" aria-pressed="${!!row.include}" aria-label="${row.include ? "取消选择" : "选择"} ${escAttr(truncate(row.title || "未命名", 32))}"${batchStageCanInclude(row) ? "" : " disabled"}><i class="fa-solid fa-check" aria-hidden="true"></i></button>
     <button type="button" class="ms-card-info" data-batch-preview="${escAttr(row.id)}" style="min-width:0;background:transparent;border:0;text-align:left;padding:0;cursor:pointer;">
       <div class="ms-card-title">${esc(row.title || "未命名")}</div>
-      <div class="ms-card-meta"><span><i class="fa-solid fa-folder" aria-hidden="true"></i> ${esc(batchStageDraftGroupName(s, row))}</span>${row.confirmed ? '<span><i class="fa-solid fa-check" aria-hidden="true"></i> 已确认</span>' : ""}${row.review ? `<span><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> ${esc(batchStageReviewMessage(row.review))}</span>` : ""}${row.duplicate ? '<span><i class="fa-solid fa-clone" aria-hidden="true"></i> 正文疑似重复</span>' : ""}</div>
-      ${row.category && !row.folderId ? `<div class="ms-card-meta">原分类：${esc(truncate(row.category, 100))}（未映射）</div>` : ""}
+      <div class="ms-card-meta"><span><i class="fa-solid fa-folder" aria-hidden="true"></i> ${esc(batchStageDraftGroupName(s, row))}</span>${proposedFolder ? `<span class="ms-bi-new-folder"><i class="fa-solid fa-folder-plus" aria-hidden="true"></i> ${esc(proposedFolder)}</span>` : ""}${row.confirmed ? '<span><i class="fa-solid fa-check" aria-hidden="true"></i> 已确认</span>' : ""}${row.review ? `<span><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> ${esc(batchStageReviewMessage(row.review))}</span>` : ""}${row.duplicate ? '<span><i class="fa-solid fa-clone" aria-hidden="true"></i> 正文疑似重复</span>' : ""}</div>
+      ${row.category && !row.folderId && !row.newFolder ? `<div class="ms-card-meta">原分类：${esc(truncate(row.category, 100))}（未映射）</div>` : ""}
       ${row.unmatchedTags?.length ? `<div class="ms-card-meta">未匹配标签：${esc(truncate(row.unmatchedTags.join("、"), 100))}</div>` : ""}
       <div class="ms-card-preview">${esc(truncate(row.content.replace(/\s+/g, " "), 160))}</div>
       ${row.tagIds.length ? `<div class="ms-card-meta">${sortTagIds(row.tagIds).map((id) => getTag(id)).filter(Boolean).map((t) => `<span class="ms-tag-chip" style="background:${CSS.supports("color", t.color) ? escAttr(t.color) : "var(--ms-accent)"}">${esc(t.name)}</span>`).join("")}</div>` : ""}
@@ -605,7 +626,7 @@ function renderBatchStageReview(v) {
       icon: suggestionsActive ? "fa-stop" : "fa-wand-magic-sparkles", title: suggestionsActive ? "停止整理" : "AI 整理这一批",
       desc: s.pendingText.length ? `识别 ${s.pendingText.length} 份文本，可同时整理已映射或已识别的条目` : "整理本批已选条目，也可补标题",
       chevron: !suggestionsActive, focusable: suggestionsActive || !busy}) : ""}
-    <div aria-live="polite" class="ms-import-opt-desc" id="ms-batch-progress">${esc(s.progress || "")}</div>
+    <div class="ms-import-opt-desc${s.aiStreaming ? " ms-ai-stream-status" : ""}" id="ms-batch-progress"${s.aiStreaming ? "" : ' aria-live="polite"'}>${s.aiStreaming ? `<i class="fa-solid fa-wave-square" aria-hidden="true"></i> <span id="ms-batch-stream-text">${esc(s.progress || "")}</span>` : esc(s.progress || "")}</div>
     ${s.pendingCommit ? `<div><div class="ms-imp-preview-title">${s.busy ? "正在保存剧场库…" : "尚未确认保存成功"}</div>${s.busy ? "" : '<div class="ms-import-opt-desc">不会重复添加这些条目，可重试保存。</div><div class="ms-form-row ms-bi-option-actions"><button type="button" class="ms-tbtn primary" id="ms-batch-retry-save">重试保存</button></div>'}</div>` : ""}
   </div>
   ${pageRows.length ? pageRows.map((row) => batchStageRenderRow(s, row, busy)).join("") : s.rows.length ? '<div class="ms-empty">没有符合筛选的条目</div>' : !s.pendingText.length && !s.pendingJson.length ? '<div class="ms-empty"><i class="fa-solid fa-file-circle-exclamation" aria-hidden="true"></i>没有可预览的剧场</div>' : ""}
@@ -682,6 +703,7 @@ async function batchStageMoveSelected(s, refresh) {
     if (r.groupId !== choice.id) r.series = "";
     r.groupId = choice.id;
     r.folderId = choice.folderId;
+    delete r.newFolder;
   });
   refresh();
 }
@@ -691,6 +713,7 @@ function batchStageAiChoices(groupId, {folder = true, series = true} = {}) {
   const seriesEligible = series && (!groupId || groupId === "_new" || !!group);
   return {
     folders: folder && isSubGroupEnabled(group) ? getSubGroups(group).map(({id, name}) => ({id, name})) : [],
+    newFolderEligible: folder && (!!group || groupId === "_new"),
     tags: [...batchStageAiCatalog(data.settings.definedTags, batchStageAiIsGenericTagName).values()],
     series: seriesEligible && groupId !== "_new" ? batchStageSeriesOptions(groupId) : [],
     seriesEligible,
@@ -711,7 +734,7 @@ function batchStageLocalSuggestions(session, selected, withSources = false) {
   const groupId = !withSources && rows.every((row) => (row.groupId || "") === firstGroupId) ? firstGroupId : session.targetGroupId || "";
   const groupRows = rows.filter((row) => (row.groupId || "") === groupId);
   const choices = batchStageAiChoices(groupId, {
-    folder: withSources || groupRows.some((row) => !row.folderId),
+    folder: withSources || groupRows.some((row) => !row.folderId && !row.newFolder),
     series: withSources || groupRows.some((row) => !row.series),
   });
   return {rows, groupId, choices: {...choices, canSuggestTitles: rows.some(batchStageDraftNeedsTitle)}};
@@ -796,10 +819,12 @@ function confirmBatchStageAi({recognize = false, offerPreview = false, batch, gr
   const allowTitle = recognize || choices.canSuggestTitles;
   const switches = [
     ...allowTitle ? [["new-title", "为缺少标题的条目起标题", "只补标题，不替换已有标题", true]] : [],
-    ...choices.folders.length ? [["folders", "建议文件夹", `仅使用${groupLabel}中已有的文件夹`, true]] : [],
+    ["folders", "发送已有子文件夹", choices.folders.length ? `发送${groupLabel}下的文件夹名称，供 AI 匹配` : "当前归属没有可匹配的文件夹", choices.folders.length > 0],
+    ["new-folder", "允许建议新文件夹", choices.newFolderEligible ? `在${groupLabel}下建议新文件夹，确认导入时才创建` : "仅能在已有或待创建的分组下建议", choices.newFolderEligible],
     ["series", "建议已有系列", !choices.seriesEligible ? noEligibleSeries : choices.series.length ?
       `发送${groupLabel}中可匹配的已有系列` : `${groupLabel}中暂无可推荐的已有系列`, choices.series.length > 0],
     ["new-series", "允许建议新系列", choices.seriesEligible ? "可与已有系列同时开启，没有合适的已有系列时按剧情或设定建议" : noEligibleSeries, choices.seriesEligible],
+    ["stream", "流式接收", "边生成边接收，结果完整后再更新预览", true],
   ];
   const message = recognize ? "待识别的内容会发送给酒馆当前连接的API模型，由AI辅助整理。" :
     (offerPreview ? "已识别出剧场条目，可以直接预览。" : "") + "开始整理后，内容会发送给酒馆当前连接的API模型。";
@@ -813,7 +838,7 @@ function confirmBatchStageAi({recognize = false, offerPreview = false, batch, gr
       ${renderStageAiOrganizeOptions(prefix, switches, choices.tags)}
       <div class="ms-field ms-bi-ai-notes"><label for="ms-batch-ai-notes">对剧场内容的额外整理要求（可选）</label>
         <div class="ms-import-opt-desc" id="ms-batch-ai-notes-help">注意：填写此项时，模型会改写剧场提示词内容。留空则保留原文。</div>
-        <textarea id="ms-batch-ai-notes" class="ms-modal-textarea" rows="2" aria-describedby="ms-batch-ai-notes-help" placeholder="例如：精简重复段落，保留角色设定"></textarea></div>
+        <textarea id="ms-batch-ai-notes" class="ms-modal-textarea" rows="6" aria-describedby="ms-batch-ai-notes-help" placeholder="例如：精简重复段落，保留角色设定"></textarea></div>
       <div class="ms-import-opt-desc ms-bi-ai-error" id="ms-batch-recognize-error" role="alert"></div>`,
     onShow: ($modal, _close, fitLayout) => bindBatchStageAiTags($modal, fitLayout),
     buttons: [
@@ -822,13 +847,14 @@ function confirmBatchStageAi({recognize = false, offerPreview = false, batch, gr
         const {preferences, sendTags, tags} = readStageAiOrganizeOptions($modal, prefix, switches, choices.tags);
         const chosen = {
           folders: preferences.folders ? choices.folders : [], series: preferences.series ? choices.series : [], tags,
-          allowNewSeries: preferences["new-series"] === true, allowNewTitle: preferences["new-title"] === true,
+          allowNewFolder: preferences["new-folder"] === true, allowNewSeries: preferences["new-series"] === true,
+          allowNewTitle: preferences["new-title"] === true,
         };
         const notes = String($modal.find("#ms-batch-ai-notes").val() || "").trim();
         const plan = makePlan(chosen, notes);
         if (!plan.issue) {
           rememberStageAiOrganizePreferences(preferences);
-          return {plan, ...chosen};
+          return {plan, ...chosen, stream: preferences.stream === true};
         }
         const error = recognize ? "没有可识别的内容。未发送请求。" : sendTags && !chosen.tags.length ?
           "请选择要发送的标签，或开启其他整理选项。未发送请求。" : "请开启一项整理建议，或填写正文整理要求。未发送请求。";
@@ -840,8 +866,23 @@ function confirmBatchStageAi({recognize = false, offerPreview = false, batch, gr
 }
 
 function batchStageAiFailureMessage(issue, requestError) {
+  if (issue === "request-failed" && stageAiConnectionReset(requestError)) {
+    return "AI 请求连接中断（ECONNRESET）。请查看酒馆服务端日志，先用同一 API 在普通聊天里测试，再用少量条目试整理。如果多个 API 都中断，请检查酒馆共用的代理或网络出口。";
+  }
   if (issue === "request-failed") return requestError ? `AI 请求失败：${requestError}` : "AI 请求失败，接口未提供具体原因。";
   return "AI 返回的结果无法读取。";
+}
+
+function batchStageAiStreamProgress(s, signal) {
+  let updated = -Infinity;
+  return (partial) => {
+    if (signal.aborted || !batchStageImportViewIsCurrent(s, "batch-import-review") || typeof partial !== "string") return;
+    const now = Date.now();
+    if (now - updated < 220) return;
+    updated = now;
+    s.progress = `流式接收中 · ${partial.length.toLocaleString()} 字符`;
+    $("#" + PANEL_ID).find("#ms-batch-stream-text").text(s.progress);
+  };
 }
 
 async function batchStageRecognizeSources(s, sources, refresh) {
@@ -854,7 +895,7 @@ async function batchStageRecognizeSources(s, sources, refresh) {
   s.aiConfirmOpen = true;
   try {
     selection = await confirmBatchStageAi({recognize: true, groupName,
-      choices: batchStageAiChoices(groupId, {folder: !retry?.folderId, series: !retry?.series}),
+      choices: batchStageAiChoices(groupId, {folder: !retry?.folderId && !retry?.newFolder, series: !retry?.series}),
       makePlan: (options, notes) => planBatchStageRecognition(sources, {...options, notes}),
     });
   } finally { s.aiConfirmOpen = false; }
@@ -863,10 +904,13 @@ async function batchStageRecognizeSources(s, sources, refresh) {
   s.busy = true;
   s.abort = controller;
   s.aiAction = action;
-  s.progress = "正在识别…";
+  s.aiStreaming = selection.stream;
+  s.progress = s.aiStreaming ? "流式接收中 · 等待首段数据…" : "正在识别…";
   refresh(action);
   try {
-    const {sources: results, issue, requestError} = await runBatchStageRecognition(selection.plan, {signal: controller.signal});
+    const {sources: results, issue, requestError} = await runBatchStageRecognition(selection.plan, {
+      signal: controller.signal, stream: selection.stream, onStream: batchStageAiStreamProgress(s, controller.signal),
+    });
     if (controller.signal.aborted) {
       s.progress = "已停止识别，原文未改动。";
       return;
@@ -886,6 +930,7 @@ async function batchStageRecognizeSources(s, sources, refresh) {
     s.busy = false;
     s.abort = null;
     s.aiAction = null;
+    s.aiStreaming = false;
     if (batchStageImportViewIsCurrent(s, "batch-import-review")) refresh(controller.signal.aborted ? action : undefined);
   }
 }
@@ -904,14 +949,14 @@ function batchStageApplyRecognized(s, sources, results, groupId, selection) {
       if (rows.some((row) => !row.review)) batchStageReplaceAiReview(s, source.replaces, rows, selection);
     } else if (rows.length) {
       batchStageAddRows(s, rows, source.name, {fromAi: true, placement: {groupId: groupId || null},
-        series: selection.series, allowNewSeries: selection.allowNewSeries});
+        aiOptions: selection});
       s.pendingText = s.pendingText.filter((x) => x !== source);
     }
   });
   return {metadataIncomplete, rewriteIncomplete, unrecognized};
 }
 
-function batchStageReplaceAiReview(s, oldRow, results, {series = [], allowNewSeries = false} = {}) {
+function batchStageReplaceAiReview(s, oldRow, results, aiOptions) {
   const position = s.rows.indexOf(oldRow);
   if (position < 0 || oldRow.confirmed || oldRow.title.trim()) return;
   s.rows.splice(position, 1);
@@ -920,7 +965,7 @@ function batchStageReplaceAiReview(s, oldRow, results, {series = [], allowNewSer
   batchStageAddRows(s, results.map((row) => ({...row,
     startLine: row.startLine == null ? undefined : row.startLine + lineOffset,
     endLine: row.endLine == null ? undefined : row.endLine + lineOffset,
-  })), oldRow.source, {fromAi: true, placement: oldRow, series, allowNewSeries});
+  })), oldRow.source, {fromAi: true, placement: oldRow, aiOptions});
   const replacements = s.rows.splice(previousLength);
   s.rows.splice(position, 0, ...replacements);
   s.filter = "all";
@@ -933,7 +978,10 @@ async function batchStageSuggest(s, refresh, {offerPreview = false, wholeBatch =
   if (!local) return;
   const {rows, groupId, choices} = local;
   const isInScope = (row) => (row.groupId || "") === groupId;
-  const input = rows.map((row) => isInScope(row) && !row.series ? row : {...row, seriesEligible: false});
+  const input = rows.map((row) => ({...row,
+    folderEligible: isInScope(row) && !row.folderId && !row.newFolder,
+    seriesEligible: isInScope(row) && !row.series,
+  }));
   let selection;
   s.aiConfirmOpen = true;
   try {
@@ -947,10 +995,13 @@ async function batchStageSuggest(s, refresh, {offerPreview = false, wholeBatch =
   const controller = new AbortController();
   s.abort = controller;
   s.aiAction = "suggestions";
-  s.progress = sources.length ? "正在识别和整理…" : "正在获取整理建议…";
+  s.aiStreaming = selection.stream;
+  s.progress = s.aiStreaming ? "流式接收中 · 等待首段数据…" : sources.length ? "正在识别和整理…" : "正在获取整理建议…";
   refresh("suggestions");
   try {
-    const {suggestions, errors, sources: results, issue, requestError} = await runBatchStageImport(selection.plan, {signal: controller.signal});
+    const {suggestions, errors, sources: results, issue, requestError} = await runBatchStageImport(selection.plan, {
+      signal: controller.signal, stream: selection.stream, onStream: batchStageAiStreamProgress(s, controller.signal),
+    });
     if (controller.signal.aborted) {
       s.progress = "已停止获取建议。";
       return;
@@ -965,7 +1016,9 @@ async function batchStageSuggest(s, refresh, {offerPreview = false, wholeBatch =
       const row = rows[suggestion.index];
       if (!row) continue;
       if (isInScope(row)) {
-        if (!row.folderId && selection.folders.some((option) => option.id === suggestion.folderId)) row.folderId = suggestion.folderId;
+        if (!row.folderId && !row.newFolder && input[suggestion.index].folderEligible) {
+          Object.assign(row, batchStageAiFolderPlacement(row.groupId, suggestion, selection));
+        }
         if (!row.series && input[suggestion.index].seriesEligible !== false) row.series = resolveSeries(suggestion);
       }
       row.tagIds = [...new Set([...row.tagIds, ...(suggestion.tagIds || []).filter((id) => selection.tags.some((tag) => tag.id === id))])];
@@ -997,6 +1050,7 @@ async function batchStageSuggest(s, refresh, {offerPreview = false, wholeBatch =
     s.busy = false;
     s.abort = null;
     s.aiAction = null;
+    s.aiStreaming = false;
     if (batchStageImportViewIsCurrent(s, "batch-import-review")) refresh(controller.signal.aborted ? "suggestions" : undefined);
   }
 }
@@ -1009,25 +1063,39 @@ async function batchStageCommit(s, mode, refresh) {
   if (!rows.length) return;
   const reviewCount = rows.filter((r) => r.review || r.duplicate).length;
   const pending = s.pendingText.length + s.pendingJson.length;
-  const ok = await msConfirm(`将追加 ${rows.length} 条剧场，不覆盖已有内容。${reviewCount ? `\n其中 ${reviewCount} 条待检查或疑似重复。` : ""}${pending ? `\n另有 ${pending} 份来源待处理，不会写入。` : ""}${rows.length < s.rows.length ? "\n其余条目仍留在预览。" : ""}`, {title: mode === "confirmed" ? "导入已确认的剧场" : "导入已选剧场", okText: "确认写入"});
+  const folderNote = rows.some((row) => row.newFolder) ? "\n会按所选条目的建议创建子文件夹，同一分组下的同名文件夹会复用。" : "";
+  const ok = await msConfirm(`将追加 ${rows.length} 条剧场，不覆盖已有内容。${folderNote}${reviewCount ? `\n其中 ${reviewCount} 条待检查或疑似重复。` : ""}${pending ? `\n另有 ${pending} 份来源待处理，不会写入。` : ""}${rows.length < s.rows.length ? "\n其余条目仍留在预览。" : ""}`, {title: mode === "confirmed" ? "导入已确认的剧场" : "导入已选剧场", okText: "确认写入"});
   if (!ok || s.busy || s.pendingCommit || !batchStageImportViewIsCurrent(s, "batch-import-review")) return;
   if (!batchStageIsWritable()) return toast("error", "剧场库暂不可写，未导入");
   for (const row of rows) {
     if (row.groupId && row.groupId !== "_new" && !getGroup(row.groupId)) return toast("error", "有剧场的目标分组已不存在，请先修改归属");
     if (row.folderId && !getSubGroup(row.groupId, row.folderId)) return toast("error", "有剧场的目标文件夹已不存在，请先修改归属");
+    if (row.newFolder && (!row.groupId || row.folderId || !batchStageAiNewFolderName(row.newFolder))) {
+      return toast("error", "有剧场的待建文件夹无效，请先修改归属");
+    }
     if (row.tagIds.some((tagId) => !getTag(tagId))) return toast("error", "有剧场的目标标签已不存在，请先修改标签");
   }
   const needsGroup = rows.some((r) => r.groupId === "_new");
   if (needsGroup && !s.newGroupName.trim()) return toast("warning", "请输入新分组名称");
   const newGroup = needsGroup ? createGroup(s.newGroupName.trim(), {deferSave: true}) : null;
   for (const row of rows) {
+    const groupId = row.groupId === "_new" ? newGroup.id : row.groupId;
+    const folder = row.newFolder && stageResolveNamedFolder(getGroup(groupId), row.newFolder);
     createPrompt({title: row.title.trim() || "未命名", content: row.content, author: row.author, series: row.series, character: row.character,
-      groupId: row.groupId === "_new" ? newGroup.id : row.groupId, subGroupId: row.folderId, tags: [...row.tagIds]}, {deferSave: true});
+      groupId, subGroupId: folder?.id || row.folderId, tags: [...row.tagIds]}, {deferSave: true});
   }
   if (newGroup) {
     s.rows.forEach((r) => { if (r.groupId === "_new") r.groupId = newGroup.id; });
     if (s.targetGroupId === "_new") s.targetGroupId = newGroup.id;
     s.newGroupName = "";
+  }
+  for (const row of s.rows) {
+    if (!row.newFolder) continue;
+    const existing = stageFindNamedFolder(row.groupId && getGroup(row.groupId), row.newFolder);
+    if (existing) {
+      row.folderId = existing.id;
+      delete row.newFolder;
+    }
   }
   saveData();
   s.pendingCommit = {rowIds: new Set(rows.map((r) => r.id)), sequence: _stageDirty};
@@ -1194,10 +1262,11 @@ function renderBatchStageDetail(v) {
   const group = row.groupId === "_new" ? pendingGroup : row.groupId ? getGroup(row.groupId) : null;
   const folder = group && group !== pendingGroup && row.folderId ? getSubGroup(group.id, row.folderId) : null;
   const groupName = group?.name || (row.groupId ? "分组已不存在" : "未分组");
+  const proposedFolder = batchStageDraftFolderLabel(row);
   const chip = (icon, name, color) => buildPvChip(icon, name, escAttr(batchStageDetailColor(color)));
   const seriesName = formatStageSeriesName(row.series);
   const meta = chip("fa-folder", groupName, group?.color) +
-    (folder ? chip("fa-folder-open", folder.name, folder.color) : "") +
+    (folder ? chip("fa-folder-open", folder.name, folder.color) : proposedFolder ? `<span class="ms-bi-new-folder">${chip("fa-folder-plus", proposedFolder)}</span>` : "") +
     (seriesName ? chip("fa-layer-group", seriesName, "var(--ms-accent)") : "");
   const position = `${index + 1}/${rows.length}`;
   const prev = rows[index - 1];
@@ -1205,7 +1274,7 @@ function renderBatchStageDetail(v) {
   const navButton = (action, label, icon, enabled) =>
     `<button type="button" class="ms-hbtn" data-batch-detail="${action}" title="${label}" aria-label="${label}"${enabled ? "" : ' disabled style="opacity:0.2;"'}><i class="fa-solid ${icon}" aria-hidden="true"></i></button>`;
   $toolbar.html(`<button type="button" class="ms-hbtn" id="ms-go-back" title="返回列表" aria-label="返回列表"><i class="fa-solid fa-angle-left" aria-hidden="true"></i></button>
-    <div class="ms-pv-meta ms-bi-detail-meta" title="${escAttr([groupName, folder?.name, seriesName].filter(Boolean).join(" / "))}">${meta}</div>
+    <div class="ms-pv-meta ms-bi-detail-meta" title="${escAttr([groupName, folder?.name || proposedFolder, seriesName].filter(Boolean).join(" / "))}">${meta}</div>
     <span style="font-size:10px;color:var(--SmartThemeQuoteColor,#666);flex-shrink:0;white-space:nowrap;">${position}</span>
     ${navButton("prev", "上一条", "fa-angle-up", prev)}${navButton("next", "下一条", "fa-angle-down", next)}`);
   const tagChips = sortTagIds(row.tagIds || []).map((id) => {
@@ -1222,6 +1291,7 @@ function renderBatchStageDetail(v) {
   $body.html(`
     <div class="ms-preview-actions ms-bi-preview-actions">
       <button type="button" class="ms-pa" data-batch-detail="edit"><i class="fa-solid fa-pen" aria-hidden="true"></i>编辑</button>
+      ${row.newFolder ? '<button type="button" class="ms-pa" data-batch-detail="remove-folder"><i class="fa-solid fa-folder-minus" aria-hidden="true"></i>取消文件夹建议</button>' : ""}
       ${canRestoreOriginal ? '<button type="button" class="ms-pa" data-batch-detail="restore-original"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i>恢复原文</button>' : ""}
       ${next ? '<button type="button" class="ms-pa" data-batch-detail="merge"><i class="fa-solid fa-link" aria-hidden="true"></i>与下一条合并</button>' : ""}
       <button type="button" class="ms-pa" data-batch-detail="include" title="${row.include ? "从本次导入中排除此条" : "在本次导入中保留此条"}"${mayToggleInclude ? "" : ' disabled style="opacity:.5;"'}><i class="fa-solid ${row.include ? "fa-minus" : "fa-plus"}" aria-hidden="true"></i>${row.include ? "排除此条" : "纳入导入"}</button>
@@ -1251,6 +1321,11 @@ function renderBatchStageDetail(v) {
   $toolbar.on("click.ms", '[data-batch-detail="next"]', () => goTo(next));
   $body.on("click.ms", '[data-batch-detail="edit"]', function () {
     v.editing = true;
+    render();
+  });
+  $body.on("click.ms", '[data-batch-detail="remove-folder"]', () => {
+    delete row.newFolder;
+    row.confirmed = false;
     render();
   });
   $body.on("click.ms", '[data-batch-detail="restore-original"]', async function () {
@@ -1346,6 +1421,10 @@ function batchStageDetailSaveFields(session, row, form, initial) {
   const folder = form.groupId && form.groupId !== "_new" && form.subGroupId &&
     getSubGroup(form.groupId, form.subGroupId) ? form.subGroupId : null;
   if ((row.folderId || null) !== folder) update("folderId", folder);
+  if (row.newFolder && (form.groupId !== initial.groupId || folder)) {
+    delete row.newFolder;
+    changed = true;
+  }
   const sameTags = form.tags.length === initial.tags.length && initial.tags.every((id) => form.tags.includes(id));
   if (!sameTags) update("tagIds", [...form.tags]);
   if (form.character !== initial.character) update("character", form.character);
@@ -1375,7 +1454,8 @@ function renderBatchStageDetailEditor(v, row, pendingGroup, notices) {
       subGroupId: row.groupId === "_new" ? null : row.folderId || null,
       author: row.author, series: row.series, character: row.character, tags: row.tagIds,
     },
-    pendingGroup, notices, renderMarkdown: renderBatchStageDraftMarkdown,
+    pendingGroup, notices: notices + (row.newFolder ? `<div class="ms-char-count" style="padding:4px 14px;text-align:left;">建议文件夹：${esc(batchStageDraftFolderLabel(row))}。更改归属会清除此建议。</div>` : ""),
+    renderMarkdown: renderBatchStageDraftMarkdown,
     onCancel: finish,
     onSave(form, initial) {
       batchStageDetailSaveFields(session, row, form, initial);
@@ -1409,6 +1489,7 @@ function renderBatchStageDetailEditor(v, row, pendingGroup, notices) {
       do id = "r" + session.nextRowId++; while (ids.has(id));
       const splitRow = {
         id, title: "", content: row.content.slice(rawAt), groupId: row.groupId, folderId: row.folderId,
+        ...(row.newFolder ? {newFolder: row.newFolder} : {}),
         tagIds: [...(row.tagIds || [])], author: row.author || "", series: row.series || "", character: row.character || "",
         include: false, confirmed: false, review: "missing-title", source: row.source,
       };
