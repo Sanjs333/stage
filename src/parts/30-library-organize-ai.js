@@ -182,7 +182,6 @@ function runStageLibraryOrganize(plan, options = {}) {
       if (suggestion.rewriteIncomplete) errors.push({ rowIndex: index, code: "rewrite-incomplete" });
     }
     if (unexpected) errors.push({ rowIndex: null, code: "unexpected-row" });
-    return { suggestions, errors, ...(result.issue ? { issue: result.issue } : {}),
-      ...(result.requestError ? { requestError: result.requestError } : {}) };
+    return { suggestions, errors, ...(result.issue ? result : {}) };
   });
 }

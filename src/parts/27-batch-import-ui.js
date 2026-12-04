@@ -330,7 +330,7 @@ function bindBatchStageTargetPicker($p, $b, v) {
 function renderBatchStageFileSelection(s, busy) {
   if (!s.files.length) return "";
   return `<div class="ms-imp-preview-title" id="ms-batch-file-count">已选 ${s.files.length} 个文件</div>
-    <ul class="ms-imp-preview-list" aria-labelledby="ms-batch-file-count">${s.files.map((file, i) => {
+    <ul class="ms-imp-preview-list ms-page-list" aria-labelledby="ms-batch-file-count">${s.files.map((file, i) => {
       const name = batchStageDisplayName(file.name);
       return `<li><i class="fa-solid fa-file-lines" aria-hidden="true"></i><div class="ms-bi-file-name" title="${escAttr(name)}">${esc(name)}</div>
         <button type="button" class="ms-card-qbtn" data-batch-remove-file="${i}" title="从列表移除" aria-label="移除 ${escAttr(name)}"${busy}><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></li>`;
@@ -374,6 +374,7 @@ function renderBatchStageInput(v) {
   const s = v.session ||= newBatchStageSession();
   const $p = setupPage("批量导入");
   const $b = $p.find("#ms-body");
+  const $footer = $p.find("#ms-footer");
   const busy = s.busy ? " disabled" : "";
   $b.html(`<div class="ms-bi-form ms-bi-input">
     <div class="ms-set-seg" role="tablist" aria-label="导入来源">
@@ -386,12 +387,11 @@ function renderBatchStageInput(v) {
     ${_msSetRow({id: "ms-batch-format-help", act: "batch-format-help", icon: "fa-file-lines", title: "可选整理格式", focusable: true})}
     <div class="ms-form" id="ms-batch-source-panel" role="tabpanel" aria-labelledby="ms-batch-mode-${s.mode}">
       ${s.mode === "paste" ? `<div class="ms-field"><label for="ms-batch-paste">剧场文本</label><textarea id="ms-batch-paste" rows="6" placeholder="粘贴一条或多条剧场"${busy}></textarea></div>` : renderBatchStageFileField(s, busy)}
-      ${s.busy ? renderBatchStageReadProgress(s.readProgress) : ""}
-      <div class="ms-form-btns">${s.busy ? '<button type="button" class="ms-tbtn" id="ms-batch-cancel-read">取消</button>' : '<button type="button" class="ms-tbtn primary" id="ms-batch-read"><i class="fa-solid fa-eye" aria-hidden="true"></i> 生成预览</button>'}</div>
     </div>
   </div>`);
   $b.find("#ms-batch-paste").val(s.paste);
-  $p.find("#ms-footer").hide();
+  $footer.html(`${s.busy ? renderBatchStageReadProgress(s.readProgress) : ""}
+    <div class="ms-form-btns ms-bi-footer-actions">${s.busy ? '<button type="button" class="ms-tbtn" id="ms-batch-cancel-read">取消</button>' : '<button type="button" class="ms-tbtn primary" id="ms-batch-read"><i class="fa-solid fa-eye" aria-hidden="true"></i> 生成预览</button>'}</div>`).show();
   bindAllEvents();
   _msBindSetRows($p);
   bindBatchStageTargetPicker($p, $b, v);
@@ -424,8 +424,8 @@ function renderBatchStageInput(v) {
     const selector = s.files.length ? `[data-batch-remove-file="${Math.min(index, s.files.length - 1)}"]` : "#ms-batch-file-picker";
     $b.find(selector)[0]?.focus();
   });
-  $b.on("click.ms", "#ms-batch-cancel-read", () => s.abort?.abort());
-  $b.on("click.ms", "#ms-batch-read", async function () {
+  $footer.on("click.ms", "#ms-batch-cancel-read", () => s.abort?.abort());
+  $footer.on("click.ms", "#ms-batch-read", async function () {
     if (s.busy) return;
     if (s.targetGroupId === "_new" && !s.newGroupName.trim()) return toast("warning", "请输入新分组名称");
     if (s.mode === "file" && !s.files.length) return toast("warning", "请先添加文件");
@@ -440,16 +440,16 @@ function renderBatchStageInput(v) {
       const previous = s.readProgress;
       s.readProgress = {text, percent};
       if (!isCurrent()) return;
-      if (text !== previous?.text) $b.find("#ms-batch-read-progress").text(text);
+      if (text !== previous?.text) $footer.find("#ms-batch-read-progress").text(text);
       if (percent === previous?.percent) return;
-      const $bar = $b.find("#ms-batch-read-bar");
+      const $bar = $footer.find("#ms-batch-read-bar");
       if (percent === undefined) $bar.removeAttr("value");
       else $bar.attr("value", percent);
-      $b.find("#ms-batch-read-percent").text(percent === undefined ? "" : `${percent}%`);
+      $footer.find("#ms-batch-read-percent").text(percent === undefined ? "" : `${percent}%`);
     };
     try {
       renderBatchStageInput(v);
-      $b.find("#ms-batch-cancel-read")[0]?.focus({ preventScroll: true });
+      $footer.find("#ms-batch-cancel-read")[0]?.focus({ preventScroll: true });
       const result = s.mode === "file" ? await readBatchStageFiles(s.files, { signal, onProgress({stage, name, index, total, percent}) {
         const label = stage === "docx" ? "正在解压 DOCX 正文" : stage === "docx-text" ? "正在提取 DOCX 文字" :
           stage === "zip" ? "正在解压 ZIP" : "正在读取文件";
@@ -484,7 +484,7 @@ function renderBatchStageInput(v) {
       s.readProgress = null;
       if (isCurrent()) {
         renderBatchStageInput(v);
-        if (signal.aborted) $b.find("#ms-batch-read")[0]?.focus({ preventScroll: true });
+        if (signal.aborted) $footer.find("#ms-batch-read")[0]?.focus({ preventScroll: true });
       }
     }
   });
@@ -622,11 +622,12 @@ function renderBatchStageReview(v) {
         ${[["all", "全部"], ["review", "待检查"], ["confirmed", "已确认"]].map(([key, label]) => `<button type="button" class="ms-tbtn${s.filter === key ? " active" : ""}" data-batch-filter="${key}" aria-pressed="${s.filter === key}"${retryBusy}>${label}</button>`).join("")}
         <button type="button" class="ms-tbtn" id="ms-batch-select-ready"${busy}>选中正常条目</button><button type="button" class="ms-tbtn" id="ms-batch-clear-select"${busy}>取消全选</button>
         <button type="button" class="ms-tbtn" id="ms-batch-move"${busy || (!count.selected.length ? " disabled" : "")}><i class="fa-solid fa-folder-open" aria-hidden="true"></i> 移动已选</button></div>` : ""}
-    ${localSuggestions || s.pendingText.length || suggestionsActive ? _msSetRow({id: "ms-batch-request-suggestions", act: "batch-suggestions",
+    ${localSuggestions || s.pendingText.length || s.pendingJson.length || suggestionsActive ? _msSetRow({id: "ms-batch-request-suggestions", act: "batch-suggestions",
       icon: suggestionsActive ? "fa-stop" : "fa-wand-magic-sparkles", title: suggestionsActive ? "停止整理" : "AI 整理这一批",
-      desc: s.pendingText.length ? `识别 ${s.pendingText.length} 份文本，可同时整理已映射或已识别的条目` : "整理本批已选条目，也可补标题",
+      desc: s.pendingJson.length && !suggestionsActive ? "先确认如何处理尚未映射的 JSON，再开始整理" :
+         s.pendingText.length ? `识别 ${s.pendingText.length} 份文本，可同时整理已映射或已识别的条目` : "整理本批已选条目，也可补标题",
       chevron: !suggestionsActive, focusable: suggestionsActive || !busy}) : ""}
-    <div class="ms-import-opt-desc${s.aiStreaming ? " ms-ai-stream-status" : ""}" id="ms-batch-progress"${s.aiStreaming ? "" : ' aria-live="polite"'}>${s.aiStreaming ? `<i class="fa-solid fa-wave-square" aria-hidden="true"></i> <span id="ms-batch-stream-text">${esc(s.progress || "")}</span>` : esc(s.progress || "")}</div>
+    <div class="ms-import-opt-desc${s.aiStreaming ? " ms-ai-stream-status" : ""}" id="ms-batch-progress"${s.aiStreaming ? "" : ' aria-live="polite"'}>${s.aiStreaming ? `<i class="fa-solid fa-wave-square" aria-hidden="true"></i> <span id="ms-batch-stream-text">${esc(s.progress || "")}</span>` : esc(s.progress || "") + renderStageAiResponseButton(s.aiFailureResponse)}</div>
     ${s.pendingCommit ? `<div><div class="ms-imp-preview-title">${s.busy ? "正在保存剧场库…" : "尚未确认保存成功"}</div>${s.busy ? "" : '<div class="ms-import-opt-desc">不会重复添加这些条目，可重试保存。</div><div class="ms-form-row ms-bi-option-actions"><button type="button" class="ms-tbtn primary" id="ms-batch-retry-save">重试保存</button></div>'}</div>` : ""}
   </div>
   ${pageRows.length ? pageRows.map((row) => batchStageRenderRow(s, row, busy)).join("") : s.rows.length ? '<div class="ms-empty">没有符合筛选的条目</div>' : !s.pendingText.length && !s.pendingJson.length ? '<div class="ms-empty"><i class="fa-solid fa-file-circle-exclamation" aria-hidden="true"></i>没有可预览的剧场</div>' : ""}
@@ -657,6 +658,7 @@ function renderBatchStageReview(v) {
     const row = sequential ? s.rows.find((r) => !r.confirmed && !r.skipped) : s.rows.find((r) => r.id === this.dataset.batchPreview);
     if (row) navigateTo({name: "batch-import-detail", session: s, rowId: row.id, sequential});
   });
+  $b.on("click.ms", ".ms-ai-response-btn", () => showStageAiResponse(s.aiFailureResponse));
   $b.on("click.ms", "#ms-batch-map", () => {
     if (s.busy || s.pendingCommit || s.aiConfirmOpen) return;
     if (s.pendingJson.length) navigateTo({name: "batch-import-json", session: s});
@@ -784,7 +786,7 @@ function renderBatchStageAiTags(tags, prefs) {
   if (!total) return row;
   return row + `<div id="ms-batch-ai-tag-panel" class="ms-bi-ai-tag-panel" hidden>
     <div class="ms-bi-ai-tag-tools"><button type="button" class="ms-tbtn" data-batch-ai-tags="all">全选</button><button type="button" class="ms-tbtn" data-batch-ai-tags="none">清空</button></div>
-    <div class="ms-tag-row ms-bi-ai-tag-list" role="group" aria-label="选择要发送的标签">${tags.map(({name}, i) => `<label class="ms-tag-toggle ms-bi-ai-tag">
+    <div class="ms-tag-row ms-bi-ai-tag-list ms-page-list" role="group" aria-label="选择要发送的标签">${tags.map(({name}, i) => `<label class="ms-tag-toggle ms-bi-ai-tag">
       <input type="checkbox" id="ms-batch-ai-tag-${i}"${selected[i] ? " checked" : ""}><i class="fa-solid fa-check" aria-hidden="true"></i><span>${esc(name)}</span></label>`).join("")}</div>
   </div>`;
 }
@@ -829,12 +831,12 @@ function confirmBatchStageAi({recognize = false, offerPreview = false, batch, gr
   const message = recognize ? "待识别的内容会发送给酒馆当前连接的API模型，由AI辅助整理。" :
     (offerPreview ? "已识别出剧场条目，可以直接预览。" : "") + "开始整理后，内容会发送给酒馆当前连接的API模型。";
   return showModal({
-    title: batch ? "AI 整理这一批" : recognize ? "用 AI 识别标题和正文？" : "AI 整理建议", iconType: "question", cancelValue: null, submitOnEnter: false,
+    title: batch ? "AI 整理这一批" : recognize ? "用 AI 识别标题和正文？" : "AI 整理建议", iconType: "question", cancelValue: null,
     body: `<div class="ms-modal-message">${message}</div>${batch ? `<div class="ms-import-opt-desc">${[
       batch.sources ? `识别 ${batch.sources} 份文本` : "",
       batch.rows ? `按所选选项整理最多 ${batch.rows} 条已有草稿` : "",
     ].filter(Boolean).join("，")}。同一次请求返回。</div>${batch.pendingJson ?
-      `<div class="ms-import-opt-desc">${batch.pendingJson} 份 JSON 尚未映射，不会随本次发送。若要一起整理，请先完成映射。</div>` : ""}` : ""}
+      `<div class="ms-import-opt-desc">${batch.pendingJson} 份 JSON 尚未映射，不会随本次发送，仍留在导入预览中。</div>` : ""}` : ""}
       ${renderStageAiOrganizeOptions(prefix, switches, choices.tags)}
       <div class="ms-field ms-bi-ai-notes"><label for="ms-batch-ai-notes">对剧场内容的额外整理要求（可选）</label>
         <div class="ms-import-opt-desc" id="ms-batch-ai-notes-help">注意：填写此项时，模型会改写剧场提示词内容。留空则保留原文。</div>
@@ -873,6 +875,36 @@ function batchStageAiFailureMessage(issue, requestError) {
   return "AI 返回的结果无法读取。";
 }
 
+function renderStageAiResponseButton(response) {
+  return response ? ' <button type="button" class="ms-tbtn ms-ai-response-btn" title="查看 AI 原始返回" aria-label="查看 AI 原始返回"><i class="fa-solid fa-file-code" aria-hidden="true"></i></button>' : "";
+}
+
+function showStageAiResponse(response) {
+  if (!response) return;
+  const {text, partial} = response;
+  const hasText = text.length > 0;
+  return showModal({
+    title: "AI 原始返回", icon: "fa-file-code", modalStyle: "width:min(680px,100%);",
+    body: `<div class="ms-modal-message">${hasText ? (partial ?
+      "没有收到完整回复。以下是本次已收到的全部流式文本。" :
+      "以下是模型返回的完整原文，未截断或重新格式化。") : "本次请求没有返回可查看的文本。"}</div>${hasText ?
+      '<pre class="ms-ai-response-text" tabindex="0" aria-label="AI 返回原文"></pre>' : ""}`,
+    onShow: ($modal) => $modal.find(".ms-ai-response-text").text(text),
+    buttons: [
+      {text: "关闭"},
+      ...hasText ? [{text: "复制原文", cls: "primary", action: async () => {
+        try {
+          await copyToClipboard(text);
+          toast("success", "已复制 AI 返回原文");
+        } catch (_) {
+          toast("error", "复制失败，可手动选择原文复制");
+        }
+        return false;
+      }}] : [],
+    ],
+  });
+}
+
 function batchStageAiStreamProgress(s, signal) {
   let updated = -Infinity;
   return (partial) => {
@@ -905,10 +937,11 @@ async function batchStageRecognizeSources(s, sources, refresh) {
   s.abort = controller;
   s.aiAction = action;
   s.aiStreaming = selection.stream;
+  s.aiFailureResponse = null;
   s.progress = s.aiStreaming ? "流式接收中 · 等待首段数据…" : "正在识别…";
   refresh(action);
   try {
-    const {sources: results, issue, requestError} = await runBatchStageRecognition(selection.plan, {
+    const {sources: results, issue, requestError, response} = await runBatchStageRecognition(selection.plan, {
       signal: controller.signal, stream: selection.stream, onStream: batchStageAiStreamProgress(s, controller.signal),
     });
     if (controller.signal.aborted) {
@@ -917,6 +950,7 @@ async function batchStageRecognizeSources(s, sources, refresh) {
     }
     if (issue) {
       s.progress = batchStageAiFailureMessage(issue, requestError);
+      s.aiFailureResponse = response;
       return;
     }
     const {metadataIncomplete, rewriteIncomplete} = batchStageApplyRecognized(s, sources, results, groupId, selection);
@@ -972,7 +1006,33 @@ function batchStageReplaceAiReview(s, oldRow, results, aiOptions) {
 }
 
 async function batchStageSuggest(s, refresh, {offerPreview = false, wholeBatch = false} = {}) {
-  if (s.busy || s.pendingCommit || s.aiConfirmOpen) return;
+  if (s.busy || s.pendingCommit || s.aiConfirmOpen || !batchStageImportViewIsCurrent(s, "batch-import-review")) return;
+  if (wholeBatch && s.pendingJson.length) {
+    const review = currentView();
+    const canSkip = batchStageLocalSuggestions(s, batchStageCounts(s).selected, !!s.pendingText.length);
+    let next;
+    s.aiConfirmOpen = true;
+    try {
+      next = await showModal({
+        title: "整理前：映射 JSON 字段", icon: "fa-file-code", cancelValue: null,
+        body: `<div class="ms-modal-message">还有 ${s.pendingJson.length} 份 JSON 未映射。请先指定正文、标题等字段，再把这些条目与本批其他文件一起整理。</div>
+          <div class="ms-import-opt-desc">映射在本地完成，不会向 AI 发送请求。${canSkip ? "也可以仅整理其余内容，未映射的文件仍留在预览中。" : ""}</div>`,
+        buttons: [
+          {text: "取消", value: null},
+          ...canSkip ? [{text: "仅整理其余内容", value: "skip"}] : [],
+          {text: "先去映射", value: "map", cls: "primary", primary: true},
+        ],
+      });
+    } finally { s.aiConfirmOpen = false; }
+    if (currentView() !== review || s.busy || s.pendingCommit) return;
+    if (next === "map") {
+      navigateTo({name: "batch-import-json", session: s, resumeAi: () => {
+        if (currentView() === review && !s.pendingJson.length) void batchStageSuggest(s, refresh, {wholeBatch: true});
+      }});
+      return;
+    }
+    if (next !== "skip") return;
+  }
   const sources = wholeBatch ? [...s.pendingText] : [];
   const local = batchStageLocalSuggestions(s, batchStageCounts(s).selected, !!sources.length);
   if (!local) return;
@@ -996,10 +1056,11 @@ async function batchStageSuggest(s, refresh, {offerPreview = false, wholeBatch =
   s.abort = controller;
   s.aiAction = "suggestions";
   s.aiStreaming = selection.stream;
+  s.aiFailureResponse = null;
   s.progress = s.aiStreaming ? "流式接收中 · 等待首段数据…" : sources.length ? "正在识别和整理…" : "正在获取整理建议…";
   refresh("suggestions");
   try {
-    const {suggestions, errors, sources: results, issue, requestError} = await runBatchStageImport(selection.plan, {
+    const {suggestions, errors, sources: results, issue, requestError, response} = await runBatchStageImport(selection.plan, {
       signal: controller.signal, stream: selection.stream, onStream: batchStageAiStreamProgress(s, controller.signal),
     });
     if (controller.signal.aborted) {
@@ -1008,6 +1069,7 @@ async function batchStageSuggest(s, refresh, {offerPreview = false, wholeBatch =
     }
     if (issue) {
       s.progress = batchStageAiFailureMessage(issue, requestError);
+      s.aiFailureResponse = response;
       return;
     }
     const rewrittenRows = [];

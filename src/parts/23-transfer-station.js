@@ -7,6 +7,7 @@ var _tsToken = "";
 var _tsOrigin = "";
 var _tsHostWindow = null;
 var _tsWindowHandler = null;
+var _tsStopViewportFit = null;
 var _tsCloseTimer = null;
 
 function _tsEffectiveUrl() {
@@ -625,7 +626,32 @@ async function _tsReceiveWorldBook(payload) {
   };
 }
 
+function _tsFitOverlayToViewport(overlay, hostWindow) {
+  var viewport = hostWindow.visualViewport;
+  if (!viewport) return null;
+
+  function fit() {
+    // The iframe should use the actually visible area, not the layout viewport under the keyboard.
+    if (!(viewport.width > 0 && viewport.height > 0)) return;
+    overlay.style.inset = viewport.offsetTop + "px auto auto " + viewport.offsetLeft + "px";
+    overlay.style.width = viewport.width + "px";
+    overlay.style.height = viewport.height + "px";
+  }
+
+  viewport.addEventListener("resize", fit);
+  viewport.addEventListener("scroll", fit);
+  fit();
+  return function () {
+    viewport.removeEventListener("resize", fit);
+    viewport.removeEventListener("scroll", fit);
+  };
+}
+
 function closeTransferStation() {
+  if (_tsStopViewportFit) {
+    _tsStopViewportFit();
+    _tsStopViewportFit = null;
+  }
   if (_tsCloseTimer) {
     clearTimeout(_tsCloseTimer);
     _tsCloseTimer = null;
@@ -814,14 +840,14 @@ function openTransferStation() {
   overlay.id = "ms-transfer-station-overlay";
   overlay.style.cssText =
     "position:fixed;inset:0;z-index:2147483646;background:#10100f;" +
-    "display:block;width:100vw;height:100vh;overflow:hidden;";
+    "display:block;box-sizing:border-box;overflow:hidden;";
 
   var frame = hostDocument.createElement("iframe");
   frame.title = "格式转换台";
   frame.src = parsed.href;
   frame.allow = "clipboard-read; clipboard-write";
   frame.style.cssText =
-    "display:block;width:100%;height:100%;border:0;background:#10100f;";
+    "display:block;box-sizing:border-box;width:100%;height:100%;border:0;background:#10100f;";
 
   var closeButton = hostDocument.createElement("button");
   closeButton.type = "button";
@@ -855,6 +881,7 @@ function openTransferStation() {
     hostWindow._msTransferStationCleanup = closeTransferStation;
   } catch (e) {}
   hostDocument.body.appendChild(overlay);
+  _tsStopViewportFit = _tsFitOverlayToViewport(overlay, hostWindow);
 }
 
 function _tsDedupePrompts(list) {

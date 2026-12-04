@@ -521,6 +521,40 @@ function watchStageOverlayLayout(panel, overlay, layout, content) {
   return update;
 }
 
+function getTopStageDialog(panel) {
+  const dialogs = panel.querySelectorAll(":scope > .ms-modal-overlay > .ms-modal");
+  return dialogs[dialogs.length - 1] || panel.querySelector(":scope > .ms-fs-editor-overlay");
+}
+
+function canFocusStageControl(el) {
+  return el instanceof HTMLElement && el.isConnected &&
+    !el.matches(":disabled") && !el.closest("[inert]") &&
+    el.getClientRects().length > 0 && getComputedStyle(el).visibility === "visible";
+}
+
+function keepStageDialogTab(e, dialog) {
+  const items = Array.from(dialog.querySelectorAll(
+    "button, input:not([type=hidden]), select, textarea, a[href], summary, [tabindex], [contenteditable=true]",
+  )).filter((el) => el.tabIndex >= 0 && canFocusStageControl(el));
+  const index = items.indexOf(document.activeElement);
+  if (index < 0 || (e.shiftKey ? index === 0 : index === items.length - 1)) {
+    e.preventDefault();
+    const next = items[e.shiftKey ? items.length - 1 : 0];
+    if (next) next.focus();
+    else dialog.focus({ preventScroll: true });
+  }
+  e.stopImmediatePropagation();
+}
+
+function restoreStageDialogFocus(panel, previous) {
+  const top = getTopStageDialog(panel);
+  if ((!top || top.contains(previous)) && canFocusStageControl(previous)) {
+    previous.focus({ preventScroll: true });
+  } else if (top) {
+    top.focus({ preventScroll: true });
+  }
+}
+
 function showModal(opts) {
   return new Promise(function (resolve) {
     var $p = $("#" + PANEL_ID);
@@ -528,11 +562,10 @@ function showModal(opts) {
       resolve(opts.cancelValue !== undefined ? opts.cancelValue : null);
       return;
     }
-    var didExpandForModal = false;
-    var savedPosForModal = null;
+    const panel = $p[0];
+    const previousFocus = document.activeElement;
     var fitPanel = !$p.hasClass("ms-collapsed");
     function expandPanelForModal() {
-      if (didExpandForModal) return;
       if (
         $p.hasClass("ms-panel-fullscreen") ||
         $p.hasClass("ms-modal-expand-mode") ||
@@ -543,11 +576,11 @@ function showModal(opts) {
         return;
       if ($p[0].getAttribute("data-ms-kb") === "2")
         clearPanelSoftKeyboardClamp($p[0]);
-      savedPosForModal = {
+      $p.data("ms-modal-saved-pos", {
         left: $p[0].style.getPropertyValue("left"),
         top: $p[0].style.getPropertyValue("top"),
         transform: $p[0].style.getPropertyValue("transform"),
-      };
+      });
       $p[0].style.removeProperty("left");
       $p[0].style.removeProperty("top");
       $p[0].style.removeProperty("transform");
@@ -557,7 +590,6 @@ function showModal(opts) {
       $p[0].style.removeProperty("max-height");
       $p[0].style.removeProperty("zoom");
       $p.addClass("ms-modal-expand-mode");
-      didExpandForModal = true;
       if (setupKeyboardAdapt.refresh) {
         setTimeout(setupKeyboardAdapt.refresh, 50);
       }
@@ -597,7 +629,7 @@ function showModal(opts) {
     var footerHtml = buttons.length ? '<div class="ms-modal-footer">' : "";
     buttons.forEach(function (btn, i) {
       footerHtml +=
-        '<button class="ms-modal-btn ' +
+        '<button type="button" class="ms-modal-btn ' +
         (btn.cls || "") +
         '" data-modal-btn="' +
         i +
@@ -609,7 +641,8 @@ function showModal(opts) {
     var html =
       '<div class="ms-modal-overlay' +
       (fitPanel ? " ms-fit-panel" : "") +
-      '"><div class="ms-modal" style="' +
+      '"><div class="ms-modal" role="dialog" aria-modal="true" tabindex="-1" aria-label="' +
+      escAttr(opts.title || "对话框") + '" style="' +
       (opts.modalStyle || "") +
       '">' +
       headerHtml +
@@ -618,69 +651,62 @@ function showModal(opts) {
       "</div></div>";
     $p.append(html);
     var $overlay = $p.find(".ms-modal-overlay").last();
+    const overlay = $overlay[0];
+    const dialog = overlay.querySelector(".ms-modal");
+    const isTop = () => getTopStageDialog(panel) === dialog;
+    dialog.focus({ preventScroll: true });
     if (typeof opts.body === "function") {
       $overlay.find(".ms-modal-body").html(opts.body($overlay));
     }
     let fitModalLayout;
     if (fitPanel) {
-      const panel = $p[0];
-      const overlay = $overlay[0];
-      const modal = overlay.querySelector(".ms-modal");
-      const body = modal.querySelector(".ms-modal-body");
+      const body = dialog.querySelector(".ms-modal-body");
       fitModalLayout = watchStageOverlayLayout(panel, overlay, () => {
-        if (overlay.matches(":has(~ .ms-modal-overlay)")) return;
+        if (!isTop()) return;
         const scrollTop = body.scrollTop;
         overlay.classList.add("ms-measuring");
-        const height = modal.offsetHeight + 24 + panel.offsetHeight - panel.clientHeight;
+        const height = dialog.offsetHeight + 24 + panel.offsetHeight - panel.clientHeight;
         overlay.classList.remove("ms-measuring");
         fitStageFloatingOverlay(panel, height, true);
         if (scrollTop) body.scrollTop = scrollTop;
-      }, modal);
+      }, dialog);
     }
-    setTimeout(function () {
-      $overlay.addClass("visible");
-    }, 20);
     var closed = false;
+    setTimeout(function () {
+      if (!closed) $overlay.addClass("visible");
+    }, 20);
     function close(result) {
       if (closed) return;
       closed = true;
-      $overlay.removeClass("visible");
-      document.removeEventListener("keydown", keyHandler, true);
+      $overlay.removeClass("visible").attr("data-ms-dialog-closing", "");
       setTimeout(function () {
+        const wasTop = isTop();
+        document.removeEventListener("keydown", keyHandler, true);
         $overlay.remove();
-        if (didExpandForModal) {
+        const savedPosForModal = $p.data("ms-modal-saved-pos");
+        if (savedPosForModal && !$p.find(".ms-modal-overlay").length) {
+          $p.removeData("ms-modal-saved-pos");
           $p.removeClass("ms-modal-expand-mode");
-          if (savedPosForModal) {
-            if (savedPosForModal.left)
-              $p[0].style.setProperty(
-                "left",
-                savedPosForModal.left,
-                "important",
-              );
-            if (savedPosForModal.top)
-              $p[0].style.setProperty("top", savedPosForModal.top, "important");
-            if (savedPosForModal.transform)
-              $p[0].style.setProperty(
-                "transform",
-                savedPosForModal.transform,
-                "important",
-              );
+          for (const prop of ["left", "top", "transform"]) {
+            if (savedPosForModal[prop]) panel.style.setProperty(prop, savedPosForModal[prop], "important");
           }
           applyUICustomization();
           if (setupKeyboardAdapt.refresh) {
             setTimeout(setupKeyboardAdapt.refresh, 50);
           }
         }
+        if (wasTop) restoreStageDialogFocus(panel, previousFocus);
         resolve(result);
       }, 180);
     }
     $overlay.on("click", function (e) {
-      if (e.target === this && opts.closeOnOverlay !== false) {
+      if (!closed && isTop() && e.target === this && opts.closeOnOverlay !== false) {
         close(opts.cancelValue !== undefined ? opts.cancelValue : null);
       }
     });
     $overlay.on("click", "[data-modal-btn]", function (e) {
       e.stopPropagation();
+      if (closed || !isTop()) return;
       var idx = parseInt($(this).data("modal-btn"));
       var btn = buttons[idx];
       if (!btn) {
@@ -705,27 +731,40 @@ function showModal(opts) {
       close(btn.value !== undefined ? btn.value : true);
     });
     var keyHandler = function (e) {
-      if (closed) return;
-      if (e.key === "Escape") {
-        e.stopImmediatePropagation();
-        e.stopPropagation();
+      if (!overlay.isConnected || !panel.classList.contains("ms-visible") ||
+        !isTop() || e.isComposing || e.keyCode === 229) return;
+      if (e.key === "Tab" && !closed) {
+        keepStageDialogTab(e, dialog);
+      } else if (e.key === "Escape" || (closed && (e.key === "Enter" || e.key === "Tab"))) {
         e.preventDefault();
-        close(opts.cancelValue !== undefined ? opts.cancelValue : null);
-      } else if (e.key === "Enter" && opts.submitOnEnter !== false) {
-        if (e.target && e.target.tagName === "TEXTAREA") return;
-        var primaryIdx = buttons.findIndex(function (b) {
-          return b.primary;
-        });
-        if (primaryIdx >= 0) {
+        e.stopImmediatePropagation();
+        if (e.key === "Escape" && !closed && !e.repeat)
+          close(opts.cancelValue !== undefined ? opts.cancelValue : null);
+      } else if (e.key === "Enter") {
+        if (e.repeat) {
           e.preventDefault();
-          $overlay.find('[data-modal-btn="' + primaryIdx + '"]').click();
+          e.stopImmediatePropagation();
+        } else if (!dialog.contains(e.target)) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          dialog.focus({ preventScroll: true });
+        } else if (opts.enterSubmitSelector && e.target.matches(opts.enterSubmitSelector) &&
+          !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          const primaryIdx = buttons.findIndex((b) => b.primary);
+          const primary = dialog.querySelector(`[data-modal-btn="${primaryIdx}"]`);
+          if (canFocusStageControl(primary)) primary.click();
         }
       }
     };
     document.addEventListener("keydown", keyHandler, true);
     if (typeof opts.onShow === "function") {
       setTimeout(function () {
+        if (closed || !overlay.isConnected) return;
+        const active = document.activeElement;
         opts.onShow($overlay, close, fitModalLayout);
+        if (!isTop() && dialog.contains(document.activeElement)) restoreStageDialogFocus(panel, active);
       }, 30);
     }
   });
@@ -797,7 +836,7 @@ function msPrompt(message, options) {
       },
     ],
     cancelValue: null,
-    submitOnEnter: !options.multiline,
+    enterSubmitSelector: options.multiline ? null : "#" + inputId,
     onShow: function ($overlay) {
       var $input = $overlay.find("#" + inputId);
       $input.focus();
@@ -814,6 +853,7 @@ function showFullscreenEditor(opts) {
     return;
   }
   if ($p.find(".ms-fs-editor-overlay").length) return;
+  const previousFocus = document.activeElement;
   var originalValue = $sourceTa.val() || "";
   var taId = "ms-fs-textarea-" + Math.random().toString(36).slice(2);
   var el = $p[0];
@@ -844,7 +884,8 @@ function showFullscreenEditor(opts) {
   $p.addClass("ms-fs-editor-mode");
   var stats = countStats(originalValue);
   var overlayHtml =
-    '<div class="ms-fs-editor-overlay">' +
+    '<div class="ms-fs-editor-overlay" role="dialog" aria-modal="true" tabindex="-1" aria-label="' +
+    escAttr(opts.title || "全屏编辑") + '">' +
     '<div class="ms-fs-header-bar">' +
     '<i class="fa-solid fa-up-right-and-down-left-from-center" style="color:var(--ms-accent);font-size:13px;"></i>' +
     '<span class="ms-fs-title-text">' +
@@ -870,6 +911,7 @@ function showFullscreenEditor(opts) {
     "</div>";
   $p.append(overlayHtml);
   var $overlay = $p.find(".ms-fs-editor-overlay");
+  const overlay = $overlay[0];
   var $ta = $overlay.find("#" + taId);
   var ta = $ta[0];
   ta.focus({ preventScroll: true });
@@ -879,6 +921,7 @@ function showFullscreenEditor(opts) {
     $overlay.find(".ms-char-count").text(s.chars + " 字 · " + s.lines + " 行");
   }
   function closeOverlay() {
+    document.removeEventListener("keydown", handleEditorKey, true);
     var saved = $p.data("ms-fs-saved-pos");
     $overlay.remove();
     $p.removeClass("ms-fs-editor-mode");
@@ -909,6 +952,7 @@ function showFullscreenEditor(opts) {
     $p.removeData("ms-fs-saved-pos");
     applyUICustomization();
     if (setupKeyboardAdapt.refresh) setupKeyboardAdapt.refresh();
+    restoreStageDialogFocus(el, previousFocus);
   }
   $overlay.on("click", "#ms-fs-cancel", function () {
     closeOverlay();
@@ -918,16 +962,18 @@ function showFullscreenEditor(opts) {
     closeOverlay();
   });
   $ta.on("input", updateCount);
-  $ta.on("keydown", function (e) {
-    if ((e.ctrlKey || e.metaKey) && e.key === "s") {
+  function handleEditorKey(e) {
+    if (!overlay.isConnected || !el.classList.contains("ms-visible") ||
+      getTopStageDialog(el) !== overlay || e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Tab") {
+      keepStageDialogTab(e, overlay);
+    } else if ((e.ctrlKey || e.metaKey) && e.key === "s" && overlay.contains(e.target)) {
       e.preventDefault();
+      e.stopImmediatePropagation();
       $overlay.find("#ms-fs-save").trigger("click");
-    } else if (e.key === "Tab") {
-      e.preventDefault();
-      insertAtCursor(this, "  ");
-      updateCount();
     }
-  });
+  }
+  document.addEventListener("keydown", handleEditorKey, true);
   if (setupKeyboardAdapt.refresh) setupKeyboardAdapt.refresh();
 }
 
@@ -1108,7 +1154,6 @@ function showInsertDialog(opts) {
       },
     ],
     cancelValue: null,
-    submitOnEnter: false,
     onShow: function ($overlay) {
       var $input = $overlay.find("#" + inputId);
       var $preview = $overlay.find("#" + previewId);

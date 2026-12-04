@@ -333,7 +333,7 @@ function confirmStageLibraryOrganize(rows) {
     ["stream", "流式接收", "接收时显示进度，完整结果仍需先预览再应用。", true],
   ];
   return showModal({
-    title: `AI 整理 · ${rows.length} 条`, iconType: "question", submitOnEnter: false, cancelValue: null,
+    title: `AI 整理 · ${rows.length} 条`, iconType: "question", cancelValue: null,
     body: `<div class="ms-modal-message">所选剧场会发送给酒馆当前连接的 API 模型，整理后先预览，不会直接修改原剧场。</div>
       ${renderStageAiOrganizeOptions(prefix, switches, tags)}
       <div class="ms-field ms-bi-ai-notes"><label for="ms-lo-notes">对剧场内容的额外整理要求（可选）</label>
@@ -414,6 +414,7 @@ async function startStageLibraryOrganize(v) {
   if (!confirmed || currentView() !== v) return;
   const {plan, stream} = confirmed;
   if (rows.some((row) => !stageLibrarySamePrompt(getPrompt(row.id), row))) {
+    v.aiFailureResponse = null;
     v.status = "所选剧场已变化，请检查范围后重新开始。";
     renderStageLibraryOrganize(v);
     return;
@@ -422,6 +423,7 @@ async function startStageLibraryOrganize(v) {
   v.abort = abort;
   v.busy = true;
   v.streaming = stream;
+  v.aiFailureResponse = null;
   const streamStatus = (length) => `流式接收中 · ${length} 字`;
   v.status = stream ? streamStatus(0) : `正在整理 ${rows.length} 条剧场…`;
   renderStageLibraryOrganize(v, "#ms-lo-start");
@@ -444,7 +446,10 @@ async function startStageLibraryOrganize(v) {
   try {
     const reply = await runStageLibraryOrganize(plan, {signal: abort.signal, stream, onStream});
     if (abort.signal.aborted) v.status = "已停止整理。";
-    else if (reply.issue) v.status = batchStageAiFailureMessage(reply.issue, reply.requestError);
+    else if (reply.issue) {
+      v.status = batchStageAiFailureMessage(reply.issue, reply.requestError);
+      v.aiFailureResponse = reply.response;
+    }
     else {
       const found = [];
       for (const item of reply.suggestions) {
@@ -574,8 +579,8 @@ function renderStageLibraryIdea(entry, disabled) {
     ${entry.content !== null ? `<details class="ms-details ms-lo-compare" data-lo-compare="${entry.index}"${entry.expanded ? " open" : ""}>
       <summary class="ms-summary">查看正文对照</summary>
       <div class="ms-lo-bodies">
-        <div class="ms-field"><label for="ms-lo-before-${entry.index}">原正文</label><textarea id="ms-lo-before-${entry.index}" class="ms-modal-textarea" rows="4" readonly>${"\n" + esc(before.content)}</textarea></div>
-        <div class="ms-field"><label for="ms-lo-after-${entry.index}">建议正文（可编辑）</label><textarea id="ms-lo-after-${entry.index}" data-lo-body="${entry.index}" class="ms-modal-textarea" rows="4"${disabled ? " disabled" : ""}>${"\n" + esc(entry.content)}</textarea></div>
+        <div class="ms-field" data-lo-text="${escAttr(before.content)}"><label for="ms-lo-before-${entry.index}">原正文</label><textarea id="ms-lo-before-${entry.index}" class="ms-modal-textarea" rows="4" readonly>${"\n" + esc(before.content)}</textarea></div>
+        <div class="ms-field" data-lo-text="${escAttr(entry.content)}"><label for="ms-lo-after-${entry.index}">建议正文（可编辑）</label><textarea id="ms-lo-after-${entry.index}" data-lo-body="${entry.index}" class="ms-modal-textarea" rows="4"${disabled ? " disabled" : ""}>${"\n" + esc(entry.content)}</textarea></div>
       </div></details>` : ""}</article>`;
 }
 
@@ -592,7 +597,7 @@ function renderStageLibraryOrganize(v, focus) {
     renderStageLibraryOrganize(v, anchor);
     $body.scrollTop(scroll);
   };
-  const note = `<div class="ms-import-opt-desc" role="status" aria-live="polite">${esc(v.status || "")}</div>`;
+  const note = `<div class="ms-import-opt-desc" role="status" aria-live="polite">${esc(v.status || "")}${renderStageAiResponseButton(v.aiFailureResponse)}</div>`;
   const off = v.busy || v.pending ? " disabled" : "";
   if (!review) {
     $p.find("#ms-toolbar").append('<span class="ms-form-title">选择整理范围</span>');
@@ -633,6 +638,7 @@ function renderStageLibraryOrganize(v, focus) {
       </div>`).show();
   }
   bindAllEvents();
+  $body.on("click.ms", ".ms-ai-response-btn", () => showStageAiResponse(v.aiFailureResponse));
   $footer.on("click.ms", "#ms-lo-start", () => void startStageLibraryOrganize(v));
   $footer.on("click.ms", "#ms-lo-apply", () => void applyStageLibraryOrganize(v));
   $footer.on("click.ms", "#ms-lo-retry", () => void finishStageLibraryOrganize(v));
@@ -660,6 +666,7 @@ function renderStageLibraryOrganize(v, focus) {
     refresh(index !== undefined ? `[data-lo-toggle="${Number(index)}"]` : `#${this.id}`);
   });
   $body.on("input.ms", "[data-lo-body]", function () {
+    this.parentElement.dataset.loText = this.value;
     if (v.busy || v.pending || v.confirming) return;
     const entry = v.results.find((item) => item.index === Number(this.dataset.loBody));
     if (!entry) return;

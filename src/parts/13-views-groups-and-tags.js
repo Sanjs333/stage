@@ -318,7 +318,7 @@ function renderGroupEdit(v) {
     } else if (editIconMode === "char" && ipMode) {
       var merged = getMergedCharKeys();
       iconSectionH +=
-        '<div style="display:flex;flex-wrap:wrap;gap:6px;max-height:140px;overflow-y:auto;">';
+        '<div class="ms-page-list" style="display:flex;flex-wrap:wrap;gap:6px;--ms-page-list-limit:140px;">';
       merged.forEach(function (k) {
         var dn = getCharDisplayName(k);
         var ap = getCharAvatarPathSafe(k);
@@ -382,7 +382,7 @@ function renderGroupEdit(v) {
         esc(_searchKw) +
         '"></div>';
       charSectionH +=
-        '<div id="ms-gedit-charlist-scroll" style="max-height:260px;overflow-y:auto;padding:0 14px;">';
+        '<div id="ms-gedit-charlist-scroll" class="ms-page-list" style="--ms-page-list-limit:260px;padding:0 14px;">';
       if (filteredChars.length === 0) {
         charSectionH +=
           '<div class="ms-empty" style="padding:16px;"><i class="fa-solid fa-magnifying-glass"></i>没有匹配的角色</div>';
@@ -641,7 +641,7 @@ function renderGroupEdit(v) {
     var $body = $p.find("#ms-body");
     var sc = $body.scrollTop();
     var $charList = $p.find("#ms-gedit-charlist-scroll");
-    var charListSc = $charList.length ? $charList.scrollTop() : 0;
+    var charListSc = $p.hasClass("ms-panel-fullscreen") ? null : ($charList.scrollTop() || 0);
     var nameVal = $p.find("#ms-gedit-name").val();
     var noteVal = $p.find("#ms-gedit-note").val();
     var authorVal = $p.find("#ms-gedit-author").val();
@@ -670,15 +670,15 @@ function renderGroupEdit(v) {
     }
     $body.scrollTop(sc);
     var $newCharList = $p.find("#ms-gedit-charlist-scroll");
-    if ($newCharList.length) $newCharList.scrollTop(charListSc);
+    if (charListSc !== null) $newCharList.scrollTop(charListSc);
     requestAnimationFrame(function () {
       $body.scrollTop(sc);
       var $cl = $p.find("#ms-gedit-charlist-scroll");
-      if ($cl.length) $cl.scrollTop(charListSc);
+      if (charListSc !== null) $cl.scrollTop(charListSc);
       if (searchFocused) {
         var el = $p.find("#ms-gedit-char-search")[0];
         if (el) {
-          el.focus();
+          el.focus({ preventScroll: charListSc === null });
           try {
             el.setSelectionRange(searchSelStart, searchSelStart);
           } catch (e) {}

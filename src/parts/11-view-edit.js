@@ -74,6 +74,119 @@ function positionStageGroupPicker($p, $trig) {
   pop.style.left = Math.max(edge, Math.min(box.left, panel.clientWidth - pop.offsetWidth - edge)) + "px";
 }
 
+function setupEditMarkdownPreview(form, panel, renderMarkdown) {
+  const body = form.parentElement;
+  const fields = form.querySelector(".ms-edit-fields");
+  const ta = form.querySelector("#ms-edit-content");
+  const toggleButton = form.querySelector('[data-md="preview-toggle"]');
+  const splitButton = form.querySelector('[data-md="draft-split"]');
+  const actions = form.querySelector(".ms-edit-preview-actions");
+  const returnButton = actions.querySelector("#ms-preview-return-edit");
+  const topButton = actions.querySelector("#ms-preview-scroll-top");
+  const bottomButton = actions.querySelector("#ms-preview-scroll-bottom");
+  const findBar = form.querySelector("#ms-find-bar");
+  let pane, scroller, mode, resize, layout, editBodyTop, editFieldsTop;
+  let ratio = 0;
+  const maxScroll = (el) => Math.max(0, el.scrollHeight - el.clientHeight);
+  function getMode() {
+    if (panel.classList.contains("ms-focus-mode")) return "focus";
+    return panel.classList.contains("ms-panel-fullscreen") ? "fullscreen" : "floating";
+  }
+  function range(nextMode = mode) {
+    const target = nextMode === "focus" ? pane : fields;
+    const end = maxScroll(target);
+    // The title, tags and toolbar above the Markdown are not part of its scroll ratio.
+    const zoom = parseFloat(getComputedStyle(panel).zoom) || 1;
+    const start = target === fields ? Math.max(0, Math.min(end,
+      fields.scrollTop + (pane.getBoundingClientRect().top - fields.getBoundingClientRect().top) / zoom - fields.clientTop,
+    )) : 0;
+    return { target, start, end };
+  }
+  function refresh() {
+    if (!pane) return;
+    const nextMode = getMode();
+    const { target, start, end } = range(nextMode);
+    if (nextMode !== mode) {
+      mode = nextMode;
+      scroller = target;
+      if (target === pane) fields.scrollTop = 0;
+      if (end > start) target.scrollTop = start + ratio * (end - start);
+    }
+    if (end > start) ratio = Math.max(0, Math.min(1, (target.scrollTop - start) / (end - start)));
+    topButton.setAttribute("aria-disabled", String(target.scrollTop <= 1));
+    bottomButton.setAttribute("aria-disabled", String(end - target.scrollTop <= 1));
+  }
+  function syncLayout() {
+    if (form.parentElement !== body || !form.isConnected) {
+      resize.disconnect();
+      layout.disconnect();
+    } else refresh();
+  }
+  fields.addEventListener("scroll", (e) => { if (e.currentTarget === scroller) refresh(); }, { passive: true });
+  function moveToEdge(e) {
+    if (!pane) return;
+    refresh();
+    if (e.currentTarget.getAttribute("aria-disabled") === "true") return;
+    const { target, end } = range();
+    // Top includes the edit toolbar when the preview shares the page scrollport.
+    target.scrollTo({ top: e.currentTarget === topButton ? 0 : end,
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  }
+  function toggle() {
+    const wasPreviewing = !!pane;
+    if (pane) {
+      refresh();
+      resize.disconnect();
+      layout.disconnect();
+      pane.remove();
+      pane = scroller = mode = null;
+      form.classList.remove("ms-edit-previewing");
+      actions.hidden = true;
+      ta.hidden = false;
+      if (form.querySelector('[data-md="find"].active')) $(findBar).show();
+      fields.scrollTop = editFieldsTop;
+      body.scrollTop = editBodyTop;
+      ta.scrollTop = ratio * maxScroll(ta);
+      $(ta).trigger("scroll");
+      toggleButton.focus({ preventScroll: true });
+    } else {
+      const end = maxScroll(ta);
+      ratio = end ? ta.scrollTop / end : 0;
+      editFieldsTop = fields.scrollTop;
+      editBodyTop = body.scrollTop;
+      ta.hidden = true;
+      form.classList.add("ms-edit-previewing");
+      $(findBar).hide();
+      form.querySelectorAll("#ms-edit-scroll-top, #ms-edit-scroll-bottom").forEach((btn) => btn.classList.remove("visible"));
+      pane = document.createElement("div");
+      pane.id = "ms-edit-preview-pane";
+      pane.className = "ms-preview-content";
+      pane.innerHTML = renderMarkdown(ta.value);
+      ta.parentElement.append(pane);
+      actions.hidden = false;
+      refresh();
+      pane.addEventListener("scroll", () => { if (scroller === pane) refresh(); }, { passive: true });
+      pane.addEventListener("load", refresh, true);
+      resize = new ResizeObserver(syncLayout);
+      resize.observe(pane);
+      resize.observe(fields);
+      layout = new MutationObserver(syncLayout);
+      layout.observe(body, { childList: true });
+      layout.observe(panel, { attributes: true, attributeFilter: ["class"] });
+      returnButton.focus({ preventScroll: true });
+    }
+    if (splitButton) splitButton.disabled = !wasPreviewing;
+    toggleButton.classList.toggle("active", !wasPreviewing);
+    toggleButton.setAttribute("aria-pressed", String(!wasPreviewing));
+    toggleButton.title = wasPreviewing ? "预览" : "返回编辑";
+    toggleButton.firstElementChild.className = "fa-solid " + (wasPreviewing ? "fa-eye" : "fa-eye-slash");
+  }
+  topButton.addEventListener("click", moveToEdge);
+  bottomButton.addEventListener("click", moveToEdge);
+  returnButton.addEventListener("click", toggle);
+  return { toggle, refresh };
+}
+
 // Draft adapters reuse the form and pickers, not the standalone edit lifecycle.
 function renderEdit(v, draftMode = null) {
   if (!draftMode && v.promptId && !getPrompt(v.promptId)) {
@@ -1218,7 +1331,7 @@ function renderEdit(v, draftMode = null) {
       <div class="ms-form-row"><div class="ms-field" style="flex:1;"><label>标题</label><input type="text" id="ms-edit-title" placeholder="小剧场名字" value="${esc(title)}"></div><div class="ms-field" style="flex:1;"><label>系列 <span style="font-weight:350;opacity:0.5;">(同系列自动聚合)</span></label><input type="hidden" id="ms-edit-series" value="${escAttr(series)}"><div class="ms-gp-trigger" id="ms-edit-series-trigger" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" title="点击选择或新建系列"></div></div></div>
       <div class="ms-form-row ms-row-nowrap"><div class="ms-field" style="flex:1.35;"><label>分组 / 文件夹</label><input type="hidden" id="ms-edit-group" value="${escAttr(groupId || "")}"><div class="ms-gp-trigger" id="ms-edit-group-trigger" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" title="点击选择分组或文件夹"></div></div><div class="ms-field ms-field-author" style="flex:1;"><label>作者</label><input type="text" id="ms-edit-author" placeholder="署名" value="${esc(author)}"></div></div>
       <div class="ms-field"><label>绑定角色 <span style="font-weight:350;opacity:0.5;">(可选，绑定后会出现在角色专属页)</span></label><div id="ms-edit-char-wrap" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"></div></div>
-      <div class="ms-field"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><label style="margin:0;">标签</label><div id="ms-edit-tags-tabs" style="display:flex;gap:4px;">${buildTagsTabsHTML()}</div></div><div class="ms-tag-row" id="ms-edit-tags">${buildTagsUI()}</div></div>
+      <div class="ms-field"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><label style="margin:0;">标签</label><div id="ms-edit-tags-tabs" style="display:flex;gap:4px;">${buildTagsTabsHTML()}</div></div><div class="ms-tag-row ms-page-list" id="ms-edit-tags">${buildTagsUI()}</div></div>
       <div class="ms-field ms-content-field">
         <label>内容</label>
         <div class="ms-md-toolbar">
@@ -1245,7 +1358,7 @@ function renderEdit(v, draftMode = null) {
           <span class="ms-md-sep"></span>
           <button class="ms-md-btn" data-md="shift" title="Shift选择(移动端)"><i class="fa-solid fa-up-down-left-right"></i></button>
           <span class="ms-md-sep"></span>
-          <button class="ms-md-btn" data-md="preview-toggle" title="预览"><i class="fa-solid fa-eye"></i></button>
+          <button class="ms-md-btn" data-md="preview-toggle" title="预览" aria-label="Markdown 预览" aria-pressed="false"><i class="fa-solid fa-eye"></i></button>
           <span class="ms-md-sep"></span>
           ${draftMode ? '<button type="button" class="ms-md-btn" data-md="draft-split" title="在光标处拆成两条" aria-label="在光标处拆成两条"><i class="fa-solid fa-scissors"></i></button>'
             : '<button class="ms-md-btn" data-md="focus" title="专注编辑"><i class="fa-solid fa-expand"></i></button>'}</div>
@@ -1262,13 +1375,21 @@ function renderEdit(v, draftMode = null) {
         <button class="ms-edit-scroll-bottom" id="ms-edit-scroll-bottom" title="回到底部"><i class="fa-solid fa-angle-down"></i></button>
       </div>
       </div>
-      <div class="ms-char-count" id="ms-char-count">${stats.chars} 字 · ${stats.lines} 行</div>
+      <div class="ms-edit-status">
+        <div class="ms-edit-preview-actions" hidden>
+          <button type="button" class="ms-tbtn" id="ms-preview-return-edit">返回编辑</button>
+          <button type="button" class="ms-tbtn" id="ms-preview-scroll-top">顶部</button>
+          <button type="button" class="ms-tbtn" id="ms-preview-scroll-bottom">底部</button>
+        </div>
+        <div class="ms-char-count" id="ms-char-count">${stats.chars} 字 · ${stats.lines} 行</div>
+      </div>
       <div class="ms-form-btns"><button class="ms-btn" id="ms-edit-cancel">取消</button><button class="ms-btn primary" id="ms-edit-save">${draftMode ? "保存草稿" : "保存"}</button></div>
     </div>`);
   $p.find("#ms-footer").hide();
   bindAllEvents();
   // Common controls rebind on #ms-body; edit handlers live with this form instead.
   const $editForm = $p.find("#ms-body > .ms-form-edit");
+  const markdownPreview = setupEditMarkdownPreview($editForm[0], $p[0], renderEditMarkdown);
   const getTa = () => $p.find("#ms-edit-content")[0];
   // Assign as a value so HTML parsing cannot drop a leading newline.
   if (draftMode) $p.find("#ms-edit-content").val(content);
@@ -1759,100 +1880,7 @@ function renderEdit(v, draftMode = null) {
       return;
     }
     if (md === "preview-toggle") {
-      var $taWrap = $p.find(".ms-content-field");
-      var $ta = $p.find("#ms-edit-content");
-      var taEl = $ta[0];
-      var $existPreview = $taWrap.find("#ms-edit-preview-pane");
-
-      function getScrollRatio(el) {
-        if (!el) return 0;
-        var max = el.scrollHeight - el.clientHeight;
-        if (max <= 0) return 0;
-        return el.scrollTop / max;
-      }
-
-      function setScrollByRatio(el, ratio) {
-        if (!el) return;
-        var max = el.scrollHeight - el.clientHeight;
-        if (max <= 0) {
-          el.scrollTop = 0;
-          return;
-        }
-        el.scrollTop = max * ratio;
-      }
-
-      if (draftMode) $p.find("[data-md='draft-split']").prop("disabled", !$existPreview.length);
-      if ($existPreview.length) {
-        var previewEl = $existPreview[0];
-        var previewRatio = getScrollRatio(previewEl);
-
-        $existPreview.remove();
-        $p.find("#ms-preview-scroll-top").remove();
-        $p.find("#ms-preview-scroll-bottom").remove();
-        $ta.show();
-
-        if ($p.find("[data-md='find']").hasClass("active")) {
-          $p.find(".ms-find-bar").show();
-        }
-
-        requestAnimationFrame(function () {
-          setScrollByRatio(taEl, previewRatio);
-          $ta.trigger("scroll");
-        });
-
-        $(this).removeClass("active");
-        $(this).find("i").attr("class", "fa-solid fa-eye");
-      } else {
-        var taRatio = getScrollRatio(taEl);
-        var previewHtml = renderEditMarkdown($ta.val());
-
-        $ta.hide();
-        $p.find(".ms-find-bar").hide();
-        $p.find("#ms-edit-scroll-top").removeClass("visible");
-
-        $taWrap.append(
-          '<div id="ms-edit-preview-pane" class="ms-preview-content" style="flex:1;overflow-y:auto;min-height:180px;max-height:60vh;border:1px solid var(--SmartThemeBorderColor,#444);border-radius:0 0 8px 8px;padding:14px;">' +
-            previewHtml +
-            "</div>",
-        );
-        $taWrap.append(
-          '<button class="ms-edit-scroll-top" id="ms-preview-scroll-top" title="回到顶部"><i class="fa-solid fa-angle-up"></i></button>',
-        );
-        $taWrap.append(
-          '<button class="ms-edit-scroll-bottom" id="ms-preview-scroll-bottom" title="回到底部"><i class="fa-solid fa-angle-down"></i></button>',
-        );
-
-        var previewEl2 = $p.find("#ms-edit-preview-pane")[0];
-
-        requestAnimationFrame(function () {
-          setScrollByRatio(previewEl2, taRatio);
-          $(previewEl2).trigger("scroll");
-        });
-
-        $p.find("#ms-edit-preview-pane").on("scroll", function () {
-          var $btnTop = $p.find("#ms-preview-scroll-top");
-          var $btnBottom = $p.find("#ms-preview-scroll-bottom");
-          if (this.scrollTop > 150) $btnTop.addClass("visible");
-          else $btnTop.removeClass("visible");
-          var distToBottom =
-            this.scrollHeight - this.scrollTop - this.clientHeight;
-          if (distToBottom > 150) $btnBottom.addClass("visible");
-          else $btnBottom.removeClass("visible");
-        });
-        $p.find("#ms-preview-scroll-top").on("click", function (e) {
-          e.preventDefault();
-          e.stopPropagation();
-          $p.find("#ms-edit-preview-pane").animate({ scrollTop: 0 }, 200);
-        });
-        $p.find("#ms-preview-scroll-bottom").on("click", function (e) {
-          e.preventDefault();
-          e.stopPropagation();
-          var $pane = $p.find("#ms-edit-preview-pane");
-          $pane.animate({ scrollTop: $pane[0].scrollHeight }, 200);
-        });
-        $(this).addClass("active");
-        $(this).find("i").attr("class", "fa-solid fa-eye-slash");
-      }
+      markdownPreview.toggle();
       return;
     }
     if (md === "focus") {
@@ -2054,6 +2082,7 @@ function renderEdit(v, draftMode = null) {
     var $pvPane = $p.find("#ms-edit-preview-pane");
     if ($pvPane.length) {
       $pvPane.html(renderEditMarkdown(ta.value));
+      markdownPreview.refresh();
     }
     $p.find("#ms-char-count").text(s2.chars + " 字 · " + s2.lines + " 行");
     markDirty();

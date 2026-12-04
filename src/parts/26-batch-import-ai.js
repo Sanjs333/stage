@@ -152,26 +152,40 @@ function batchStageAiRequestFailure(error) {
 
 async function batchStageAiFetch(system, user, key, { signal, request, stream, onStream }) {
   const keys = Array.isArray(key) ? key : [key];
+  let latestStreamText = "";
+  // Stream events are full snapshots. Record each one before the UI throttles its display.
+  const receive = stream ? (text) => {
+    latestStreamText = text;
+    return onStream?.(text);
+  } : undefined;
+  const withPartialResponse = (issue) => latestStreamText ?
+    { ...issue, response: { text: latestStreamText, partial: true } } : issue;
+  const unreadable = (raw) => ({ issue: "invalid-response", response:
+    (typeof raw !== "string" || !raw.trim()) && latestStreamText ?
+      { text: latestStreamText, partial: true } : { text: typeof raw === "string" ? raw : "", partial: false },
+  });
   let raw;
   try {
-    raw = await batchStageAiCall(system, user, signal, request, { stream, onStream });
+    raw = await batchStageAiCall(system, user, signal, request, { stream, onStream: receive });
   } catch (error) {
-    return signal?.aborted ? { issue: "cancelled" } : batchStageAiRequestFailure(error);
+    return signal?.aborted ? { issue: "cancelled" } : withPartialResponse(batchStageAiRequestFailure(error));
   }
   if (signal?.aborted) return { issue: "cancelled" };
   let reply = raw;
   if (typeof raw === "string") {
     try { reply = JSON.parse(raw.trim()); }
     catch (_) {
-      return stageAiConnectionReset(raw) ? batchStageAiRequestFailure(raw) : { issue: "invalid-response" };
+      return stageAiConnectionReset(raw) ? withPartialResponse(batchStageAiRequestFailure(raw)) : unreadable(raw);
     }
     if (batchStageAiKeys(reply, keys) && keys.every((name) => Array.isArray(reply[name]))) {
       return keys.length === 1 ? { items: reply[key] } : reply;
     }
   }
   // Some helpers surface an API error envelope instead of rejecting the request.
-  if (reply && !Array.isArray(reply) && typeof reply === "object" && reply.error) return batchStageAiRequestFailure(reply);
-  return { issue: "invalid-response" };
+  if (reply && !Array.isArray(reply) && typeof reply === "object" && reply.error) {
+    return withPartialResponse(batchStageAiRequestFailure(reply));
+  }
+  return unreadable(raw);
 }
 
 function batchStageAiProgress(callback, phase, completed, total) {
@@ -502,11 +516,10 @@ function batchStageAiRecognitionFailure(text, issue, rewrite) {
 /** Results and coordinates are source-local and retain original input order. */
 function runBatchStageRecognition(plan, options = {}) {
   return batchStageAiRunOnce(batchStageAiRecognitionPlans, plan, async ({ texts, catalogs, documents, user, rewrite }) => {
-    const failure = (issue, requestError) => ({ sources: texts.map((text) => batchStageAiRecognitionFailure(text, issue, rewrite)),
-      issue, ...(requestError ? { requestError } : {}) });
-    if (plan.issue) return failure(plan.issue);
+    const failure = (result) => ({ ...result, sources: texts.map((text) => batchStageAiRecognitionFailure(text, result.issue, rewrite)) });
+    if (plan.issue) return failure({ issue: plan.issue });
     const result = await batchStageAiFetch(batchStageAiRecognitionPrompt(catalogs, rewrite), user, "items", options);
-    if (result.issue) return failure(result.issue, result.requestError);
+    if (result.issue) return failure(result);
     return batchStageAiRecognitionResult(result.items, { texts, catalogs, documents, rewrite });
   });
 }
@@ -530,9 +543,9 @@ function batchStageAiRecognitionResult(items, { texts, catalogs, documents, rewr
 async function recognizeBatchStageText(text, { signal, onProgress, request, stream, onStream, ...options } = {}) {
   const plan = planBatchStageRecognition([{ text }], options);
   batchStageAiProgress(onProgress, "recognition", 0, plan.issue ? 0 : 1);
-  const { sources: [source], issue, requestError } = await runBatchStageRecognition(plan, { signal, request, stream, onStream });
-  if (!plan.issue && issue !== "cancelled") batchStageAiProgress(onProgress, "recognition", 1, 1);
-  return issue && issue !== "empty" ? { ...source, issue, ...(requestError ? { requestError } : {}) } : source;
+  const { sources: [source], ...failure } = await runBatchStageRecognition(plan, { signal, request, stream, onStream });
+  if (!plan.issue && failure.issue !== "cancelled") batchStageAiProgress(onProgress, "recognition", 1, 1);
+  return failure.issue && failure.issue !== "empty" ? { ...source, ...failure } : source;
 }
 
 function batchStageAiCatalog(candidates, rejectName) {
@@ -693,7 +706,7 @@ function runBatchStageMetadata(plan, options = {}) {
         errors.push({ rowIndex, code: result.issue });
         if (rewrite) suggestions.push({ index: rowIndex, rewriteIncomplete: true });
       }
-      return { suggestions, errors, issue: result.issue, ...(result.requestError ? { requestError: result.requestError } : {}) };
+      return { suggestions, errors, ...result };
     }
     batchStageAiMetadataItems(result.items, indexes, catalogs, rewrite, suggestions, errors);
     return { suggestions, errors };

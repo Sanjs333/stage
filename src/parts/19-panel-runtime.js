@@ -419,13 +419,14 @@ function showPanel() {
     escKeyHandler = null;
   }
   escKeyHandler = function (e) {
-    if (e.key === "Escape") {
+    if (e.key === "Escape" && !e.isComposing && e.keyCode !== 229) {
       var $pp = $("#" + PANEL_ID);
       if (!$pp.hasClass("ms-visible")) return;
       if ($pp.find(".ms-modal-overlay").length) return;
       e.stopImmediatePropagation();
       e.stopPropagation();
       e.preventDefault();
+      if (e.repeat) return;
       // 先关闭全屏编辑器，避免按 Esc 切换其背后的页面。
       var $fsOverlay = $pp.find(".ms-fs-editor-overlay");
       if ($fsOverlay.length) {

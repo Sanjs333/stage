@@ -1221,10 +1221,15 @@ function openDropdown($p, html, position) {
   }
   const panelH = $p[0].getBoundingClientRect().height;
   const ddMaxH = Math.max(150, panelH - 80);
-  var pos = position || {};
-  if (pos.anchor === "top") {
+  const pos = position || {};
+  const fromTop = pos.anchor === "top";
+  const inset = fromTop ? (pos.top ?? 80) : (pos.bottom ?? 40);
+  $dd.toggleClass("ms-dropdown-from-top", fromTop);
+  $dd[0].style.setProperty("--ms-dropdown-inset", inset + "px");
+  $dd[0].style.setProperty("--ms-dropdown-min-width", pos.minWidth || "140px");
+  if (fromTop) {
     $dd.css({
-      top: pos.top || 80,
+      top: inset,
       right: pos.right !== undefined ? pos.right : 14,
       left: pos.left !== undefined ? pos.left : "auto",
       bottom: "auto",
@@ -1233,7 +1238,7 @@ function openDropdown($p, html, position) {
     });
   } else {
     $dd.css({
-      bottom: pos.bottom !== undefined ? pos.bottom : 40,
+      bottom: inset,
       right: pos.right !== undefined ? pos.right : 14,
       left: pos.left !== undefined ? pos.left : "auto",
       top: "auto",
@@ -1242,7 +1247,7 @@ function openDropdown($p, html, position) {
     });
   }
   $dd.html(html).show();
-  $p.css("overflow", "visible");
+  if (!$p.hasClass("ms-panel-fullscreen")) $p.css("overflow", "visible");
   setupOutsideClickClose($p);
   return $dd;
 }
@@ -1796,7 +1801,7 @@ function showBatchSeriesDropdown($p) {
       var listHtml =
         '<div style="font-size:11px;color:var(--SmartThemeQuoteColor,#888);margin-bottom:8px;">选择要重命名的系列（会改掉所有使用该系列名的剧场）：</div>';
       listHtml +=
-        '<div class="ms-modal-list" style="max-height:300px;overflow-y:auto;">';
+        '<div class="ms-modal-list ms-page-list" style="--ms-page-list-limit:300px;">';
       seriesNames.forEach(function (sn) {
         var cnt = data.prompts.filter(function (pp) {
           return (pp.series || "").trim() === sn;
@@ -2227,7 +2232,7 @@ function buildCharPickerListHTML(kw, allKeys, currentKey, ipGroupInfo) {
   }
 
   var html =
-    '<div class="ms-modal-list" style="max-height:300px;overflow-y:auto;">';
+    '<div class="ms-modal-list ms-page-list" style="--ms-page-list-limit:300px;">';
   var shown = new Set();
   if (ipKeys.length > 0) {
     html +=

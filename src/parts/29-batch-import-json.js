@@ -263,7 +263,8 @@ function renderBatchStageJsonMap(v) {
   v.source = source;
   const $p = setupPage("JSON 字段映射");
   const $body = $p.find("#ms-body");
-  $p.find("#ms-footer").hide();
+  const $footer = $p.find("#ms-footer");
+  $p.find("#ms-go-back").attr({title: "返回导入预览", "aria-label": "返回导入预览"});
   const {parsed, discovery} = batchStageJsonDocument(v, source);
   const queued = [...session.pendingJson];
   const heading = (queued.length > 1 ? `<div class="ms-field"><label for="ms-batch-json-source">待映射文件</label>
@@ -272,14 +273,14 @@ function renderBatchStageJsonMap(v) {
   const back = '<button type="button" class="ms-tbtn" id="ms-batch-json-back">返回导入预览</button>';
   function bindBase() {
     bindAllEvents();
-    $body.on("click.ms", "#ms-batch-json-back", navigateBack)
-      .on("change.ms", "#ms-batch-json-source", function () {
-        const next = queued[Number(this.value)];
-        if (!next || next === source || !session.pendingJson.includes(next)) return;
-        v.source = next;
-        renderBatchStageJsonMap(v);
-        $body.find("#ms-batch-json-source")[0]?.focus({preventScroll: true});
-      });
+    $footer.on("click.ms", "#ms-batch-json-back", navigateBack);
+    $body.on("change.ms", "#ms-batch-json-source", function () {
+      const next = queued[Number(this.value)];
+      if (!next || next === source || !session.pendingJson.includes(next)) return;
+      v.source = next;
+      renderBatchStageJsonMap(v);
+      $body.scrollTop(0).find("#ms-batch-json-source")[0]?.focus({preventScroll: true});
+    });
   }
   if (!discovery?.candidates.length) {
     const message = parsed.kind === "backup"
@@ -287,14 +288,15 @@ function renderBatchStageJsonMap(v) {
       : parsed.kind === "invalid"
         ? "无法解析 JSON，请检查文件是否完整、格式是否有效。"
         : "没有找到可映射的记录列表。支持对象数组或以 ID 为键的记录对象。";
-    $body.html(`<div class="ms-form ms-bi-form">${heading}<div class="ms-imp-preview-list">${message}</div><div class="ms-form-btns ms-bi-footer-actions">${back}</div></div>`);
+    $body.html(`<div class="ms-bi-form ms-bi-json-map"><div class="ms-form">${heading}<div class="ms-imp-preview-list">${message}</div></div></div>`);
+    $footer.html(`<div class="ms-form-btns ms-bi-footer-actions">${back}</div>`).show();
     bindBase();
     return;
   }
 
   const candidateOptions = discovery.candidates.map((candidate, i) =>
     `<option value="${i}">${esc(batchStageJsonClip(batchStageJsonPathLabel(candidate.path), 140))} · ${candidate.kind === "array" ? "数组" : "对象"} · ${candidate.count} 条</option>`).join("");
-  $body.html(`<div class="ms-form ms-bi-form">${heading}
+  $body.html(`<div class="ms-bi-form ms-bi-json-map"><div class="ms-form">${heading}
     <div class="ms-set-desc">同一记录位置、字段匹配的文件可以共用映射。应用后先加入预览，不会请求 AI。</div>
     <div class="ms-field"><label for="ms-batch-json-list">记录位置</label><select id="ms-batch-json-list">${candidateOptions}</select>
       ${discovery.limited ? '<div class="ms-set-desc">只列出部分记录位置；如果找不到所需位置，可把记录列表另存为独立 JSON 文件。</div>' : ""}</div>
@@ -302,8 +304,8 @@ function renderBatchStageJsonMap(v) {
     <div id="ms-batch-json-scope"></div>
     <div class="ms-field"><label for="ms-batch-json-sample">映射样例</label><select id="ms-batch-json-sample"></select></div>
     <div id="ms-batch-json-preview" aria-live="polite"></div>
-    <div class="ms-form-btns ms-bi-footer-actions">${back}<button type="button" class="ms-tbtn primary" id="ms-batch-json-apply">应用映射</button></div>
-  </div>`);
+  </div></div>`);
+  $footer.html(`<div class="ms-form-btns ms-bi-footer-actions">${back}<button type="button" class="ms-tbtn primary" id="ms-batch-json-apply">应用映射</button></div>`).show();
   bindBase();
 
   let candidate;
@@ -328,7 +330,7 @@ function renderBatchStageJsonMap(v) {
   function refreshSample() {
     const entry = entries[Number($body.find("#ms-batch-json-sample").val())];
     const canApply = !!entries.length && typeof mapping.content === "string" && mapping.content !== mapping.title;
-    $body.find("#ms-batch-json-apply").prop("disabled", !canApply);
+    $footer.find("#ms-batch-json-apply").prop("disabled", !canApply);
     if (!entry) return;
     const row = batchStageJsonMapRow(entry, mapping);
     const raw = batchStageJsonRaw(entry.value);
@@ -376,31 +378,34 @@ function renderBatchStageJsonMap(v) {
       else mapping[key] = fields[Number(this.value)].key;
       refreshScope();
       refreshSample();
-    })
-    .on("click.ms", "#ms-batch-json-apply", () => {
-      if (!entries.length || typeof mapping.content !== "string" || mapping.content === mapping.title) return;
-      if (v.source !== source || !session.pendingJson.includes(source) || session.busy || session.pendingCommit) return;
-      const targets = $body.find("#ms-batch-json-range").val() === "current" ? [{source, entries}] : matched;
-      const applied = new Set();
-      let count = 0;
-      for (const {source: item, entries: rows} of targets) {
-        if (!session.pendingJson.includes(item)) continue;
-        batchStageAddRows(session, batchStageJsonMapRows(rows, mapping), item.name, {locallyParsed: true});
-        applied.add(item);
-        count += rows.length;
-      }
-      if (!applied.size) return;
-      session.pendingJson = session.pendingJson.filter((item) => !applied.has(item));
-      v.jsonMapped = `已映射 ${applied.size} 份 JSON（${count} 条）`;
-      const next = batchStageJsonNext(v);
-      if (next) {
-        v.source = next;
-        renderBatchStageJsonMap(v);
-        $body.find("#ms-batch-json-source, #ms-batch-json-list")[0]?.focus({preventScroll: true});
-      } else {
-        session.progress = `${v.jsonMapped}，可和其他文件一起整理。`;
-        navigateBack();
-      }
     });
+  $footer.on("click.ms", "#ms-batch-json-apply", () => {
+    if (!entries.length || typeof mapping.content !== "string" || mapping.content === mapping.title) return;
+    if (v.source !== source || !session.pendingJson.includes(source) || session.busy || session.pendingCommit) return;
+    const targets = $body.find("#ms-batch-json-range").val() === "current" ? [{source, entries}] : matched;
+    const applied = new Set();
+    let count = 0;
+    for (const {source: item, entries: rows} of targets) {
+      if (!session.pendingJson.includes(item)) continue;
+      batchStageAddRows(session, batchStageJsonMapRows(rows, mapping), item.name, {locallyParsed: true});
+      applied.add(item);
+      count += rows.length;
+    }
+    if (!applied.size) return;
+    session.pendingJson = session.pendingJson.filter((item) => !applied.has(item));
+    v.jsonMapped = `已映射 ${applied.size} 份 JSON（${count} 条）`;
+    const next = batchStageJsonNext(v);
+    if (next) {
+      v.source = next;
+      renderBatchStageJsonMap(v);
+      $body.scrollTop(0).find("#ms-batch-json-source, #ms-batch-json-list")[0]?.focus({preventScroll: true});
+    } else {
+      const pending = session.pendingJson.length;
+      session.aiFailureResponse = null;
+      session.progress = `${v.jsonMapped}。${pending ? `另有 ${pending} 份 JSON 未能映射，仍留在预览中。` : "可和其他文件一起整理。"}`;
+      navigateBack();
+      if (!pending) v.resumeAi?.();
+    }
+  });
   selectCandidate(0);
 }

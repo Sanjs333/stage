@@ -3,7 +3,7 @@
 
 (function () {
   "use strict";
-const SCRIPT_BUILD_ID = "1a23fb1eee0b57ca582ce6164ad2865fca6df50031f96edcf5af93c39a853c1d";
+const SCRIPT_BUILD_ID = "0998047ca3297752af75523f061c77a839635e5e4e42d46dc5c7d665f3c58447";
 
 const STORAGE_KEY = "miniStage_data";
 const PANEL_ID = "mini-stage-panel";
@@ -528,6 +528,40 @@ function watchStageOverlayLayout(panel, overlay, layout, content) {
   return update;
 }
 
+function getTopStageDialog(panel) {
+  const dialogs = panel.querySelectorAll(":scope > .ms-modal-overlay > .ms-modal");
+  return dialogs[dialogs.length - 1] || panel.querySelector(":scope > .ms-fs-editor-overlay");
+}
+
+function canFocusStageControl(el) {
+  return el instanceof HTMLElement && el.isConnected &&
+    !el.matches(":disabled") && !el.closest("[inert]") &&
+    el.getClientRects().length > 0 && getComputedStyle(el).visibility === "visible";
+}
+
+function keepStageDialogTab(e, dialog) {
+  const items = Array.from(dialog.querySelectorAll(
+    "button, input:not([type=hidden]), select, textarea, a[href], summary, [tabindex], [contenteditable=true]",
+  )).filter((el) => el.tabIndex >= 0 && canFocusStageControl(el));
+  const index = items.indexOf(document.activeElement);
+  if (index < 0 || (e.shiftKey ? index === 0 : index === items.length - 1)) {
+    e.preventDefault();
+    const next = items[e.shiftKey ? items.length - 1 : 0];
+    if (next) next.focus();
+    else dialog.focus({ preventScroll: true });
+  }
+  e.stopImmediatePropagation();
+}
+
+function restoreStageDialogFocus(panel, previous) {
+  const top = getTopStageDialog(panel);
+  if ((!top || top.contains(previous)) && canFocusStageControl(previous)) {
+    previous.focus({ preventScroll: true });
+  } else if (top) {
+    top.focus({ preventScroll: true });
+  }
+}
+
 function showModal(opts) {
   return new Promise(function (resolve) {
     var $p = $("#" + PANEL_ID);
@@ -535,11 +569,10 @@ function showModal(opts) {
       resolve(opts.cancelValue !== undefined ? opts.cancelValue : null);
       return;
     }
-    var didExpandForModal = false;
-    var savedPosForModal = null;
+    const panel = $p[0];
+    const previousFocus = document.activeElement;
     var fitPanel = !$p.hasClass("ms-collapsed");
     function expandPanelForModal() {
-      if (didExpandForModal) return;
       if (
         $p.hasClass("ms-panel-fullscreen") ||
         $p.hasClass("ms-modal-expand-mode") ||
@@ -550,11 +583,11 @@ function showModal(opts) {
         return;
       if ($p[0].getAttribute("data-ms-kb") === "2")
         clearPanelSoftKeyboardClamp($p[0]);
-      savedPosForModal = {
+      $p.data("ms-modal-saved-pos", {
         left: $p[0].style.getPropertyValue("left"),
         top: $p[0].style.getPropertyValue("top"),
         transform: $p[0].style.getPropertyValue("transform"),
-      };
+      });
       $p[0].style.removeProperty("left");
       $p[0].style.removeProperty("top");
       $p[0].style.removeProperty("transform");
@@ -564,7 +597,6 @@ function showModal(opts) {
       $p[0].style.removeProperty("max-height");
       $p[0].style.removeProperty("zoom");
       $p.addClass("ms-modal-expand-mode");
-      didExpandForModal = true;
       if (setupKeyboardAdapt.refresh) {
         setTimeout(setupKeyboardAdapt.refresh, 50);
       }
@@ -604,7 +636,7 @@ function showModal(opts) {
     var footerHtml = buttons.length ? '<div class="ms-modal-footer">' : "";
     buttons.forEach(function (btn, i) {
       footerHtml +=
-        '<button class="ms-modal-btn ' +
+        '<button type="button" class="ms-modal-btn ' +
         (btn.cls || "") +
         '" data-modal-btn="' +
         i +
@@ -616,7 +648,8 @@ function showModal(opts) {
     var html =
       '<div class="ms-modal-overlay' +
       (fitPanel ? " ms-fit-panel" : "") +
-      '"><div class="ms-modal" style="' +
+      '"><div class="ms-modal" role="dialog" aria-modal="true" tabindex="-1" aria-label="' +
+      escAttr(opts.title || "对话框") + '" style="' +
       (opts.modalStyle || "") +
       '">' +
       headerHtml +
@@ -625,69 +658,62 @@ function showModal(opts) {
       "</div></div>";
     $p.append(html);
     var $overlay = $p.find(".ms-modal-overlay").last();
+    const overlay = $overlay[0];
+    const dialog = overlay.querySelector(".ms-modal");
+    const isTop = () => getTopStageDialog(panel) === dialog;
+    dialog.focus({ preventScroll: true });
     if (typeof opts.body === "function") {
       $overlay.find(".ms-modal-body").html(opts.body($overlay));
     }
     let fitModalLayout;
     if (fitPanel) {
-      const panel = $p[0];
-      const overlay = $overlay[0];
-      const modal = overlay.querySelector(".ms-modal");
-      const body = modal.querySelector(".ms-modal-body");
+      const body = dialog.querySelector(".ms-modal-body");
       fitModalLayout = watchStageOverlayLayout(panel, overlay, () => {
-        if (overlay.matches(":has(~ .ms-modal-overlay)")) return;
+        if (!isTop()) return;
         const scrollTop = body.scrollTop;
         overlay.classList.add("ms-measuring");
-        const height = modal.offsetHeight + 24 + panel.offsetHeight - panel.clientHeight;
+        const height = dialog.offsetHeight + 24 + panel.offsetHeight - panel.clientHeight;
         overlay.classList.remove("ms-measuring");
         fitStageFloatingOverlay(panel, height, true);
         if (scrollTop) body.scrollTop = scrollTop;
-      }, modal);
+      }, dialog);
     }
-    setTimeout(function () {
-      $overlay.addClass("visible");
-    }, 20);
     var closed = false;
+    setTimeout(function () {
+      if (!closed) $overlay.addClass("visible");
+    }, 20);
     function close(result) {
       if (closed) return;
       closed = true;
-      $overlay.removeClass("visible");
-      document.removeEventListener("keydown", keyHandler, true);
+      $overlay.removeClass("visible").attr("data-ms-dialog-closing", "");
       setTimeout(function () {
+        const wasTop = isTop();
+        document.removeEventListener("keydown", keyHandler, true);
         $overlay.remove();
-        if (didExpandForModal) {
+        const savedPosForModal = $p.data("ms-modal-saved-pos");
+        if (savedPosForModal && !$p.find(".ms-modal-overlay").length) {
+          $p.removeData("ms-modal-saved-pos");
           $p.removeClass("ms-modal-expand-mode");
-          if (savedPosForModal) {
-            if (savedPosForModal.left)
-              $p[0].style.setProperty(
-                "left",
-                savedPosForModal.left,
-                "important",
-              );
-            if (savedPosForModal.top)
-              $p[0].style.setProperty("top", savedPosForModal.top, "important");
-            if (savedPosForModal.transform)
-              $p[0].style.setProperty(
-                "transform",
-                savedPosForModal.transform,
-                "important",
-              );
+          for (const prop of ["left", "top", "transform"]) {
+            if (savedPosForModal[prop]) panel.style.setProperty(prop, savedPosForModal[prop], "important");
           }
           applyUICustomization();
           if (setupKeyboardAdapt.refresh) {
             setTimeout(setupKeyboardAdapt.refresh, 50);
           }
         }
+        if (wasTop) restoreStageDialogFocus(panel, previousFocus);
         resolve(result);
       }, 180);
     }
     $overlay.on("click", function (e) {
-      if (e.target === this && opts.closeOnOverlay !== false) {
+      if (!closed && isTop() && e.target === this && opts.closeOnOverlay !== false) {
         close(opts.cancelValue !== undefined ? opts.cancelValue : null);
       }
     });
     $overlay.on("click", "[data-modal-btn]", function (e) {
       e.stopPropagation();
+      if (closed || !isTop()) return;
       var idx = parseInt($(this).data("modal-btn"));
       var btn = buttons[idx];
       if (!btn) {
@@ -712,27 +738,40 @@ function showModal(opts) {
       close(btn.value !== undefined ? btn.value : true);
     });
     var keyHandler = function (e) {
-      if (closed) return;
-      if (e.key === "Escape") {
-        e.stopImmediatePropagation();
-        e.stopPropagation();
+      if (!overlay.isConnected || !panel.classList.contains("ms-visible") ||
+        !isTop() || e.isComposing || e.keyCode === 229) return;
+      if (e.key === "Tab" && !closed) {
+        keepStageDialogTab(e, dialog);
+      } else if (e.key === "Escape" || (closed && (e.key === "Enter" || e.key === "Tab"))) {
         e.preventDefault();
-        close(opts.cancelValue !== undefined ? opts.cancelValue : null);
-      } else if (e.key === "Enter" && opts.submitOnEnter !== false) {
-        if (e.target && e.target.tagName === "TEXTAREA") return;
-        var primaryIdx = buttons.findIndex(function (b) {
-          return b.primary;
-        });
-        if (primaryIdx >= 0) {
+        e.stopImmediatePropagation();
+        if (e.key === "Escape" && !closed && !e.repeat)
+          close(opts.cancelValue !== undefined ? opts.cancelValue : null);
+      } else if (e.key === "Enter") {
+        if (e.repeat) {
           e.preventDefault();
-          $overlay.find('[data-modal-btn="' + primaryIdx + '"]').click();
+          e.stopImmediatePropagation();
+        } else if (!dialog.contains(e.target)) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          dialog.focus({ preventScroll: true });
+        } else if (opts.enterSubmitSelector && e.target.matches(opts.enterSubmitSelector) &&
+          !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          const primaryIdx = buttons.findIndex((b) => b.primary);
+          const primary = dialog.querySelector(`[data-modal-btn="${primaryIdx}"]`);
+          if (canFocusStageControl(primary)) primary.click();
         }
       }
     };
     document.addEventListener("keydown", keyHandler, true);
     if (typeof opts.onShow === "function") {
       setTimeout(function () {
+        if (closed || !overlay.isConnected) return;
+        const active = document.activeElement;
         opts.onShow($overlay, close, fitModalLayout);
+        if (!isTop() && dialog.contains(document.activeElement)) restoreStageDialogFocus(panel, active);
       }, 30);
     }
   });
@@ -804,7 +843,7 @@ function msPrompt(message, options) {
       },
     ],
     cancelValue: null,
-    submitOnEnter: !options.multiline,
+    enterSubmitSelector: options.multiline ? null : "#" + inputId,
     onShow: function ($overlay) {
       var $input = $overlay.find("#" + inputId);
       $input.focus();
@@ -821,6 +860,7 @@ function showFullscreenEditor(opts) {
     return;
   }
   if ($p.find(".ms-fs-editor-overlay").length) return;
+  const previousFocus = document.activeElement;
   var originalValue = $sourceTa.val() || "";
   var taId = "ms-fs-textarea-" + Math.random().toString(36).slice(2);
   var el = $p[0];
@@ -851,7 +891,8 @@ function showFullscreenEditor(opts) {
   $p.addClass("ms-fs-editor-mode");
   var stats = countStats(originalValue);
   var overlayHtml =
-    '<div class="ms-fs-editor-overlay">' +
+    '<div class="ms-fs-editor-overlay" role="dialog" aria-modal="true" tabindex="-1" aria-label="' +
+    escAttr(opts.title || "全屏编辑") + '">' +
     '<div class="ms-fs-header-bar">' +
     '<i class="fa-solid fa-up-right-and-down-left-from-center" style="color:var(--ms-accent);font-size:13px;"></i>' +
     '<span class="ms-fs-title-text">' +
@@ -877,6 +918,7 @@ function showFullscreenEditor(opts) {
     "</div>";
   $p.append(overlayHtml);
   var $overlay = $p.find(".ms-fs-editor-overlay");
+  const overlay = $overlay[0];
   var $ta = $overlay.find("#" + taId);
   var ta = $ta[0];
   ta.focus({ preventScroll: true });
@@ -886,6 +928,7 @@ function showFullscreenEditor(opts) {
     $overlay.find(".ms-char-count").text(s.chars + " 字 · " + s.lines + " 行");
   }
   function closeOverlay() {
+    document.removeEventListener("keydown", handleEditorKey, true);
     var saved = $p.data("ms-fs-saved-pos");
     $overlay.remove();
     $p.removeClass("ms-fs-editor-mode");
@@ -916,6 +959,7 @@ function showFullscreenEditor(opts) {
     $p.removeData("ms-fs-saved-pos");
     applyUICustomization();
     if (setupKeyboardAdapt.refresh) setupKeyboardAdapt.refresh();
+    restoreStageDialogFocus(el, previousFocus);
   }
   $overlay.on("click", "#ms-fs-cancel", function () {
     closeOverlay();
@@ -925,16 +969,18 @@ function showFullscreenEditor(opts) {
     closeOverlay();
   });
   $ta.on("input", updateCount);
-  $ta.on("keydown", function (e) {
-    if ((e.ctrlKey || e.metaKey) && e.key === "s") {
+  function handleEditorKey(e) {
+    if (!overlay.isConnected || !el.classList.contains("ms-visible") ||
+      getTopStageDialog(el) !== overlay || e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Tab") {
+      keepStageDialogTab(e, overlay);
+    } else if ((e.ctrlKey || e.metaKey) && e.key === "s" && overlay.contains(e.target)) {
       e.preventDefault();
+      e.stopImmediatePropagation();
       $overlay.find("#ms-fs-save").trigger("click");
-    } else if (e.key === "Tab") {
-      e.preventDefault();
-      insertAtCursor(this, "  ");
-      updateCount();
     }
-  });
+  }
+  document.addEventListener("keydown", handleEditorKey, true);
   if (setupKeyboardAdapt.refresh) setupKeyboardAdapt.refresh();
 }
 
@@ -1115,7 +1161,6 @@ function showInsertDialog(opts) {
       },
     ],
     cancelValue: null,
-    submitOnEnter: false,
     onShow: function ($overlay) {
       var $input = $overlay.find("#" + inputId);
       var $preview = $overlay.find("#" + previewId);
@@ -7344,8 +7389,9 @@ function getCSS() {
 .ms-pa:hover{background:rgba(255,255,255,0.06);}
 .ms-pa.starred{color:var(--ms-accent);}
 .ms-pa.danger:hover{color:var(--ms-danger);border-color:var(--ms-danger);}
-.ms-preview-send{display:flex;gap:4px;padding:8px 10px;border-top:1px solid var(--SmartThemeBorderColor,#333);flex-shrink:0;}
+.ms-preview-send{display:flex;flex-wrap:wrap;gap:4px;width:100%;min-width:0;}
 .ms-send-btn{flex:1;padding:8px 4px;border:1px solid var(--SmartThemeBorderColor,#444);background:rgba(255,255,255,0.03);color:var(--SmartThemeBodyColor,#ccc);border-radius:8px;cursor:pointer;font-size:13px;font-family:inherit;text-align:center;transition:background 0.15s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;}
+.ms-preview-send>.ms-send-btn{flex:1 1 max-content;max-width:100%;white-space:normal;overflow-wrap:anywhere;text-overflow:clip;}
 .ms-send-btn:hover{background:rgba(255,255,255,0.08);}
 .ms-send-icon{pointer-events:none;vertical-align:-.125em;}
 .ms-send-btn i,.ms-send-btn .ms-send-icon{margin-right:3px;}
@@ -7353,12 +7399,21 @@ function getCSS() {
 .ms-form-edit{padding:10px 14px;display:flex;flex-direction:column;gap:8px;overflow-y:auto;min-height:0;flex:1;}
 .ms-edit-fields{display:flex;flex-direction:column;gap:inherit;min-width:0;}
 /* Keep edit actions outside the scrollport in fullscreen and above the soft keyboard. */
-#${PANEL_ID}:is(.ms-panel-fullscreen,.ms-focus-mode,[data-ms-edit-keyboard]) #ms-body:has(>.ms-form-edit){display:flex;flex-direction:column;min-height:0;overflow:hidden;}
-#${PANEL_ID}:is(.ms-panel-fullscreen,.ms-focus-mode,[data-ms-edit-keyboard]) .ms-form-edit{overflow:hidden;}
-#${PANEL_ID}:is(.ms-panel-fullscreen,.ms-focus-mode,[data-ms-edit-keyboard]) .ms-edit-fields{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-behavior:auto;}
-#${PANEL_ID}.ms-panel-fullscreen .ms-edit-fields>.ms-content-field{flex:1 0 auto;}
+#${PANEL_ID}:is(.ms-panel-fullscreen,.ms-focus-mode,[data-ms-edit-keyboard]) #ms-body:has(>.ms-form-edit),
+#${PANEL_ID} #ms-body:has(>.ms-form-edit.ms-edit-previewing){display:flex;flex-direction:column;min-height:0;overflow:hidden;}
+#${PANEL_ID}:is(.ms-panel-fullscreen,.ms-focus-mode,[data-ms-edit-keyboard]) .ms-form-edit,
+#${PANEL_ID} .ms-form-edit.ms-edit-previewing{overflow:hidden;}
+#${PANEL_ID}:is(.ms-panel-fullscreen,.ms-focus-mode,[data-ms-edit-keyboard]) .ms-edit-fields,
+#${PANEL_ID} .ms-edit-previewing .ms-edit-fields{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-behavior:auto;}
+#${PANEL_ID}.ms-panel-fullscreen .ms-edit-fields>.ms-content-field,
+#${PANEL_ID} .ms-edit-previewing .ms-edit-fields>.ms-content-field{flex:1 0 auto;}
 #${PANEL_ID}.ms-panel-fullscreen #ms-edit-content{flex:1;max-height:none;resize:none;}
-#${PANEL_ID}.ms-panel-fullscreen #ms-edit-preview-pane{max-height:none!important;}
+#ms-edit-preview-pane{flex:1 0 auto;min-height:180px;border:1px solid var(--SmartThemeBorderColor,#444);border-radius:0 0 8px 8px;padding:14px;}
+.ms-edit-status{display:flex;align-items:center;gap:4px;flex-wrap:wrap;flex-shrink:0;}
+.ms-edit-status>.ms-char-count{margin-left:auto;}
+.ms-edit-preview-actions:not([hidden]){display:flex;gap:4px;flex-wrap:wrap;}
+.ms-edit-preview-actions [aria-disabled="true"]{opacity:0.5;cursor:default;}
+#ms-edit-content[hidden],.ms-edit-preview-actions[hidden]{display:none!important;}
 #${PANEL_ID}[data-ms-edit-keyboard="content"] #ms-edit-content{min-height:min(180px,var(--ms-edit-keyboard-height,180px));max-height:var(--ms-edit-keyboard-height,180px);resize:none;}
 #${PANEL_ID}[data-ms-kb]{box-sizing:border-box;}
 .ms-form-edit::-webkit-scrollbar{width:5px;}
@@ -7392,7 +7447,7 @@ function getCSS() {
 .ms-btn.danger{color:var(--ms-danger);border-color:var(--ms-danger);}
 .ms-btn.danger:hover{background:rgba(var(--ms-danger-rgb),0.12);}
 .ms-tag-row{display:flex;flex-wrap:wrap;gap:5px;align-items:center;flex-shrink:0;}
-#${PANEL_ID} #ms-edit-tags{max-height:120px;overflow-y:auto;}
+#${PANEL_ID} #ms-edit-tags{--ms-page-list-limit:120px;}
 .ms-tag-toggle{display:inline-flex;align-items:center;gap:3px;padding:3px 8px;border-radius:12px;font-size:11px;cursor:pointer;border:1px solid var(--SmartThemeBorderColor,#444);color:var(--SmartThemeQuoteColor,#888);background:transparent;transition:all 0.15s;user-select:none;}
 .ms-tag-toggle:hover{border-color:var(--SmartThemeQuoteColor,#666);}
 .ms-tag-toggle.active{color:#fff;border-color:transparent;}
@@ -7482,7 +7537,7 @@ function getCSS() {
 .ms-bi-file-selection{min-width:0;padding:0 4px;}
 .ms-bi-file-selection:empty{display:none;}
 .ms-bi-file-selection .ms-imp-preview-title{margin:0 0 3px;}
-.ms-bi-file-selection ul{max-height:128px;overflow-y:auto;margin:0;padding:0 4px 0 0;list-style:none;scrollbar-width:thin;}
+.ms-bi-file-selection ul{--ms-page-list-limit:128px;margin:0;padding:0 4px 0 0;list-style:none;scrollbar-width:thin;}
 .ms-bi-file-selection li{display:flex;gap:6px;align-items:center;padding:2px 0;}
 .ms-bi-file-selection li>i{flex-shrink:0;font-size:10px;opacity:.75;}
 .ms-bi-file-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
@@ -7508,12 +7563,25 @@ function getCSS() {
 .ms-lo-bodies{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:8px;padding-top:4px;}
 .ms-lo-bodies .ms-field,.ms-lo-bodies textarea{min-width:0;max-width:100%;}
 .ms-lo-bodies textarea{box-sizing:border-box;resize:vertical;}
+/* A hidden mirror sizes both editors without moving the caret. */
+#${PANEL_ID}.ms-panel-fullscreen .ms-lo-bodies{align-items:start;}
+#${PANEL_ID}.ms-panel-fullscreen .ms-lo-bodies>.ms-field{display:grid;grid-template-columns:minmax(0,1fr);}
+#${PANEL_ID}.ms-panel-fullscreen .ms-lo-bodies>.ms-field>label{grid-area:1/1;}
+#${PANEL_ID}.ms-panel-fullscreen .ms-lo-bodies>.ms-field>textarea,
+#${PANEL_ID}.ms-panel-fullscreen .ms-lo-bodies>.ms-field::after{
+  grid-area:2/1;box-sizing:border-box;min-width:0;padding:7px 10px;
+  font-family:inherit;font-size:13px;line-height:1.5;white-space:pre-wrap;overflow-wrap:break-word;
+}
+#${PANEL_ID}.ms-panel-fullscreen .ms-lo-bodies>.ms-field>textarea{min-height:5em;height:auto;max-height:none;overflow:hidden;resize:none;}
+#${PANEL_ID}.ms-panel-fullscreen .ms-lo-bodies>.ms-field::after{
+  content:attr(data-lo-text) " ";visibility:hidden;
+  border:var(--ms-themed-input-border,1px solid transparent);border-color:transparent;
+}
 /* Reuse the export picker rows without its dividing lines or nested scrollbars. */
 .ms-library-scope .ms-ls-toolbar{align-items:center;padding:2px 14px 8px;gap:8px 12px;}
 .ms-ls-toolbar>.ms-check-item{padding:2px 0;white-space:nowrap;}
 .ms-ls-toolbar>.ms-search{flex:1 1 150px;min-width:0;margin:0;}
 .ms-library-scope .ms-exp-group-toggle{border-bottom:0;}
-.ms-library-scope .ms-exp-group-body{max-height:none;overflow:visible;}
 .ms-library-scope .ms-ls-folder{padding:4px 0;color:var(--SmartThemeQuoteColor,#888);}
 .ms-library-scope .ms-ls-folder+.ms-exp-group-body{padding:0 0 2px 22px;}
 .ms-ls-branch{display:flex;align-items:center;gap:5px;flex:1 1 auto;min-width:0;padding:0;border:0;background:none;color:inherit;font:inherit;font-size:13px;text-align:left;cursor:pointer;}
@@ -7567,7 +7635,7 @@ function getCSS() {
 .ms-bi-ai-tag-panel{margin:2px 0 5px;padding:6px 7px;border-radius:8px;background:color-mix(in srgb,var(--SmartThemeBodyColor,#ccc) 4%,transparent);}
 .ms-bi-ai-tag-tools{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:4px;margin-bottom:4px;}
 .ms-bi-ai-tag-tools .ms-tbtn{padding:2px 7px;font-size:10px;line-height:1.45;}
-.ms-tag-row.ms-bi-ai-tag-list{align-content:flex-start;max-height:min(120px,25dvh);overflow:auto;scrollbar-width:thin;padding:2px;}
+.ms-tag-row.ms-bi-ai-tag-list{--ms-page-list-limit:min(120px,25dvh);align-content:flex-start;scrollbar-width:thin;padding:2px;}
 .ms-tag-toggle.ms-bi-ai-tag{position:relative;box-sizing:border-box;max-width:100%;margin:0;line-height:1.35;border-style:dashed;}
 .ms-bi-ai-tag span{min-width:0;overflow-wrap:anywhere;}
 .ms-bi-ai-tag i{visibility:hidden;font-size:8px;}
@@ -7610,7 +7678,12 @@ function getCSS() {
   font-size:12px;line-height:1.45;font-variant-numeric:tabular-nums;
 }
 #ms-batch-progress{overflow-wrap:anywhere;}
+.ms-bi-json-map>.ms-form{padding-top:6px;}
+.ms-tbtn.ms-ai-response-btn{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;min-width:28px;min-height:26px;padding:2px 6px;margin-inline-start:4px;color:var(--SmartThemeQuoteColor,#9fb1cd);}
+.ms-ai-response-text{margin:8px 0 0;padding:10px 12px;border:1px solid var(--SmartThemeBorderColor,#444);border-radius:8px;background:rgba(127,127,127,.08);font:12px/1.6 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;}
 #ms-batch-progress:not(.ms-ai-stream-status):empty{display:none;}
+.ms-bi-read-progress{flex:1 1 0;min-width:0;}
+#ms-batch-read-progress{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;}
 .ms-bi-read-status{display:flex;align-items:baseline;justify-content:space-between;gap:8px;overflow-wrap:anywhere;}
 #ms-batch-read-percent{flex-shrink:0;font-variant-numeric:tabular-nums;}
 #ms-batch-read-bar{display:block;width:100%;height:6px;margin:4px 0 0;accent-color:var(--ms-accent);}
@@ -7623,7 +7696,7 @@ function getCSS() {
 .ms-exp-group-toggle:hover{background:rgba(255,255,255,0.03);}
 .ms-exp-group-toggle i.ms-exp-arrow{font-size:10px;color:var(--SmartThemeQuoteColor,#666);transition:transform 0.2s;width:14px;flex-shrink:0;}
 .ms-exp-group-toggle i.ms-exp-arrow.open{transform:rotate(90deg);}
-.ms-exp-group-body{display:none;padding:4px 14px 8px 40px;font-size:11px;color:var(--SmartThemeQuoteColor,#888);line-height:1.6;max-height:150px;overflow-y:auto;}
+.ms-exp-group-body{display:none;padding:4px 14px 8px 40px;font-size:11px;color:var(--SmartThemeQuoteColor,#888);line-height:1.6;--ms-page-list-limit:150px;}
 .ms-exp-group-body.open{display:block;}
 .ms-exp-group-body::-webkit-scrollbar{width:4px;}
 .ms-exp-group-body::-webkit-scrollbar-thumb{background:var(--SmartThemeBorderColor,#444);border-radius:4px;}
@@ -7723,7 +7796,7 @@ function getCSS() {
 .ms-series-header:hover{background:rgba(255,255,255,0.03);}
 .ms-series-arrow{font-size:9px;color:var(--SmartThemeQuoteColor,#666);transition:transform 0.2s;width:10px;flex-shrink:0;}
 .ms-series-arrow.open{transform:rotate(90deg);}
-.ms-series-title{flex:1;font-size:12px;color:var(--SmartThemeBodyColor,#ddd);font-weight:500;}
+.ms-series-title{flex:1;min-width:0;overflow-wrap:anywhere;font-size:12px;color:var(--SmartThemeBodyColor,#ddd);font-weight:500;}
 .ms-series-cnt{font-size:10px;color:var(--SmartThemeQuoteColor,#777);flex-shrink:0;}
 .ms-series-body{display:none;border-left:2px solid rgba(var(--ms-accent-rgb),0.2);margin-left:14px;}
 .ms-series-body.open{display:block;}
@@ -7758,7 +7831,7 @@ function getCSS() {
 #${PANEL_ID}.ms-focus-mode .ms-content-field{flex:1!important;display:flex!important;flex-direction:column!important;min-height:0!important;overflow:hidden!important;}
 #${PANEL_ID}.ms-focus-mode .ms-content-field>label{display:none!important;}
 #${PANEL_ID}.ms-focus-mode .ms-form-edit textarea{flex:1!important;min-height:0!important;max-height:none!important;resize:none!important;}
-#${PANEL_ID}.ms-focus-mode #ms-edit-preview-pane{flex:1!important;min-height:0!important;max-height:none!important;}
+#${PANEL_ID}.ms-focus-mode #ms-edit-preview-pane{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;}
 #${PANEL_ID}.ms-focus-mode .ms-form-edit .ms-char-count{flex-shrink:0;}
 #${PANEL_ID}.ms-focus-mode .ms-form-edit .ms-form-btns{flex-shrink:0;}
 #${PANEL_ID}.ms-focus-mode #ms-footer{display:none!important;}
@@ -7794,19 +7867,31 @@ function getCSS() {
   left:var(--ms-fullscreen-left,0px)!important;top:var(--ms-fullscreen-top,0px)!important;right:auto!important;bottom:auto!important;
   width:var(--ms-fullscreen-width,100vw)!important;height:var(--ms-fullscreen-height,100vh)!important;
   border:0;border-radius:0!important;box-shadow:none;transform:none!important;zoom:1!important;
+  overflow:hidden!important;overscroll-behavior:contain;
   padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);
 }
 #${PANEL_ID}.ms-panel-fullscreen .ms-header{cursor:default;touch-action:auto;}
 #${PANEL_ID}.ms-panel-fullscreen .ms-drag-handle{display:none;}
+#${PANEL_ID}.ms-panel-fullscreen .ms-toolbar-actions{min-width:0;max-width:100%;flex-wrap:wrap;justify-content:flex-end;}
 #${PANEL_ID}.ms-panel-fullscreen .ms-body{min-height:0;overscroll-behavior:contain;}
-/* 普通页面：短表单把操作推到正文底部，长表单仍只滚动 #ms-body。 */
+/* 浮窗限制长列表的高度；全屏下交给页面或弹窗正文滚动。 */
 .ms-page-list{max-height:var(--ms-page-list-limit,200px);overflow-y:auto;}
 #${PANEL_ID}.ms-panel-fullscreen #ms-body>:is(.ms-form:only-child:has(>:is(.ms-form-btns,.ms-page-end):last-child),.ms-bi-input){box-sizing:border-box;min-height:100%;}
 #${PANEL_ID}.ms-panel-fullscreen #ms-body>.ms-bi-input{display:flex;flex-direction:column;}
 #${PANEL_ID}.ms-panel-fullscreen #ms-body>.ms-bi-input>#ms-batch-source-panel{flex:1 0 auto;}
-#${PANEL_ID}.ms-panel-fullscreen #ms-body>.ms-form:only-child>:is(.ms-form-btns,.ms-page-end):last-child,
-#${PANEL_ID}.ms-panel-fullscreen #ms-body>.ms-bi-input>#ms-batch-source-panel>.ms-form-btns:last-child{margin-top:auto;flex-shrink:0;flex-wrap:wrap;}
-#${PANEL_ID}.ms-panel-fullscreen #ms-body .ms-page-list{max-height:none;overflow:visible;}
+#${PANEL_ID}.ms-panel-fullscreen #ms-batch-source-panel>.ms-field:has(>#ms-batch-paste){flex:1 0 auto;}
+#${PANEL_ID}.ms-panel-fullscreen #ms-batch-paste{flex:1;max-height:none;resize:none;}
+#${PANEL_ID}.ms-panel-fullscreen #ms-body>.ms-form:only-child>:is(.ms-form-btns,.ms-page-end):last-child{margin-top:auto;flex-shrink:0;flex-wrap:wrap;}
+#${PANEL_ID}.ms-panel-fullscreen :is(#ms-body,.ms-modal-body) .ms-page-list{max-height:none;overflow:visible;}
+/* 下拉菜单的可用高度随当前面板收缩，不以布局视口估算。 */
+#${PANEL_ID}.ms-panel-fullscreen>#ms-dropdown{
+  --ms-dropdown-fit-inset:clamp(8px,var(--ms-dropdown-inset),calc(100% - 56px));
+  box-sizing:border-box;max-width:calc(100% - 28px);
+  min-width:min(var(--ms-dropdown-min-width),calc(100% - 28px))!important;
+  max-height:calc(100% - var(--ms-dropdown-fit-inset) - 8px)!important;
+  bottom:var(--ms-dropdown-fit-inset)!important;overscroll-behavior:contain;
+}
+#${PANEL_ID}.ms-panel-fullscreen>#ms-dropdown.ms-dropdown-from-top{top:var(--ms-dropdown-fit-inset)!important;bottom:auto!important;}
 /* 窄屏允许现有页脚换行，不把操作裁掉。 */
 #${PANEL_ID}.ms-panel-fullscreen #ms-footer>.ms-footer-btns{min-width:0;max-width:100%;flex:0 1 auto;flex-wrap:wrap!important;}
 #${PANEL_ID}.ms-panel-fullscreen #ms-footer>.ms-batch-bar{flex-wrap:wrap;}
@@ -7818,11 +7903,12 @@ function getCSS() {
 #${PANEL_ID}.ms-panel-fullscreen #ms-body>.ms-form>.ms-field:has(>#ms-qpe-content){flex:1 0 auto;}
 #${PANEL_ID}.ms-panel-fullscreen #ms-qpe-content{flex:1;max-height:none;resize:none;}
 /* 弹窗原本可能用 vh/vw 限制尺寸；全屏时必须以键盘上方的容器为准。 */
-#${PANEL_ID}.ms-panel-fullscreen .ms-modal-overlay{padding:inherit;}
+#${PANEL_ID}.ms-panel-fullscreen .ms-modal-overlay{padding:inherit;overflow:hidden;overscroll-behavior:contain;}
 #${PANEL_ID}.ms-panel-fullscreen .ms-modal{box-sizing:border-box;min-width:0!important;max-width:94%!important;max-height:90%!important;}
 #${PANEL_ID}.ms-panel-fullscreen .ms-fs-editor-overlay{inset:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);}
 .ms-modal-overlay{position:absolute;inset:0;background:rgba(0,0,0,0.5);z-index:6000;display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none;transition:opacity 0.18s ease;backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);}
 .ms-modal-overlay.visible{opacity:1;pointer-events:auto;}
+.ms-modal-overlay[data-ms-dialog-closing]{pointer-events:auto;}
 .ms-modal{background:var(--ms-popup-bg,var(--SmartThemeBlurTintColor,#2a2a3a));border:1px solid var(--SmartThemeBorderColor,#444);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,0.5);min-width:280px;max-width:92%;max-height:86%;display:flex;flex-direction:column;transform:scale(0.94);transition:transform 0.18s ease;overflow:hidden;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);}
 .ms-modal-overlay.visible .ms-modal{transform:scale(1);}
 #${PANEL_ID}:not(.ms-panel-fullscreen) .ms-fit-panel>.ms-modal{box-sizing:border-box;min-width:min(280px,calc(100% - 24px))!important;max-width:calc(100% - 24px)!important;max-height:calc(100% - 24px)!important;}
@@ -8044,6 +8130,7 @@ function getCSS() {
 #${PANEL_ID} .ms-gp-newgroup{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;height:30px;border:1px solid var(--ms-accent)!important;background:rgba(var(--ms-accent-rgb),0.12)!important;color:var(--ms-accent)!important;border-radius:7px;cursor:pointer;font-size:12px;font-family:inherit;box-shadow:none!important;transition:background 0.12s;}
 #${PANEL_ID} .ms-gp-newgroup:hover{background:rgba(var(--ms-accent-rgb),0.22)!important;}
 .ms-page-minh{min-height:52vh;}
+#${PANEL_ID}.ms-panel-fullscreen .ms-page-minh{min-height:0;}
 #${PANEL_ID} .ms-search,#${PANEL_ID} .ms-field input,#${PANEL_ID} .ms-field select,#${PANEL_ID} .ms-field textarea,#${PANEL_ID} .ms-modal-input,#${PANEL_ID} .ms-modal-textarea,#${PANEL_ID} .ms-modal-search,#${PANEL_ID} .ms-find-input,#${PANEL_ID} .ms-fs-editor-overlay .ms-fs-textarea,#${PANEL_ID} .ms-sg-input,#${PANEL_ID} .ms-gp-trigger,#${PANEL_ID} input.ms-gp-search,#${PANEL_ID} textarea{background-image:var(--ms-themed-input-image,none)!important;background-size:var(--ms-themed-input-bg-size,auto)!important;background-repeat:var(--ms-themed-input-bg-repeat,no-repeat)!important;background-position:var(--ms-themed-input-bg-position,center)!important;}
 `;
 }
@@ -9271,10 +9358,15 @@ function openDropdown($p, html, position) {
   }
   const panelH = $p[0].getBoundingClientRect().height;
   const ddMaxH = Math.max(150, panelH - 80);
-  var pos = position || {};
-  if (pos.anchor === "top") {
+  const pos = position || {};
+  const fromTop = pos.anchor === "top";
+  const inset = fromTop ? (pos.top ?? 80) : (pos.bottom ?? 40);
+  $dd.toggleClass("ms-dropdown-from-top", fromTop);
+  $dd[0].style.setProperty("--ms-dropdown-inset", inset + "px");
+  $dd[0].style.setProperty("--ms-dropdown-min-width", pos.minWidth || "140px");
+  if (fromTop) {
     $dd.css({
-      top: pos.top || 80,
+      top: inset,
       right: pos.right !== undefined ? pos.right : 14,
       left: pos.left !== undefined ? pos.left : "auto",
       bottom: "auto",
@@ -9283,7 +9375,7 @@ function openDropdown($p, html, position) {
     });
   } else {
     $dd.css({
-      bottom: pos.bottom !== undefined ? pos.bottom : 40,
+      bottom: inset,
       right: pos.right !== undefined ? pos.right : 14,
       left: pos.left !== undefined ? pos.left : "auto",
       top: "auto",
@@ -9292,7 +9384,7 @@ function openDropdown($p, html, position) {
     });
   }
   $dd.html(html).show();
-  $p.css("overflow", "visible");
+  if (!$p.hasClass("ms-panel-fullscreen")) $p.css("overflow", "visible");
   setupOutsideClickClose($p);
   return $dd;
 }
@@ -9846,7 +9938,7 @@ function showBatchSeriesDropdown($p) {
       var listHtml =
         '<div style="font-size:11px;color:var(--SmartThemeQuoteColor,#888);margin-bottom:8px;">选择要重命名的系列（会改掉所有使用该系列名的剧场）：</div>';
       listHtml +=
-        '<div class="ms-modal-list" style="max-height:300px;overflow-y:auto;">';
+        '<div class="ms-modal-list ms-page-list" style="--ms-page-list-limit:300px;">';
       seriesNames.forEach(function (sn) {
         var cnt = data.prompts.filter(function (pp) {
           return (pp.series || "").trim() === sn;
@@ -10277,7 +10369,7 @@ function buildCharPickerListHTML(kw, allKeys, currentKey, ipGroupInfo) {
   }
 
   var html =
-    '<div class="ms-modal-list" style="max-height:300px;overflow-y:auto;">';
+    '<div class="ms-modal-list ms-page-list" style="--ms-page-list-limit:300px;">';
   var shown = new Set();
   if (ipKeys.length > 0) {
     html +=
@@ -12419,7 +12511,7 @@ function renderPreview(v) {
     : "";
   $p.find("#ms-footer")
     .html(
-      '<div class="ms-preview-send" style="border:none;padding:0;width:100%;gap:4px;">' +
+      '<div class="ms-preview-send">' +
         '<button class="ms-send-btn" data-action="send-input"><i class="fa-solid fa-right-to-bracket"></i>填入输入框</button>' +
         _injectBtnH +
         '<button class="ms-send-btn" data-action="send-gen" style="background:rgba(var(--ms-accent-rgb),0.1);border-color:var(--ms-accent);color:var(--ms-accent);">' + STAGE_SEND_ICON + '发送并生成</button>' +
@@ -12894,6 +12986,119 @@ function positionStageGroupPicker($p, $trig) {
   const top = openUp ? box.top - pop.offsetHeight - gap : box.bottom + gap;
   pop.style.top = Math.max(edge, Math.min(top, panel.clientHeight - pop.offsetHeight - edge)) + "px";
   pop.style.left = Math.max(edge, Math.min(box.left, panel.clientWidth - pop.offsetWidth - edge)) + "px";
+}
+
+function setupEditMarkdownPreview(form, panel, renderMarkdown) {
+  const body = form.parentElement;
+  const fields = form.querySelector(".ms-edit-fields");
+  const ta = form.querySelector("#ms-edit-content");
+  const toggleButton = form.querySelector('[data-md="preview-toggle"]');
+  const splitButton = form.querySelector('[data-md="draft-split"]');
+  const actions = form.querySelector(".ms-edit-preview-actions");
+  const returnButton = actions.querySelector("#ms-preview-return-edit");
+  const topButton = actions.querySelector("#ms-preview-scroll-top");
+  const bottomButton = actions.querySelector("#ms-preview-scroll-bottom");
+  const findBar = form.querySelector("#ms-find-bar");
+  let pane, scroller, mode, resize, layout, editBodyTop, editFieldsTop;
+  let ratio = 0;
+  const maxScroll = (el) => Math.max(0, el.scrollHeight - el.clientHeight);
+  function getMode() {
+    if (panel.classList.contains("ms-focus-mode")) return "focus";
+    return panel.classList.contains("ms-panel-fullscreen") ? "fullscreen" : "floating";
+  }
+  function range(nextMode = mode) {
+    const target = nextMode === "focus" ? pane : fields;
+    const end = maxScroll(target);
+    // The title, tags and toolbar above the Markdown are not part of its scroll ratio.
+    const zoom = parseFloat(getComputedStyle(panel).zoom) || 1;
+    const start = target === fields ? Math.max(0, Math.min(end,
+      fields.scrollTop + (pane.getBoundingClientRect().top - fields.getBoundingClientRect().top) / zoom - fields.clientTop,
+    )) : 0;
+    return { target, start, end };
+  }
+  function refresh() {
+    if (!pane) return;
+    const nextMode = getMode();
+    const { target, start, end } = range(nextMode);
+    if (nextMode !== mode) {
+      mode = nextMode;
+      scroller = target;
+      if (target === pane) fields.scrollTop = 0;
+      if (end > start) target.scrollTop = start + ratio * (end - start);
+    }
+    if (end > start) ratio = Math.max(0, Math.min(1, (target.scrollTop - start) / (end - start)));
+    topButton.setAttribute("aria-disabled", String(target.scrollTop <= 1));
+    bottomButton.setAttribute("aria-disabled", String(end - target.scrollTop <= 1));
+  }
+  function syncLayout() {
+    if (form.parentElement !== body || !form.isConnected) {
+      resize.disconnect();
+      layout.disconnect();
+    } else refresh();
+  }
+  fields.addEventListener("scroll", (e) => { if (e.currentTarget === scroller) refresh(); }, { passive: true });
+  function moveToEdge(e) {
+    if (!pane) return;
+    refresh();
+    if (e.currentTarget.getAttribute("aria-disabled") === "true") return;
+    const { target, end } = range();
+    // Top includes the edit toolbar when the preview shares the page scrollport.
+    target.scrollTo({ top: e.currentTarget === topButton ? 0 : end,
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  }
+  function toggle() {
+    const wasPreviewing = !!pane;
+    if (pane) {
+      refresh();
+      resize.disconnect();
+      layout.disconnect();
+      pane.remove();
+      pane = scroller = mode = null;
+      form.classList.remove("ms-edit-previewing");
+      actions.hidden = true;
+      ta.hidden = false;
+      if (form.querySelector('[data-md="find"].active')) $(findBar).show();
+      fields.scrollTop = editFieldsTop;
+      body.scrollTop = editBodyTop;
+      ta.scrollTop = ratio * maxScroll(ta);
+      $(ta).trigger("scroll");
+      toggleButton.focus({ preventScroll: true });
+    } else {
+      const end = maxScroll(ta);
+      ratio = end ? ta.scrollTop / end : 0;
+      editFieldsTop = fields.scrollTop;
+      editBodyTop = body.scrollTop;
+      ta.hidden = true;
+      form.classList.add("ms-edit-previewing");
+      $(findBar).hide();
+      form.querySelectorAll("#ms-edit-scroll-top, #ms-edit-scroll-bottom").forEach((btn) => btn.classList.remove("visible"));
+      pane = document.createElement("div");
+      pane.id = "ms-edit-preview-pane";
+      pane.className = "ms-preview-content";
+      pane.innerHTML = renderMarkdown(ta.value);
+      ta.parentElement.append(pane);
+      actions.hidden = false;
+      refresh();
+      pane.addEventListener("scroll", () => { if (scroller === pane) refresh(); }, { passive: true });
+      pane.addEventListener("load", refresh, true);
+      resize = new ResizeObserver(syncLayout);
+      resize.observe(pane);
+      resize.observe(fields);
+      layout = new MutationObserver(syncLayout);
+      layout.observe(body, { childList: true });
+      layout.observe(panel, { attributes: true, attributeFilter: ["class"] });
+      returnButton.focus({ preventScroll: true });
+    }
+    if (splitButton) splitButton.disabled = !wasPreviewing;
+    toggleButton.classList.toggle("active", !wasPreviewing);
+    toggleButton.setAttribute("aria-pressed", String(!wasPreviewing));
+    toggleButton.title = wasPreviewing ? "预览" : "返回编辑";
+    toggleButton.firstElementChild.className = "fa-solid " + (wasPreviewing ? "fa-eye" : "fa-eye-slash");
+  }
+  topButton.addEventListener("click", moveToEdge);
+  bottomButton.addEventListener("click", moveToEdge);
+  returnButton.addEventListener("click", toggle);
+  return { toggle, refresh };
 }
 
 // Draft adapters reuse the form and pickers, not the standalone edit lifecycle.
@@ -14040,7 +14245,7 @@ function renderEdit(v, draftMode = null) {
       <div class="ms-form-row"><div class="ms-field" style="flex:1;"><label>标题</label><input type="text" id="ms-edit-title" placeholder="小剧场名字" value="${esc(title)}"></div><div class="ms-field" style="flex:1;"><label>系列 <span style="font-weight:350;opacity:0.5;">(同系列自动聚合)</span></label><input type="hidden" id="ms-edit-series" value="${escAttr(series)}"><div class="ms-gp-trigger" id="ms-edit-series-trigger" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" title="点击选择或新建系列"></div></div></div>
       <div class="ms-form-row ms-row-nowrap"><div class="ms-field" style="flex:1.35;"><label>分组 / 文件夹</label><input type="hidden" id="ms-edit-group" value="${escAttr(groupId || "")}"><div class="ms-gp-trigger" id="ms-edit-group-trigger" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" title="点击选择分组或文件夹"></div></div><div class="ms-field ms-field-author" style="flex:1;"><label>作者</label><input type="text" id="ms-edit-author" placeholder="署名" value="${esc(author)}"></div></div>
       <div class="ms-field"><label>绑定角色 <span style="font-weight:350;opacity:0.5;">(可选，绑定后会出现在角色专属页)</span></label><div id="ms-edit-char-wrap" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"></div></div>
-      <div class="ms-field"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><label style="margin:0;">标签</label><div id="ms-edit-tags-tabs" style="display:flex;gap:4px;">${buildTagsTabsHTML()}</div></div><div class="ms-tag-row" id="ms-edit-tags">${buildTagsUI()}</div></div>
+      <div class="ms-field"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><label style="margin:0;">标签</label><div id="ms-edit-tags-tabs" style="display:flex;gap:4px;">${buildTagsTabsHTML()}</div></div><div class="ms-tag-row ms-page-list" id="ms-edit-tags">${buildTagsUI()}</div></div>
       <div class="ms-field ms-content-field">
         <label>内容</label>
         <div class="ms-md-toolbar">
@@ -14067,7 +14272,7 @@ function renderEdit(v, draftMode = null) {
           <span class="ms-md-sep"></span>
           <button class="ms-md-btn" data-md="shift" title="Shift选择(移动端)"><i class="fa-solid fa-up-down-left-right"></i></button>
           <span class="ms-md-sep"></span>
-          <button class="ms-md-btn" data-md="preview-toggle" title="预览"><i class="fa-solid fa-eye"></i></button>
+          <button class="ms-md-btn" data-md="preview-toggle" title="预览" aria-label="Markdown 预览" aria-pressed="false"><i class="fa-solid fa-eye"></i></button>
           <span class="ms-md-sep"></span>
           ${draftMode ? '<button type="button" class="ms-md-btn" data-md="draft-split" title="在光标处拆成两条" aria-label="在光标处拆成两条"><i class="fa-solid fa-scissors"></i></button>'
             : '<button class="ms-md-btn" data-md="focus" title="专注编辑"><i class="fa-solid fa-expand"></i></button>'}</div>
@@ -14084,13 +14289,21 @@ function renderEdit(v, draftMode = null) {
         <button class="ms-edit-scroll-bottom" id="ms-edit-scroll-bottom" title="回到底部"><i class="fa-solid fa-angle-down"></i></button>
       </div>
       </div>
-      <div class="ms-char-count" id="ms-char-count">${stats.chars} 字 · ${stats.lines} 行</div>
+      <div class="ms-edit-status">
+        <div class="ms-edit-preview-actions" hidden>
+          <button type="button" class="ms-tbtn" id="ms-preview-return-edit">返回编辑</button>
+          <button type="button" class="ms-tbtn" id="ms-preview-scroll-top">顶部</button>
+          <button type="button" class="ms-tbtn" id="ms-preview-scroll-bottom">底部</button>
+        </div>
+        <div class="ms-char-count" id="ms-char-count">${stats.chars} 字 · ${stats.lines} 行</div>
+      </div>
       <div class="ms-form-btns"><button class="ms-btn" id="ms-edit-cancel">取消</button><button class="ms-btn primary" id="ms-edit-save">${draftMode ? "保存草稿" : "保存"}</button></div>
     </div>`);
   $p.find("#ms-footer").hide();
   bindAllEvents();
   // Common controls rebind on #ms-body; edit handlers live with this form instead.
   const $editForm = $p.find("#ms-body > .ms-form-edit");
+  const markdownPreview = setupEditMarkdownPreview($editForm[0], $p[0], renderEditMarkdown);
   const getTa = () => $p.find("#ms-edit-content")[0];
   // Assign as a value so HTML parsing cannot drop a leading newline.
   if (draftMode) $p.find("#ms-edit-content").val(content);
@@ -14581,100 +14794,7 @@ function renderEdit(v, draftMode = null) {
       return;
     }
     if (md === "preview-toggle") {
-      var $taWrap = $p.find(".ms-content-field");
-      var $ta = $p.find("#ms-edit-content");
-      var taEl = $ta[0];
-      var $existPreview = $taWrap.find("#ms-edit-preview-pane");
-
-      function getScrollRatio(el) {
-        if (!el) return 0;
-        var max = el.scrollHeight - el.clientHeight;
-        if (max <= 0) return 0;
-        return el.scrollTop / max;
-      }
-
-      function setScrollByRatio(el, ratio) {
-        if (!el) return;
-        var max = el.scrollHeight - el.clientHeight;
-        if (max <= 0) {
-          el.scrollTop = 0;
-          return;
-        }
-        el.scrollTop = max * ratio;
-      }
-
-      if (draftMode) $p.find("[data-md='draft-split']").prop("disabled", !$existPreview.length);
-      if ($existPreview.length) {
-        var previewEl = $existPreview[0];
-        var previewRatio = getScrollRatio(previewEl);
-
-        $existPreview.remove();
-        $p.find("#ms-preview-scroll-top").remove();
-        $p.find("#ms-preview-scroll-bottom").remove();
-        $ta.show();
-
-        if ($p.find("[data-md='find']").hasClass("active")) {
-          $p.find(".ms-find-bar").show();
-        }
-
-        requestAnimationFrame(function () {
-          setScrollByRatio(taEl, previewRatio);
-          $ta.trigger("scroll");
-        });
-
-        $(this).removeClass("active");
-        $(this).find("i").attr("class", "fa-solid fa-eye");
-      } else {
-        var taRatio = getScrollRatio(taEl);
-        var previewHtml = renderEditMarkdown($ta.val());
-
-        $ta.hide();
-        $p.find(".ms-find-bar").hide();
-        $p.find("#ms-edit-scroll-top").removeClass("visible");
-
-        $taWrap.append(
-          '<div id="ms-edit-preview-pane" class="ms-preview-content" style="flex:1;overflow-y:auto;min-height:180px;max-height:60vh;border:1px solid var(--SmartThemeBorderColor,#444);border-radius:0 0 8px 8px;padding:14px;">' +
-            previewHtml +
-            "</div>",
-        );
-        $taWrap.append(
-          '<button class="ms-edit-scroll-top" id="ms-preview-scroll-top" title="回到顶部"><i class="fa-solid fa-angle-up"></i></button>',
-        );
-        $taWrap.append(
-          '<button class="ms-edit-scroll-bottom" id="ms-preview-scroll-bottom" title="回到底部"><i class="fa-solid fa-angle-down"></i></button>',
-        );
-
-        var previewEl2 = $p.find("#ms-edit-preview-pane")[0];
-
-        requestAnimationFrame(function () {
-          setScrollByRatio(previewEl2, taRatio);
-          $(previewEl2).trigger("scroll");
-        });
-
-        $p.find("#ms-edit-preview-pane").on("scroll", function () {
-          var $btnTop = $p.find("#ms-preview-scroll-top");
-          var $btnBottom = $p.find("#ms-preview-scroll-bottom");
-          if (this.scrollTop > 150) $btnTop.addClass("visible");
-          else $btnTop.removeClass("visible");
-          var distToBottom =
-            this.scrollHeight - this.scrollTop - this.clientHeight;
-          if (distToBottom > 150) $btnBottom.addClass("visible");
-          else $btnBottom.removeClass("visible");
-        });
-        $p.find("#ms-preview-scroll-top").on("click", function (e) {
-          e.preventDefault();
-          e.stopPropagation();
-          $p.find("#ms-edit-preview-pane").animate({ scrollTop: 0 }, 200);
-        });
-        $p.find("#ms-preview-scroll-bottom").on("click", function (e) {
-          e.preventDefault();
-          e.stopPropagation();
-          var $pane = $p.find("#ms-edit-preview-pane");
-          $pane.animate({ scrollTop: $pane[0].scrollHeight }, 200);
-        });
-        $(this).addClass("active");
-        $(this).find("i").attr("class", "fa-solid fa-eye-slash");
-      }
+      markdownPreview.toggle();
       return;
     }
     if (md === "focus") {
@@ -14876,6 +14996,7 @@ function renderEdit(v, draftMode = null) {
     var $pvPane = $p.find("#ms-edit-preview-pane");
     if ($pvPane.length) {
       $pvPane.html(renderEditMarkdown(ta.value));
+      markdownPreview.refresh();
     }
     $p.find("#ms-char-count").text(s2.chars + " 字 · " + s2.lines + " 行");
     markDirty();
@@ -15696,7 +15817,7 @@ function renderGroupEdit(v) {
     } else if (editIconMode === "char" && ipMode) {
       var merged = getMergedCharKeys();
       iconSectionH +=
-        '<div style="display:flex;flex-wrap:wrap;gap:6px;max-height:140px;overflow-y:auto;">';
+        '<div class="ms-page-list" style="display:flex;flex-wrap:wrap;gap:6px;--ms-page-list-limit:140px;">';
       merged.forEach(function (k) {
         var dn = getCharDisplayName(k);
         var ap = getCharAvatarPathSafe(k);
@@ -15760,7 +15881,7 @@ function renderGroupEdit(v) {
         esc(_searchKw) +
         '"></div>';
       charSectionH +=
-        '<div id="ms-gedit-charlist-scroll" style="max-height:260px;overflow-y:auto;padding:0 14px;">';
+        '<div id="ms-gedit-charlist-scroll" class="ms-page-list" style="--ms-page-list-limit:260px;padding:0 14px;">';
       if (filteredChars.length === 0) {
         charSectionH +=
           '<div class="ms-empty" style="padding:16px;"><i class="fa-solid fa-magnifying-glass"></i>没有匹配的角色</div>';
@@ -16019,7 +16140,7 @@ function renderGroupEdit(v) {
     var $body = $p.find("#ms-body");
     var sc = $body.scrollTop();
     var $charList = $p.find("#ms-gedit-charlist-scroll");
-    var charListSc = $charList.length ? $charList.scrollTop() : 0;
+    var charListSc = $p.hasClass("ms-panel-fullscreen") ? null : ($charList.scrollTop() || 0);
     var nameVal = $p.find("#ms-gedit-name").val();
     var noteVal = $p.find("#ms-gedit-note").val();
     var authorVal = $p.find("#ms-gedit-author").val();
@@ -16048,15 +16169,15 @@ function renderGroupEdit(v) {
     }
     $body.scrollTop(sc);
     var $newCharList = $p.find("#ms-gedit-charlist-scroll");
-    if ($newCharList.length) $newCharList.scrollTop(charListSc);
+    if (charListSc !== null) $newCharList.scrollTop(charListSc);
     requestAnimationFrame(function () {
       $body.scrollTop(sc);
       var $cl = $p.find("#ms-gedit-charlist-scroll");
-      if ($cl.length) $cl.scrollTop(charListSc);
+      if (charListSc !== null) $cl.scrollTop(charListSc);
       if (searchFocused) {
         var el = $p.find("#ms-gedit-char-search")[0];
         if (el) {
-          el.focus();
+          el.focus({ preventScroll: charListSc === null });
           try {
             el.setSelectionRange(searchSelStart, searchSelStart);
           } catch (e) {}
@@ -19065,7 +19186,7 @@ function renderSettingsAbout() {
           ? buildGroupAvatarHTML(g, 20)
           : `<i class="fa-solid fa-folder" style="color:${g.color};"></i>`;
         html += `<div><div class="ms-exp-group-toggle" data-exp-gid="${gid}"><i class="fa-solid fa-angle-right ms-exp-arrow" data-exp-gid="${gid}"></i><input type="checkbox" class="ms-exp-gcb" data-gid="${gid}" ${allIn ? "checked" : ""} ${allChecked ? "disabled" : ""} style="accent-color:var(--SmartThemeQuoteColor,#888);">${iconH}<span style="flex:1;font-size:13px;display:flex;align-items:center;gap:4px;"> ${esc(g.name)}${isIPG ? ' <span style="font-size:9px;color:var(--ms-accent);opacity:0.7;">IP</span>' : ""} <span class="ms-exp-gcnt" data-gid="${gid}">(${checkedCount}/${items.length})</span></span></div>`;
-        html += `<div class="ms-exp-group-body" data-exp-body="${gid}">`;
+        html += `<div class="ms-exp-group-body ms-page-list" data-exp-body="${gid}">`;
         if (isIPG) {
           var general = [];
           var byChar = {};
@@ -19121,7 +19242,7 @@ function renderSettingsAbout() {
         ).length;
         const allIn = checkedCount === ungrouped.length;
         html += `<div><div class="ms-exp-group-toggle" data-exp-gid="_ungrouped"><i class="fa-solid fa-angle-right ms-exp-arrow" data-exp-gid="_ungrouped"></i><input type="checkbox" class="ms-exp-gcb" data-gid="_ungrouped" ${allIn ? "checked" : ""} ${allChecked ? "disabled" : ""} style="accent-color:var(--SmartThemeQuoteColor,#888);"><span style="flex:1;font-size:13px;display:flex;align-items:center;gap:4px;"><i class="fa-solid fa-inbox"></i> 未分组 <span class="ms-exp-gcnt" data-gid="_ungrouped">(${checkedCount}/${ungrouped.length})</span></span></div>`;
-        html += `<div class="ms-exp-group-body" data-exp-body="_ungrouped">`;
+        html += `<div class="ms-exp-group-body ms-page-list" data-exp-body="_ungrouped">`;
         ungrouped.forEach((p) => {
           const pc = exportSet.has(p.id);
           html += `<label class="ms-check-item" style="padding:3px 0;"><input type="checkbox" class="ms-exp-pcb" data-pid="${p.id}" data-gid="_ungrouped" ${pc ? "checked" : ""} ${allChecked ? "disabled" : ""}> ${esc(truncate(p.title, 40))}</label>`;
@@ -26839,13 +26960,14 @@ function showPanel() {
     escKeyHandler = null;
   }
   escKeyHandler = function (e) {
-    if (e.key === "Escape") {
+    if (e.key === "Escape" && !e.isComposing && e.keyCode !== 229) {
       var $pp = $("#" + PANEL_ID);
       if (!$pp.hasClass("ms-visible")) return;
       if ($pp.find(".ms-modal-overlay").length) return;
       e.stopImmediatePropagation();
       e.stopPropagation();
       e.preventDefault();
+      if (e.repeat) return;
       // 先关闭全屏编辑器，避免按 Esc 切换其背后的页面。
       var $fsOverlay = $pp.find(".ms-fs-editor-overlay");
       if ($fsOverlay.length) {
@@ -30294,6 +30416,7 @@ var _tsToken = "";
 var _tsOrigin = "";
 var _tsHostWindow = null;
 var _tsWindowHandler = null;
+var _tsStopViewportFit = null;
 var _tsCloseTimer = null;
 
 function _tsEffectiveUrl() {
@@ -30912,7 +31035,32 @@ async function _tsReceiveWorldBook(payload) {
   };
 }
 
+function _tsFitOverlayToViewport(overlay, hostWindow) {
+  var viewport = hostWindow.visualViewport;
+  if (!viewport) return null;
+
+  function fit() {
+    // The iframe should use the actually visible area, not the layout viewport under the keyboard.
+    if (!(viewport.width > 0 && viewport.height > 0)) return;
+    overlay.style.inset = viewport.offsetTop + "px auto auto " + viewport.offsetLeft + "px";
+    overlay.style.width = viewport.width + "px";
+    overlay.style.height = viewport.height + "px";
+  }
+
+  viewport.addEventListener("resize", fit);
+  viewport.addEventListener("scroll", fit);
+  fit();
+  return function () {
+    viewport.removeEventListener("resize", fit);
+    viewport.removeEventListener("scroll", fit);
+  };
+}
+
 function closeTransferStation() {
+  if (_tsStopViewportFit) {
+    _tsStopViewportFit();
+    _tsStopViewportFit = null;
+  }
   if (_tsCloseTimer) {
     clearTimeout(_tsCloseTimer);
     _tsCloseTimer = null;
@@ -31101,14 +31249,14 @@ function openTransferStation() {
   overlay.id = "ms-transfer-station-overlay";
   overlay.style.cssText =
     "position:fixed;inset:0;z-index:2147483646;background:#10100f;" +
-    "display:block;width:100vw;height:100vh;overflow:hidden;";
+    "display:block;box-sizing:border-box;overflow:hidden;";
 
   var frame = hostDocument.createElement("iframe");
   frame.title = "格式转换台";
   frame.src = parsed.href;
   frame.allow = "clipboard-read; clipboard-write";
   frame.style.cssText =
-    "display:block;width:100%;height:100%;border:0;background:#10100f;";
+    "display:block;box-sizing:border-box;width:100%;height:100%;border:0;background:#10100f;";
 
   var closeButton = hostDocument.createElement("button");
   closeButton.type = "button";
@@ -31142,6 +31290,7 @@ function openTransferStation() {
     hostWindow._msTransferStationCleanup = closeTransferStation;
   } catch (e) {}
   hostDocument.body.appendChild(overlay);
+  _tsStopViewportFit = _tsFitOverlayToViewport(overlay, hostWindow);
 }
 
 function _tsDedupePrompts(list) {
@@ -32171,26 +32320,40 @@ function batchStageAiRequestFailure(error) {
 
 async function batchStageAiFetch(system, user, key, { signal, request, stream, onStream }) {
   const keys = Array.isArray(key) ? key : [key];
+  let latestStreamText = "";
+  // Stream events are full snapshots. Record each one before the UI throttles its display.
+  const receive = stream ? (text) => {
+    latestStreamText = text;
+    return onStream?.(text);
+  } : undefined;
+  const withPartialResponse = (issue) => latestStreamText ?
+    { ...issue, response: { text: latestStreamText, partial: true } } : issue;
+  const unreadable = (raw) => ({ issue: "invalid-response", response:
+    (typeof raw !== "string" || !raw.trim()) && latestStreamText ?
+      { text: latestStreamText, partial: true } : { text: typeof raw === "string" ? raw : "", partial: false },
+  });
   let raw;
   try {
-    raw = await batchStageAiCall(system, user, signal, request, { stream, onStream });
+    raw = await batchStageAiCall(system, user, signal, request, { stream, onStream: receive });
   } catch (error) {
-    return signal?.aborted ? { issue: "cancelled" } : batchStageAiRequestFailure(error);
+    return signal?.aborted ? { issue: "cancelled" } : withPartialResponse(batchStageAiRequestFailure(error));
   }
   if (signal?.aborted) return { issue: "cancelled" };
   let reply = raw;
   if (typeof raw === "string") {
     try { reply = JSON.parse(raw.trim()); }
     catch (_) {
-      return stageAiConnectionReset(raw) ? batchStageAiRequestFailure(raw) : { issue: "invalid-response" };
+      return stageAiConnectionReset(raw) ? withPartialResponse(batchStageAiRequestFailure(raw)) : unreadable(raw);
     }
     if (batchStageAiKeys(reply, keys) && keys.every((name) => Array.isArray(reply[name]))) {
       return keys.length === 1 ? { items: reply[key] } : reply;
     }
   }
   // Some helpers surface an API error envelope instead of rejecting the request.
-  if (reply && !Array.isArray(reply) && typeof reply === "object" && reply.error) return batchStageAiRequestFailure(reply);
-  return { issue: "invalid-response" };
+  if (reply && !Array.isArray(reply) && typeof reply === "object" && reply.error) {
+    return withPartialResponse(batchStageAiRequestFailure(reply));
+  }
+  return unreadable(raw);
 }
 
 function batchStageAiProgress(callback, phase, completed, total) {
@@ -32521,11 +32684,10 @@ function batchStageAiRecognitionFailure(text, issue, rewrite) {
 /** Results and coordinates are source-local and retain original input order. */
 function runBatchStageRecognition(plan, options = {}) {
   return batchStageAiRunOnce(batchStageAiRecognitionPlans, plan, async ({ texts, catalogs, documents, user, rewrite }) => {
-    const failure = (issue, requestError) => ({ sources: texts.map((text) => batchStageAiRecognitionFailure(text, issue, rewrite)),
-      issue, ...(requestError ? { requestError } : {}) });
-    if (plan.issue) return failure(plan.issue);
+    const failure = (result) => ({ ...result, sources: texts.map((text) => batchStageAiRecognitionFailure(text, result.issue, rewrite)) });
+    if (plan.issue) return failure({ issue: plan.issue });
     const result = await batchStageAiFetch(batchStageAiRecognitionPrompt(catalogs, rewrite), user, "items", options);
-    if (result.issue) return failure(result.issue, result.requestError);
+    if (result.issue) return failure(result);
     return batchStageAiRecognitionResult(result.items, { texts, catalogs, documents, rewrite });
   });
 }
@@ -32549,9 +32711,9 @@ function batchStageAiRecognitionResult(items, { texts, catalogs, documents, rewr
 async function recognizeBatchStageText(text, { signal, onProgress, request, stream, onStream, ...options } = {}) {
   const plan = planBatchStageRecognition([{ text }], options);
   batchStageAiProgress(onProgress, "recognition", 0, plan.issue ? 0 : 1);
-  const { sources: [source], issue, requestError } = await runBatchStageRecognition(plan, { signal, request, stream, onStream });
-  if (!plan.issue && issue !== "cancelled") batchStageAiProgress(onProgress, "recognition", 1, 1);
-  return issue && issue !== "empty" ? { ...source, issue, ...(requestError ? { requestError } : {}) } : source;
+  const { sources: [source], ...failure } = await runBatchStageRecognition(plan, { signal, request, stream, onStream });
+  if (!plan.issue && failure.issue !== "cancelled") batchStageAiProgress(onProgress, "recognition", 1, 1);
+  return failure.issue && failure.issue !== "empty" ? { ...source, ...failure } : source;
 }
 
 function batchStageAiCatalog(candidates, rejectName) {
@@ -32712,7 +32874,7 @@ function runBatchStageMetadata(plan, options = {}) {
         errors.push({ rowIndex, code: result.issue });
         if (rewrite) suggestions.push({ index: rowIndex, rewriteIncomplete: true });
       }
-      return { suggestions, errors, issue: result.issue, ...(result.requestError ? { requestError: result.requestError } : {}) };
+      return { suggestions, errors, ...result };
     }
     batchStageAiMetadataItems(result.items, indexes, catalogs, rewrite, suggestions, errors);
     return { suggestions, errors };
@@ -33090,7 +33252,7 @@ function bindBatchStageTargetPicker($p, $b, v) {
 function renderBatchStageFileSelection(s, busy) {
   if (!s.files.length) return "";
   return `<div class="ms-imp-preview-title" id="ms-batch-file-count">已选 ${s.files.length} 个文件</div>
-    <ul class="ms-imp-preview-list" aria-labelledby="ms-batch-file-count">${s.files.map((file, i) => {
+    <ul class="ms-imp-preview-list ms-page-list" aria-labelledby="ms-batch-file-count">${s.files.map((file, i) => {
       const name = batchStageDisplayName(file.name);
       return `<li><i class="fa-solid fa-file-lines" aria-hidden="true"></i><div class="ms-bi-file-name" title="${escAttr(name)}">${esc(name)}</div>
         <button type="button" class="ms-card-qbtn" data-batch-remove-file="${i}" title="从列表移除" aria-label="移除 ${escAttr(name)}"${busy}><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></li>`;
@@ -33134,6 +33296,7 @@ function renderBatchStageInput(v) {
   const s = v.session ||= newBatchStageSession();
   const $p = setupPage("批量导入");
   const $b = $p.find("#ms-body");
+  const $footer = $p.find("#ms-footer");
   const busy = s.busy ? " disabled" : "";
   $b.html(`<div class="ms-bi-form ms-bi-input">
     <div class="ms-set-seg" role="tablist" aria-label="导入来源">
@@ -33146,12 +33309,11 @@ function renderBatchStageInput(v) {
     ${_msSetRow({id: "ms-batch-format-help", act: "batch-format-help", icon: "fa-file-lines", title: "可选整理格式", focusable: true})}
     <div class="ms-form" id="ms-batch-source-panel" role="tabpanel" aria-labelledby="ms-batch-mode-${s.mode}">
       ${s.mode === "paste" ? `<div class="ms-field"><label for="ms-batch-paste">剧场文本</label><textarea id="ms-batch-paste" rows="6" placeholder="粘贴一条或多条剧场"${busy}></textarea></div>` : renderBatchStageFileField(s, busy)}
-      ${s.busy ? renderBatchStageReadProgress(s.readProgress) : ""}
-      <div class="ms-form-btns">${s.busy ? '<button type="button" class="ms-tbtn" id="ms-batch-cancel-read">取消</button>' : '<button type="button" class="ms-tbtn primary" id="ms-batch-read"><i class="fa-solid fa-eye" aria-hidden="true"></i> 生成预览</button>'}</div>
     </div>
   </div>`);
   $b.find("#ms-batch-paste").val(s.paste);
-  $p.find("#ms-footer").hide();
+  $footer.html(`${s.busy ? renderBatchStageReadProgress(s.readProgress) : ""}
+    <div class="ms-form-btns ms-bi-footer-actions">${s.busy ? '<button type="button" class="ms-tbtn" id="ms-batch-cancel-read">取消</button>' : '<button type="button" class="ms-tbtn primary" id="ms-batch-read"><i class="fa-solid fa-eye" aria-hidden="true"></i> 生成预览</button>'}</div>`).show();
   bindAllEvents();
   _msBindSetRows($p);
   bindBatchStageTargetPicker($p, $b, v);
@@ -33184,8 +33346,8 @@ function renderBatchStageInput(v) {
     const selector = s.files.length ? `[data-batch-remove-file="${Math.min(index, s.files.length - 1)}"]` : "#ms-batch-file-picker";
     $b.find(selector)[0]?.focus();
   });
-  $b.on("click.ms", "#ms-batch-cancel-read", () => s.abort?.abort());
-  $b.on("click.ms", "#ms-batch-read", async function () {
+  $footer.on("click.ms", "#ms-batch-cancel-read", () => s.abort?.abort());
+  $footer.on("click.ms", "#ms-batch-read", async function () {
     if (s.busy) return;
     if (s.targetGroupId === "_new" && !s.newGroupName.trim()) return toast("warning", "请输入新分组名称");
     if (s.mode === "file" && !s.files.length) return toast("warning", "请先添加文件");
@@ -33200,16 +33362,16 @@ function renderBatchStageInput(v) {
       const previous = s.readProgress;
       s.readProgress = {text, percent};
       if (!isCurrent()) return;
-      if (text !== previous?.text) $b.find("#ms-batch-read-progress").text(text);
+      if (text !== previous?.text) $footer.find("#ms-batch-read-progress").text(text);
       if (percent === previous?.percent) return;
-      const $bar = $b.find("#ms-batch-read-bar");
+      const $bar = $footer.find("#ms-batch-read-bar");
       if (percent === undefined) $bar.removeAttr("value");
       else $bar.attr("value", percent);
-      $b.find("#ms-batch-read-percent").text(percent === undefined ? "" : `${percent}%`);
+      $footer.find("#ms-batch-read-percent").text(percent === undefined ? "" : `${percent}%`);
     };
     try {
       renderBatchStageInput(v);
-      $b.find("#ms-batch-cancel-read")[0]?.focus({ preventScroll: true });
+      $footer.find("#ms-batch-cancel-read")[0]?.focus({ preventScroll: true });
       const result = s.mode === "file" ? await readBatchStageFiles(s.files, { signal, onProgress({stage, name, index, total, percent}) {
         const label = stage === "docx" ? "正在解压 DOCX 正文" : stage === "docx-text" ? "正在提取 DOCX 文字" :
           stage === "zip" ? "正在解压 ZIP" : "正在读取文件";
@@ -33244,7 +33406,7 @@ function renderBatchStageInput(v) {
       s.readProgress = null;
       if (isCurrent()) {
         renderBatchStageInput(v);
-        if (signal.aborted) $b.find("#ms-batch-read")[0]?.focus({ preventScroll: true });
+        if (signal.aborted) $footer.find("#ms-batch-read")[0]?.focus({ preventScroll: true });
       }
     }
   });
@@ -33382,11 +33544,12 @@ function renderBatchStageReview(v) {
         ${[["all", "全部"], ["review", "待检查"], ["confirmed", "已确认"]].map(([key, label]) => `<button type="button" class="ms-tbtn${s.filter === key ? " active" : ""}" data-batch-filter="${key}" aria-pressed="${s.filter === key}"${retryBusy}>${label}</button>`).join("")}
         <button type="button" class="ms-tbtn" id="ms-batch-select-ready"${busy}>选中正常条目</button><button type="button" class="ms-tbtn" id="ms-batch-clear-select"${busy}>取消全选</button>
         <button type="button" class="ms-tbtn" id="ms-batch-move"${busy || (!count.selected.length ? " disabled" : "")}><i class="fa-solid fa-folder-open" aria-hidden="true"></i> 移动已选</button></div>` : ""}
-    ${localSuggestions || s.pendingText.length || suggestionsActive ? _msSetRow({id: "ms-batch-request-suggestions", act: "batch-suggestions",
+    ${localSuggestions || s.pendingText.length || s.pendingJson.length || suggestionsActive ? _msSetRow({id: "ms-batch-request-suggestions", act: "batch-suggestions",
       icon: suggestionsActive ? "fa-stop" : "fa-wand-magic-sparkles", title: suggestionsActive ? "停止整理" : "AI 整理这一批",
-      desc: s.pendingText.length ? `识别 ${s.pendingText.length} 份文本，可同时整理已映射或已识别的条目` : "整理本批已选条目，也可补标题",
+      desc: s.pendingJson.length && !suggestionsActive ? "先确认如何处理尚未映射的 JSON，再开始整理" :
+         s.pendingText.length ? `识别 ${s.pendingText.length} 份文本，可同时整理已映射或已识别的条目` : "整理本批已选条目，也可补标题",
       chevron: !suggestionsActive, focusable: suggestionsActive || !busy}) : ""}
-    <div class="ms-import-opt-desc${s.aiStreaming ? " ms-ai-stream-status" : ""}" id="ms-batch-progress"${s.aiStreaming ? "" : ' aria-live="polite"'}>${s.aiStreaming ? `<i class="fa-solid fa-wave-square" aria-hidden="true"></i> <span id="ms-batch-stream-text">${esc(s.progress || "")}</span>` : esc(s.progress || "")}</div>
+    <div class="ms-import-opt-desc${s.aiStreaming ? " ms-ai-stream-status" : ""}" id="ms-batch-progress"${s.aiStreaming ? "" : ' aria-live="polite"'}>${s.aiStreaming ? `<i class="fa-solid fa-wave-square" aria-hidden="true"></i> <span id="ms-batch-stream-text">${esc(s.progress || "")}</span>` : esc(s.progress || "") + renderStageAiResponseButton(s.aiFailureResponse)}</div>
     ${s.pendingCommit ? `<div><div class="ms-imp-preview-title">${s.busy ? "正在保存剧场库…" : "尚未确认保存成功"}</div>${s.busy ? "" : '<div class="ms-import-opt-desc">不会重复添加这些条目，可重试保存。</div><div class="ms-form-row ms-bi-option-actions"><button type="button" class="ms-tbtn primary" id="ms-batch-retry-save">重试保存</button></div>'}</div>` : ""}
   </div>
   ${pageRows.length ? pageRows.map((row) => batchStageRenderRow(s, row, busy)).join("") : s.rows.length ? '<div class="ms-empty">没有符合筛选的条目</div>' : !s.pendingText.length && !s.pendingJson.length ? '<div class="ms-empty"><i class="fa-solid fa-file-circle-exclamation" aria-hidden="true"></i>没有可预览的剧场</div>' : ""}
@@ -33417,6 +33580,7 @@ function renderBatchStageReview(v) {
     const row = sequential ? s.rows.find((r) => !r.confirmed && !r.skipped) : s.rows.find((r) => r.id === this.dataset.batchPreview);
     if (row) navigateTo({name: "batch-import-detail", session: s, rowId: row.id, sequential});
   });
+  $b.on("click.ms", ".ms-ai-response-btn", () => showStageAiResponse(s.aiFailureResponse));
   $b.on("click.ms", "#ms-batch-map", () => {
     if (s.busy || s.pendingCommit || s.aiConfirmOpen) return;
     if (s.pendingJson.length) navigateTo({name: "batch-import-json", session: s});
@@ -33544,7 +33708,7 @@ function renderBatchStageAiTags(tags, prefs) {
   if (!total) return row;
   return row + `<div id="ms-batch-ai-tag-panel" class="ms-bi-ai-tag-panel" hidden>
     <div class="ms-bi-ai-tag-tools"><button type="button" class="ms-tbtn" data-batch-ai-tags="all">全选</button><button type="button" class="ms-tbtn" data-batch-ai-tags="none">清空</button></div>
-    <div class="ms-tag-row ms-bi-ai-tag-list" role="group" aria-label="选择要发送的标签">${tags.map(({name}, i) => `<label class="ms-tag-toggle ms-bi-ai-tag">
+    <div class="ms-tag-row ms-bi-ai-tag-list ms-page-list" role="group" aria-label="选择要发送的标签">${tags.map(({name}, i) => `<label class="ms-tag-toggle ms-bi-ai-tag">
       <input type="checkbox" id="ms-batch-ai-tag-${i}"${selected[i] ? " checked" : ""}><i class="fa-solid fa-check" aria-hidden="true"></i><span>${esc(name)}</span></label>`).join("")}</div>
   </div>`;
 }
@@ -33589,12 +33753,12 @@ function confirmBatchStageAi({recognize = false, offerPreview = false, batch, gr
   const message = recognize ? "待识别的内容会发送给酒馆当前连接的API模型，由AI辅助整理。" :
     (offerPreview ? "已识别出剧场条目，可以直接预览。" : "") + "开始整理后，内容会发送给酒馆当前连接的API模型。";
   return showModal({
-    title: batch ? "AI 整理这一批" : recognize ? "用 AI 识别标题和正文？" : "AI 整理建议", iconType: "question", cancelValue: null, submitOnEnter: false,
+    title: batch ? "AI 整理这一批" : recognize ? "用 AI 识别标题和正文？" : "AI 整理建议", iconType: "question", cancelValue: null,
     body: `<div class="ms-modal-message">${message}</div>${batch ? `<div class="ms-import-opt-desc">${[
       batch.sources ? `识别 ${batch.sources} 份文本` : "",
       batch.rows ? `按所选选项整理最多 ${batch.rows} 条已有草稿` : "",
     ].filter(Boolean).join("，")}。同一次请求返回。</div>${batch.pendingJson ?
-      `<div class="ms-import-opt-desc">${batch.pendingJson} 份 JSON 尚未映射，不会随本次发送。若要一起整理，请先完成映射。</div>` : ""}` : ""}
+      `<div class="ms-import-opt-desc">${batch.pendingJson} 份 JSON 尚未映射，不会随本次发送，仍留在导入预览中。</div>` : ""}` : ""}
       ${renderStageAiOrganizeOptions(prefix, switches, choices.tags)}
       <div class="ms-field ms-bi-ai-notes"><label for="ms-batch-ai-notes">对剧场内容的额外整理要求（可选）</label>
         <div class="ms-import-opt-desc" id="ms-batch-ai-notes-help">注意：填写此项时，模型会改写剧场提示词内容。留空则保留原文。</div>
@@ -33633,6 +33797,36 @@ function batchStageAiFailureMessage(issue, requestError) {
   return "AI 返回的结果无法读取。";
 }
 
+function renderStageAiResponseButton(response) {
+  return response ? ' <button type="button" class="ms-tbtn ms-ai-response-btn" title="查看 AI 原始返回" aria-label="查看 AI 原始返回"><i class="fa-solid fa-file-code" aria-hidden="true"></i></button>' : "";
+}
+
+function showStageAiResponse(response) {
+  if (!response) return;
+  const {text, partial} = response;
+  const hasText = text.length > 0;
+  return showModal({
+    title: "AI 原始返回", icon: "fa-file-code", modalStyle: "width:min(680px,100%);",
+    body: `<div class="ms-modal-message">${hasText ? (partial ?
+      "没有收到完整回复。以下是本次已收到的全部流式文本。" :
+      "以下是模型返回的完整原文，未截断或重新格式化。") : "本次请求没有返回可查看的文本。"}</div>${hasText ?
+      '<pre class="ms-ai-response-text" tabindex="0" aria-label="AI 返回原文"></pre>' : ""}`,
+    onShow: ($modal) => $modal.find(".ms-ai-response-text").text(text),
+    buttons: [
+      {text: "关闭"},
+      ...hasText ? [{text: "复制原文", cls: "primary", action: async () => {
+        try {
+          await copyToClipboard(text);
+          toast("success", "已复制 AI 返回原文");
+        } catch (_) {
+          toast("error", "复制失败，可手动选择原文复制");
+        }
+        return false;
+      }}] : [],
+    ],
+  });
+}
+
 function batchStageAiStreamProgress(s, signal) {
   let updated = -Infinity;
   return (partial) => {
@@ -33665,10 +33859,11 @@ async function batchStageRecognizeSources(s, sources, refresh) {
   s.abort = controller;
   s.aiAction = action;
   s.aiStreaming = selection.stream;
+  s.aiFailureResponse = null;
   s.progress = s.aiStreaming ? "流式接收中 · 等待首段数据…" : "正在识别…";
   refresh(action);
   try {
-    const {sources: results, issue, requestError} = await runBatchStageRecognition(selection.plan, {
+    const {sources: results, issue, requestError, response} = await runBatchStageRecognition(selection.plan, {
       signal: controller.signal, stream: selection.stream, onStream: batchStageAiStreamProgress(s, controller.signal),
     });
     if (controller.signal.aborted) {
@@ -33677,6 +33872,7 @@ async function batchStageRecognizeSources(s, sources, refresh) {
     }
     if (issue) {
       s.progress = batchStageAiFailureMessage(issue, requestError);
+      s.aiFailureResponse = response;
       return;
     }
     const {metadataIncomplete, rewriteIncomplete} = batchStageApplyRecognized(s, sources, results, groupId, selection);
@@ -33732,7 +33928,33 @@ function batchStageReplaceAiReview(s, oldRow, results, aiOptions) {
 }
 
 async function batchStageSuggest(s, refresh, {offerPreview = false, wholeBatch = false} = {}) {
-  if (s.busy || s.pendingCommit || s.aiConfirmOpen) return;
+  if (s.busy || s.pendingCommit || s.aiConfirmOpen || !batchStageImportViewIsCurrent(s, "batch-import-review")) return;
+  if (wholeBatch && s.pendingJson.length) {
+    const review = currentView();
+    const canSkip = batchStageLocalSuggestions(s, batchStageCounts(s).selected, !!s.pendingText.length);
+    let next;
+    s.aiConfirmOpen = true;
+    try {
+      next = await showModal({
+        title: "整理前：映射 JSON 字段", icon: "fa-file-code", cancelValue: null,
+        body: `<div class="ms-modal-message">还有 ${s.pendingJson.length} 份 JSON 未映射。请先指定正文、标题等字段，再把这些条目与本批其他文件一起整理。</div>
+          <div class="ms-import-opt-desc">映射在本地完成，不会向 AI 发送请求。${canSkip ? "也可以仅整理其余内容，未映射的文件仍留在预览中。" : ""}</div>`,
+        buttons: [
+          {text: "取消", value: null},
+          ...canSkip ? [{text: "仅整理其余内容", value: "skip"}] : [],
+          {text: "先去映射", value: "map", cls: "primary", primary: true},
+        ],
+      });
+    } finally { s.aiConfirmOpen = false; }
+    if (currentView() !== review || s.busy || s.pendingCommit) return;
+    if (next === "map") {
+      navigateTo({name: "batch-import-json", session: s, resumeAi: () => {
+        if (currentView() === review && !s.pendingJson.length) void batchStageSuggest(s, refresh, {wholeBatch: true});
+      }});
+      return;
+    }
+    if (next !== "skip") return;
+  }
   const sources = wholeBatch ? [...s.pendingText] : [];
   const local = batchStageLocalSuggestions(s, batchStageCounts(s).selected, !!sources.length);
   if (!local) return;
@@ -33756,10 +33978,11 @@ async function batchStageSuggest(s, refresh, {offerPreview = false, wholeBatch =
   s.abort = controller;
   s.aiAction = "suggestions";
   s.aiStreaming = selection.stream;
+  s.aiFailureResponse = null;
   s.progress = s.aiStreaming ? "流式接收中 · 等待首段数据…" : sources.length ? "正在识别和整理…" : "正在获取整理建议…";
   refresh("suggestions");
   try {
-    const {suggestions, errors, sources: results, issue, requestError} = await runBatchStageImport(selection.plan, {
+    const {suggestions, errors, sources: results, issue, requestError, response} = await runBatchStageImport(selection.plan, {
       signal: controller.signal, stream: selection.stream, onStream: batchStageAiStreamProgress(s, controller.signal),
     });
     if (controller.signal.aborted) {
@@ -33768,6 +33991,7 @@ async function batchStageSuggest(s, refresh, {offerPreview = false, wholeBatch =
     }
     if (issue) {
       s.progress = batchStageAiFailureMessage(issue, requestError);
+      s.aiFailureResponse = response;
       return;
     }
     const rewrittenRows = [];
@@ -34604,7 +34828,8 @@ function renderBatchStageJsonMap(v) {
   v.source = source;
   const $p = setupPage("JSON 字段映射");
   const $body = $p.find("#ms-body");
-  $p.find("#ms-footer").hide();
+  const $footer = $p.find("#ms-footer");
+  $p.find("#ms-go-back").attr({title: "返回导入预览", "aria-label": "返回导入预览"});
   const {parsed, discovery} = batchStageJsonDocument(v, source);
   const queued = [...session.pendingJson];
   const heading = (queued.length > 1 ? `<div class="ms-field"><label for="ms-batch-json-source">待映射文件</label>
@@ -34613,14 +34838,14 @@ function renderBatchStageJsonMap(v) {
   const back = '<button type="button" class="ms-tbtn" id="ms-batch-json-back">返回导入预览</button>';
   function bindBase() {
     bindAllEvents();
-    $body.on("click.ms", "#ms-batch-json-back", navigateBack)
-      .on("change.ms", "#ms-batch-json-source", function () {
-        const next = queued[Number(this.value)];
-        if (!next || next === source || !session.pendingJson.includes(next)) return;
-        v.source = next;
-        renderBatchStageJsonMap(v);
-        $body.find("#ms-batch-json-source")[0]?.focus({preventScroll: true});
-      });
+    $footer.on("click.ms", "#ms-batch-json-back", navigateBack);
+    $body.on("change.ms", "#ms-batch-json-source", function () {
+      const next = queued[Number(this.value)];
+      if (!next || next === source || !session.pendingJson.includes(next)) return;
+      v.source = next;
+      renderBatchStageJsonMap(v);
+      $body.scrollTop(0).find("#ms-batch-json-source")[0]?.focus({preventScroll: true});
+    });
   }
   if (!discovery?.candidates.length) {
     const message = parsed.kind === "backup"
@@ -34628,14 +34853,15 @@ function renderBatchStageJsonMap(v) {
       : parsed.kind === "invalid"
         ? "无法解析 JSON，请检查文件是否完整、格式是否有效。"
         : "没有找到可映射的记录列表。支持对象数组或以 ID 为键的记录对象。";
-    $body.html(`<div class="ms-form ms-bi-form">${heading}<div class="ms-imp-preview-list">${message}</div><div class="ms-form-btns ms-bi-footer-actions">${back}</div></div>`);
+    $body.html(`<div class="ms-bi-form ms-bi-json-map"><div class="ms-form">${heading}<div class="ms-imp-preview-list">${message}</div></div></div>`);
+    $footer.html(`<div class="ms-form-btns ms-bi-footer-actions">${back}</div>`).show();
     bindBase();
     return;
   }
 
   const candidateOptions = discovery.candidates.map((candidate, i) =>
     `<option value="${i}">${esc(batchStageJsonClip(batchStageJsonPathLabel(candidate.path), 140))} · ${candidate.kind === "array" ? "数组" : "对象"} · ${candidate.count} 条</option>`).join("");
-  $body.html(`<div class="ms-form ms-bi-form">${heading}
+  $body.html(`<div class="ms-bi-form ms-bi-json-map"><div class="ms-form">${heading}
     <div class="ms-set-desc">同一记录位置、字段匹配的文件可以共用映射。应用后先加入预览，不会请求 AI。</div>
     <div class="ms-field"><label for="ms-batch-json-list">记录位置</label><select id="ms-batch-json-list">${candidateOptions}</select>
       ${discovery.limited ? '<div class="ms-set-desc">只列出部分记录位置；如果找不到所需位置，可把记录列表另存为独立 JSON 文件。</div>' : ""}</div>
@@ -34643,8 +34869,8 @@ function renderBatchStageJsonMap(v) {
     <div id="ms-batch-json-scope"></div>
     <div class="ms-field"><label for="ms-batch-json-sample">映射样例</label><select id="ms-batch-json-sample"></select></div>
     <div id="ms-batch-json-preview" aria-live="polite"></div>
-    <div class="ms-form-btns ms-bi-footer-actions">${back}<button type="button" class="ms-tbtn primary" id="ms-batch-json-apply">应用映射</button></div>
-  </div>`);
+  </div></div>`);
+  $footer.html(`<div class="ms-form-btns ms-bi-footer-actions">${back}<button type="button" class="ms-tbtn primary" id="ms-batch-json-apply">应用映射</button></div>`).show();
   bindBase();
 
   let candidate;
@@ -34669,7 +34895,7 @@ function renderBatchStageJsonMap(v) {
   function refreshSample() {
     const entry = entries[Number($body.find("#ms-batch-json-sample").val())];
     const canApply = !!entries.length && typeof mapping.content === "string" && mapping.content !== mapping.title;
-    $body.find("#ms-batch-json-apply").prop("disabled", !canApply);
+    $footer.find("#ms-batch-json-apply").prop("disabled", !canApply);
     if (!entry) return;
     const row = batchStageJsonMapRow(entry, mapping);
     const raw = batchStageJsonRaw(entry.value);
@@ -34717,32 +34943,35 @@ function renderBatchStageJsonMap(v) {
       else mapping[key] = fields[Number(this.value)].key;
       refreshScope();
       refreshSample();
-    })
-    .on("click.ms", "#ms-batch-json-apply", () => {
-      if (!entries.length || typeof mapping.content !== "string" || mapping.content === mapping.title) return;
-      if (v.source !== source || !session.pendingJson.includes(source) || session.busy || session.pendingCommit) return;
-      const targets = $body.find("#ms-batch-json-range").val() === "current" ? [{source, entries}] : matched;
-      const applied = new Set();
-      let count = 0;
-      for (const {source: item, entries: rows} of targets) {
-        if (!session.pendingJson.includes(item)) continue;
-        batchStageAddRows(session, batchStageJsonMapRows(rows, mapping), item.name, {locallyParsed: true});
-        applied.add(item);
-        count += rows.length;
-      }
-      if (!applied.size) return;
-      session.pendingJson = session.pendingJson.filter((item) => !applied.has(item));
-      v.jsonMapped = `已映射 ${applied.size} 份 JSON（${count} 条）`;
-      const next = batchStageJsonNext(v);
-      if (next) {
-        v.source = next;
-        renderBatchStageJsonMap(v);
-        $body.find("#ms-batch-json-source, #ms-batch-json-list")[0]?.focus({preventScroll: true});
-      } else {
-        session.progress = `${v.jsonMapped}，可和其他文件一起整理。`;
-        navigateBack();
-      }
     });
+  $footer.on("click.ms", "#ms-batch-json-apply", () => {
+    if (!entries.length || typeof mapping.content !== "string" || mapping.content === mapping.title) return;
+    if (v.source !== source || !session.pendingJson.includes(source) || session.busy || session.pendingCommit) return;
+    const targets = $body.find("#ms-batch-json-range").val() === "current" ? [{source, entries}] : matched;
+    const applied = new Set();
+    let count = 0;
+    for (const {source: item, entries: rows} of targets) {
+      if (!session.pendingJson.includes(item)) continue;
+      batchStageAddRows(session, batchStageJsonMapRows(rows, mapping), item.name, {locallyParsed: true});
+      applied.add(item);
+      count += rows.length;
+    }
+    if (!applied.size) return;
+    session.pendingJson = session.pendingJson.filter((item) => !applied.has(item));
+    v.jsonMapped = `已映射 ${applied.size} 份 JSON（${count} 条）`;
+    const next = batchStageJsonNext(v);
+    if (next) {
+      v.source = next;
+      renderBatchStageJsonMap(v);
+      $body.scrollTop(0).find("#ms-batch-json-source, #ms-batch-json-list")[0]?.focus({preventScroll: true});
+    } else {
+      const pending = session.pendingJson.length;
+      session.aiFailureResponse = null;
+      session.progress = `${v.jsonMapped}。${pending ? `另有 ${pending} 份 JSON 未能映射，仍留在预览中。` : "可和其他文件一起整理。"}`;
+      navigateBack();
+      if (!pending) v.resumeAi?.();
+    }
+  });
   selectCandidate(0);
 }
 
@@ -34930,8 +35159,7 @@ function runStageLibraryOrganize(plan, options = {}) {
       if (suggestion.rewriteIncomplete) errors.push({ rowIndex: index, code: "rewrite-incomplete" });
     }
     if (unexpected) errors.push({ rowIndex: null, code: "unexpected-row" });
-    return { suggestions, errors, ...(result.issue ? { issue: result.issue } : {}),
-      ...(result.requestError ? { requestError: result.requestError } : {}) };
+    return { suggestions, errors, ...(result.issue ? result : {}) };
   });
 }
 
@@ -35270,7 +35498,7 @@ function confirmStageLibraryOrganize(rows) {
     ["stream", "流式接收", "接收时显示进度，完整结果仍需先预览再应用。", true],
   ];
   return showModal({
-    title: `AI 整理 · ${rows.length} 条`, iconType: "question", submitOnEnter: false, cancelValue: null,
+    title: `AI 整理 · ${rows.length} 条`, iconType: "question", cancelValue: null,
     body: `<div class="ms-modal-message">所选剧场会发送给酒馆当前连接的 API 模型，整理后先预览，不会直接修改原剧场。</div>
       ${renderStageAiOrganizeOptions(prefix, switches, tags)}
       <div class="ms-field ms-bi-ai-notes"><label for="ms-lo-notes">对剧场内容的额外整理要求（可选）</label>
@@ -35351,6 +35579,7 @@ async function startStageLibraryOrganize(v) {
   if (!confirmed || currentView() !== v) return;
   const {plan, stream} = confirmed;
   if (rows.some((row) => !stageLibrarySamePrompt(getPrompt(row.id), row))) {
+    v.aiFailureResponse = null;
     v.status = "所选剧场已变化，请检查范围后重新开始。";
     renderStageLibraryOrganize(v);
     return;
@@ -35359,6 +35588,7 @@ async function startStageLibraryOrganize(v) {
   v.abort = abort;
   v.busy = true;
   v.streaming = stream;
+  v.aiFailureResponse = null;
   const streamStatus = (length) => `流式接收中 · ${length} 字`;
   v.status = stream ? streamStatus(0) : `正在整理 ${rows.length} 条剧场…`;
   renderStageLibraryOrganize(v, "#ms-lo-start");
@@ -35381,7 +35611,10 @@ async function startStageLibraryOrganize(v) {
   try {
     const reply = await runStageLibraryOrganize(plan, {signal: abort.signal, stream, onStream});
     if (abort.signal.aborted) v.status = "已停止整理。";
-    else if (reply.issue) v.status = batchStageAiFailureMessage(reply.issue, reply.requestError);
+    else if (reply.issue) {
+      v.status = batchStageAiFailureMessage(reply.issue, reply.requestError);
+      v.aiFailureResponse = reply.response;
+    }
     else {
       const found = [];
       for (const item of reply.suggestions) {
@@ -35511,8 +35744,8 @@ function renderStageLibraryIdea(entry, disabled) {
     ${entry.content !== null ? `<details class="ms-details ms-lo-compare" data-lo-compare="${entry.index}"${entry.expanded ? " open" : ""}>
       <summary class="ms-summary">查看正文对照</summary>
       <div class="ms-lo-bodies">
-        <div class="ms-field"><label for="ms-lo-before-${entry.index}">原正文</label><textarea id="ms-lo-before-${entry.index}" class="ms-modal-textarea" rows="4" readonly>${"\n" + esc(before.content)}</textarea></div>
-        <div class="ms-field"><label for="ms-lo-after-${entry.index}">建议正文（可编辑）</label><textarea id="ms-lo-after-${entry.index}" data-lo-body="${entry.index}" class="ms-modal-textarea" rows="4"${disabled ? " disabled" : ""}>${"\n" + esc(entry.content)}</textarea></div>
+        <div class="ms-field" data-lo-text="${escAttr(before.content)}"><label for="ms-lo-before-${entry.index}">原正文</label><textarea id="ms-lo-before-${entry.index}" class="ms-modal-textarea" rows="4" readonly>${"\n" + esc(before.content)}</textarea></div>
+        <div class="ms-field" data-lo-text="${escAttr(entry.content)}"><label for="ms-lo-after-${entry.index}">建议正文（可编辑）</label><textarea id="ms-lo-after-${entry.index}" data-lo-body="${entry.index}" class="ms-modal-textarea" rows="4"${disabled ? " disabled" : ""}>${"\n" + esc(entry.content)}</textarea></div>
       </div></details>` : ""}</article>`;
 }
 
@@ -35529,7 +35762,7 @@ function renderStageLibraryOrganize(v, focus) {
     renderStageLibraryOrganize(v, anchor);
     $body.scrollTop(scroll);
   };
-  const note = `<div class="ms-import-opt-desc" role="status" aria-live="polite">${esc(v.status || "")}</div>`;
+  const note = `<div class="ms-import-opt-desc" role="status" aria-live="polite">${esc(v.status || "")}${renderStageAiResponseButton(v.aiFailureResponse)}</div>`;
   const off = v.busy || v.pending ? " disabled" : "";
   if (!review) {
     $p.find("#ms-toolbar").append('<span class="ms-form-title">选择整理范围</span>');
@@ -35570,6 +35803,7 @@ function renderStageLibraryOrganize(v, focus) {
       </div>`).show();
   }
   bindAllEvents();
+  $body.on("click.ms", ".ms-ai-response-btn", () => showStageAiResponse(v.aiFailureResponse));
   $footer.on("click.ms", "#ms-lo-start", () => void startStageLibraryOrganize(v));
   $footer.on("click.ms", "#ms-lo-apply", () => void applyStageLibraryOrganize(v));
   $footer.on("click.ms", "#ms-lo-retry", () => void finishStageLibraryOrganize(v));
@@ -35597,6 +35831,7 @@ function renderStageLibraryOrganize(v, focus) {
     refresh(index !== undefined ? `[data-lo-toggle="${Number(index)}"]` : `#${this.id}`);
   });
   $body.on("input.ms", "[data-lo-body]", function () {
+    this.parentElement.dataset.loText = this.value;
     if (v.busy || v.pending || v.confirming) return;
     const entry = v.results.find((item) => item.index === Number(this.dataset.loBody));
     if (!entry) return;

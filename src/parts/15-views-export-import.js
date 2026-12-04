@@ -105,7 +105,7 @@
           ? buildGroupAvatarHTML(g, 20)
           : `<i class="fa-solid fa-folder" style="color:${g.color};"></i>`;
         html += `<div><div class="ms-exp-group-toggle" data-exp-gid="${gid}"><i class="fa-solid fa-angle-right ms-exp-arrow" data-exp-gid="${gid}"></i><input type="checkbox" class="ms-exp-gcb" data-gid="${gid}" ${allIn ? "checked" : ""} ${allChecked ? "disabled" : ""} style="accent-color:var(--SmartThemeQuoteColor,#888);">${iconH}<span style="flex:1;font-size:13px;display:flex;align-items:center;gap:4px;"> ${esc(g.name)}${isIPG ? ' <span style="font-size:9px;color:var(--ms-accent);opacity:0.7;">IP</span>' : ""} <span class="ms-exp-gcnt" data-gid="${gid}">(${checkedCount}/${items.length})</span></span></div>`;
-        html += `<div class="ms-exp-group-body" data-exp-body="${gid}">`;
+        html += `<div class="ms-exp-group-body ms-page-list" data-exp-body="${gid}">`;
         if (isIPG) {
           var general = [];
           var byChar = {};
@@ -161,7 +161,7 @@
         ).length;
         const allIn = checkedCount === ungrouped.length;
         html += `<div><div class="ms-exp-group-toggle" data-exp-gid="_ungrouped"><i class="fa-solid fa-angle-right ms-exp-arrow" data-exp-gid="_ungrouped"></i><input type="checkbox" class="ms-exp-gcb" data-gid="_ungrouped" ${allIn ? "checked" : ""} ${allChecked ? "disabled" : ""} style="accent-color:var(--SmartThemeQuoteColor,#888);"><span style="flex:1;font-size:13px;display:flex;align-items:center;gap:4px;"><i class="fa-solid fa-inbox"></i> 未分组 <span class="ms-exp-gcnt" data-gid="_ungrouped">(${checkedCount}/${ungrouped.length})</span></span></div>`;
-        html += `<div class="ms-exp-group-body" data-exp-body="_ungrouped">`;
+        html += `<div class="ms-exp-group-body ms-page-list" data-exp-body="_ungrouped">`;
         ungrouped.forEach((p) => {
           const pc = exportSet.has(p.id);
           html += `<label class="ms-check-item" style="padding:3px 0;"><input type="checkbox" class="ms-exp-pcb" data-pid="${p.id}" data-gid="_ungrouped" ${pc ? "checked" : ""} ${allChecked ? "disabled" : ""}> ${esc(truncate(p.title, 40))}</label>`;
