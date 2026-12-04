@@ -3,7 +3,7 @@
 
 (function () {
   "use strict";
-const SCRIPT_BUILD_ID = "17c657391d4b5415ec83c7beb7d651da3a8229165ba0734b29f3d4e9ec118f43";
+const SCRIPT_BUILD_ID = "1a23fb1eee0b57ca582ce6164ad2865fca6df50031f96edcf5af93c39a853c1d";
 
 const STORAGE_KEY = "miniStage_data";
 const PANEL_ID = "mini-stage-panel";
@@ -414,10 +414,13 @@ function toast(type, msg, duration) {
 // An absolutely positioned overlay doesn't add to the panel's natural height.
 function resetStageOverlayFit(panel) {
   panel.style.removeProperty("--ms-overlay-panel-height");
+  panel.style.removeProperty("--ms-overlay-panel-max-height");
   panel.style.removeProperty("--ms-overlay-panel-shift");
 }
 
-function fitStageFloatingOverlay(panel, outerHeight) {
+function fitStageFloatingOverlay(panel, outerHeight, isModal = false) {
+  // A group picker can remain mounted below a modal; only the top layer sizes the panel.
+  if (!isModal && panel.querySelector(":scope > .ms-fit-panel")) return;
   resetStageOverlayFit(panel);
   if (
     panel.matches(
@@ -427,28 +430,25 @@ function fitStageFloatingOverlay(panel, outerHeight) {
   )
     return;
   const band = msGetVisibleBand(panel);
+  if (!band.height) return;
   const style = getComputedStyle(panel);
   const zoom = parseFloat(style.zoom) || 1;
-  const gutter = 6;
-  const limit =
-    band.height > 2 * gutter
-      ? Math.floor((band.height - 2 * gutter) / zoom)
-      : outerHeight;
+  const gutter = Math.min(6, Math.floor(band.height / 10));
+  const limit = Math.floor((band.height - 2 * gutter) / zoom);
   const desired = Math.min(Math.ceil(outerHeight), limit);
-  if (desired > panel.offsetHeight) {
-    const box =
-      style.boxSizing === "border-box"
-        ? 0
-        : panel.offsetHeight -
-          panel.clientHeight +
-          parseFloat(style.paddingTop) +
-          parseFloat(style.paddingBottom);
-    panel.style.setProperty(
-      "--ms-overlay-panel-height",
-      Math.max(0, desired - box) + "px",
-    );
+  const baseHeight = panel.offsetHeight;
+  const box =
+    style.boxSizing === "border-box"
+      ? 0
+      : baseHeight - panel.clientHeight +
+        parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+  if (isModal && (desired > baseHeight || baseHeight > limit)) {
+    // Temporarily allow a modal to use more than the normal panel height setting.
+    panel.style.setProperty("--ms-overlay-panel-max-height", Math.max(0, limit - box) + "px");
   }
-  if (band.height <= 2 * gutter) return;
+  if (desired > baseHeight) {
+    panel.style.setProperty("--ms-overlay-panel-height", Math.max(0, desired - box) + "px");
+  }
   const rect = panel.getBoundingClientRect();
   const top = Math.max(
     band.top + gutter,
@@ -461,9 +461,17 @@ function fitStageFloatingOverlay(panel, outerHeight) {
     );
 }
 
-function watchStageOverlayLayout(panel, overlay, layout) {
+function watchStageOverlayLayout(panel, overlay, layout, content) {
   const win = panel.ownerDocument.defaultView;
-  const vv = win.visualViewport;
+  const viewports = msViewportChain(win);
+  const toggleViewportListeners = (method) => {
+    for (const { win: viewportWin } of viewports) {
+      viewportWin[method]("resize", schedule);
+      viewportWin.visualViewport?.[method]("resize", schedule);
+      viewportWin.visualViewport?.[method]("scroll", schedule);
+      if (viewportWin !== win) viewportWin[method]("scroll", schedule);
+    }
+  };
   let raf = 0;
   let width, height, zoom;
   function update() {
@@ -488,14 +496,16 @@ function watchStageOverlayLayout(panel, overlay, layout) {
     )
       schedule();
   });
-  const removal = new MutationObserver(() => {
-    if (overlay.parentElement === panel && panel.isConnected) return;
+  const changes = new MutationObserver(() => {
+    if (overlay.parentElement === panel && panel.isConnected) {
+      schedule();
+      return;
+    }
     resize.disconnect();
-    removal.disconnect();
+    changes.disconnect();
     win.cancelAnimationFrame(raf);
-    win.removeEventListener("resize", schedule);
-    vv?.removeEventListener("resize", schedule);
-    vv?.removeEventListener("scroll", schedule);
+    toggleViewportListeners("removeEventListener");
+    content?.removeEventListener("load", schedule, true);
     if (
       !panel.querySelector(
         ":scope > .ms-fit-panel, :scope > .ms-bi-group-popup",
@@ -505,11 +515,16 @@ function watchStageOverlayLayout(panel, overlay, layout) {
   });
   update();
   resize.observe(panel);
-  removal.observe(panel, { childList: true });
-  if (panel.parentNode) removal.observe(panel.parentNode, { childList: true });
-  win.addEventListener("resize", schedule);
-  vv?.addEventListener("resize", schedule);
-  vv?.addEventListener("scroll", schedule);
+  changes.observe(panel, { childList: true, attributes: true, attributeFilter: ["class", "data-ms-kb"] });
+  if (panel.parentNode) changes.observe(panel.parentNode, { childList: true });
+  if (content) {
+    changes.observe(content, {
+      subtree: true, childList: true, characterData: true,
+      attributes: true, attributeFilter: ["class", "style", "hidden", "open"],
+    });
+    content.addEventListener("load", schedule, true);
+  }
+  toggleViewportListeners("addEventListener");
   return update;
 }
 
@@ -522,12 +537,7 @@ function showModal(opts) {
     }
     var didExpandForModal = false;
     var savedPosForModal = null;
-    var viewName = currentView()?.name || "";
-    var fitImportModal =
-      !$p.hasClass("ms-collapsed") &&
-      (viewName === "import-menu" ||
-        viewName === "library-organize" ||
-        /^batch-import(?:-|$)/.test(viewName));
+    var fitPanel = !$p.hasClass("ms-collapsed");
     function expandPanelForModal() {
       if (didExpandForModal) return;
       if (
@@ -605,7 +615,7 @@ function showModal(opts) {
     if (buttons.length) footerHtml += "</div>";
     var html =
       '<div class="ms-modal-overlay' +
-      (fitImportModal ? " ms-fit-panel" : "") +
+      (fitPanel ? " ms-fit-panel" : "") +
       '"><div class="ms-modal" style="' +
       (opts.modalStyle || "") +
       '">' +
@@ -619,27 +629,20 @@ function showModal(opts) {
       $overlay.find(".ms-modal-body").html(opts.body($overlay));
     }
     let fitModalLayout;
-    if (fitImportModal) {
+    if (fitPanel) {
       const panel = $p[0];
       const overlay = $overlay[0];
       const modal = overlay.querySelector(".ms-modal");
+      const body = modal.querySelector(".ms-modal-body");
       fitModalLayout = watchStageOverlayLayout(panel, overlay, () => {
+        if (overlay.matches(":has(~ .ms-modal-overlay)")) return;
+        const scrollTop = body.scrollTop;
         overlay.classList.add("ms-measuring");
-        const height =
-          modal.offsetHeight + 24 + panel.offsetHeight - panel.clientHeight;
+        const height = modal.offsetHeight + 24 + panel.offsetHeight - panel.clientHeight;
         overlay.classList.remove("ms-measuring");
-        fitStageFloatingOverlay(panel, height);
-      });
-    } else if (!didExpandForModal) {
-      var _mEl = $overlay.find(".ms-modal")[0];
-      var _oEl = $overlay[0];
-      if (_mEl && _oEl && _oEl.offsetHeight > 0) {
-        var _mTop = _mEl.offsetTop;
-        var _mBottom = _mTop + _mEl.offsetHeight;
-        if (_mTop < 0 || _mBottom > _oEl.offsetHeight + 1) {
-          expandPanelForModal();
-        }
-      }
+        fitStageFloatingOverlay(panel, height, true);
+        if (scrollTop) body.scrollTop = scrollTop;
+      }, modal);
     }
     setTimeout(function () {
       $overlay.addClass("visible");
@@ -1895,7 +1898,7 @@ function applyUICustomization() {
     );
     el.style.setProperty(
       "max-height",
-      data.settings.uiPanelHeight + "vh",
+      "var(--ms-overlay-panel-max-height, " + data.settings.uiPanelHeight + "vh)",
       "important",
     );
   } else {
@@ -7168,7 +7171,7 @@ function countStats(text) {
 function getCSS() {
   return `
 #${PANEL_ID}{--ms-accent:var(--SmartThemeFavColor,#c9957a);--ms-accent-rgb:201,149,122;--ms-danger:#a93226;--ms-danger-rgb:169,50,38;--ms-success:#3a8a3a;}
-#${PANEL_ID}{position:fixed;z-index:9998;background-color:var(--SmartThemeBlurTintColor,#1a1a2e);border:1px solid var(--SmartThemeBorderColor,#333);border-radius:10px;box-shadow:0 4px 24px rgba(0,0,0,0.45);display:none;flex-direction:column;color:var(--SmartThemeBodyColor,#ccc);font-family:inherit;font-size:14px;overflow:hidden;width:500px;max-width:92vw;max-height:82vh;min-width:320px;left:50%;top:60px;transform:translateX(-50%);}
+#${PANEL_ID}{position:fixed;z-index:9998;background-color:var(--SmartThemeBlurTintColor,#1a1a2e);border:1px solid var(--SmartThemeBorderColor,#333);border-radius:10px;box-shadow:0 4px 24px rgba(0,0,0,0.45);display:none;flex-direction:column;color:var(--SmartThemeBodyColor,#ccc);font-family:inherit;font-size:14px;overflow:hidden;width:500px;max-width:92vw;max-height:var(--ms-overlay-panel-max-height,82vh);min-width:320px;left:50%;top:60px;transform:translateX(-50%);}
 /* 输入的宽度是画到屏幕上的像素；先抵消字号 zoom，再让宽度随窗口收窄。 */
 #${PANEL_ID}.ms-ui-custom-width:not(.ms-panel-fullscreen,.ms-focus-mode,.ms-bd-editor-mode,.ms-modal-expand-mode,.ms-fs-editor-mode){box-sizing:border-box;min-width:0;width:calc(var(--ms-ui-panel-width) / var(--ms-ui-zoom))!important;max-width:calc(96vw / var(--ms-ui-zoom))!important;}
 #${PANEL_ID}.ms-visible{display:flex;}
@@ -7486,8 +7489,6 @@ function getCSS() {
 .ms-bi-file-selection .ms-card-qbtn{flex-shrink:0;}
 .ms-bi-file-selection .ms-card-qbtn:focus-visible{outline:2px solid var(--ms-accent);outline-offset:-2px;}
 .ms-bi-file-selection .ms-card-qbtn:disabled{opacity:.5;cursor:default;}
-#${PANEL_ID} .ms-fit-panel .ms-modal{box-sizing:border-box;min-width:min(280px,calc(100% - 24px))!important;max-width:calc(100% - 24px)!important;max-height:calc(100% - 24px)!important;}
-#${PANEL_ID} .ms-fit-panel.ms-measuring .ms-modal{max-height:none!important;}
 #${PANEL_ID} #ms-gp-popup{box-sizing:border-box;}
 #ms-gp-popup .ms-gp-list{box-sizing:border-box;}
 #${PANEL_ID} .ms-footer:has(>.ms-bi-footer-actions),.ms-card.ms-bi-row,.ms-preview-actions.ms-bi-preview-actions{border:0;}
@@ -7556,94 +7557,31 @@ function getCSS() {
 .ms-bi-ai-label>span[aria-hidden="true"]{visibility:hidden;}
 .ms-bi-review-tools>.ms-details{margin:0;}
 /* Shared options for library organize and batch import. */
-.ms-modal-body:has(>.ms-bi-recognize-options){scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--SmartThemeBodyColor,#ccc) 32%,transparent) transparent;}
-.ms-modal:has(>.ms-modal-body>.ms-bi-recognize-options)>.ms-modal-footer{border-block-start:1px solid color-mix(in srgb,var(--SmartThemeBodyColor,#ccc) 10%,transparent);}
-.ms-bi-recognize-options{
-  --ms-ai-options-line:color-mix(in srgb,var(--SmartThemeBodyColor,#ccc) 13%,transparent);
-  container:ms-ai-options / inline-size;
-  margin-block:10px 12px;border:1px solid var(--ms-ai-options-line);border-radius:12px;
-  background:color-mix(in srgb,var(--SmartThemeBodyColor,#ccc) 3%,transparent);
-}
-.ms-bi-recognize-options>.ms-set-row{
-  box-sizing:border-box;min-width:0;gap:8px;padding:4px 8px 4px 12px;border:0;
-}
-.ms-bi-recognize-options>.ms-set-row:first-child{border-start-start-radius:11px;border-start-end-radius:11px;}
-.ms-bi-recognize-options>.ms-set-row:last-child,.ms-bi-recognize-options>.ms-set-row:has(+.ms-bi-ai-tag-panel[hidden]:last-child){border-end-start-radius:11px;border-end-end-radius:11px;}
-.ms-bi-recognize-options>.ms-set-row+.ms-set-row{border-block-start:1px solid var(--ms-ai-options-line);}
-.ms-bi-recognize-options>.ms-set-row:has(.ms-switch input[id$="-stream"]){background:color-mix(in srgb,var(--SmartThemeBodyColor,#ccc) 4%,transparent);}
-.ms-bi-recognize-options>.ms-set-row:has(.ms-switch input:checked){background:color-mix(in srgb,var(--ms-accent) 7%,transparent);}
-.ms-bi-recognize-options>.ms-set-row:has(.ms-switch input:is([id$="-new-folder"],[id$="-stream"]):checked){background:color-mix(in srgb,var(--ms-accent) 11%,transparent);}
-.ms-bi-recognize-options :is(.ms-set-title,.ms-set-desc){overflow-wrap:anywhere;}
-.ms-bi-recognize-options .ms-set-title{font-weight:600;line-height:1.4;}
-.ms-bi-recognize-options .ms-set-desc{margin-top:3px;font-size:11.5px;line-height:1.45;color:color-mix(in srgb,var(--SmartThemeQuoteColor,#888) 72%,var(--SmartThemeBodyColor,#ccc));}
-.ms-bi-recognize-options .ms-switch{width:44px;height:44px;cursor:pointer;}
-#${PANEL_ID} .ms-bi-recognize-options .ms-switch>input[type="checkbox"]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;}
-.ms-bi-recognize-options .ms-switch-slider{
-  box-sizing:border-box;inset:12px 4px;border:1px solid color-mix(in srgb,var(--SmartThemeBodyColor,#ccc) 46%,transparent);
-  border-radius:999px;background:color-mix(in srgb,var(--SmartThemeBodyColor,#ccc) 9%,transparent);
-  transition:background-color .15s,border-color .15s;
-}
-.ms-bi-recognize-options .ms-switch-slider::before{
-  width:12px;height:12px;left:3px;bottom:3px;background:color-mix(in srgb,var(--SmartThemeBodyColor,#ccc) 80%,transparent);
-  transition:transform .15s,background-color .15s;
-}
-.ms-bi-recognize-options .ms-switch input:checked+.ms-switch-slider{background:color-mix(in srgb,var(--ms-accent) 20%,transparent);border-color:var(--ms-accent);}
-.ms-bi-recognize-options .ms-switch input:checked+.ms-switch-slider::before{background:var(--ms-accent);transform:translateX(16px);}
-.ms-bi-recognize-options .ms-switch:has(input:disabled),.ms-bi-recognize-options .ms-switch input:disabled+.ms-switch-slider{cursor:default;}
-.ms-bi-recognize-options .ms-switch input:disabled+.ms-switch-slider{opacity:.62;border-style:dashed;}
-.ms-bi-recognize-options .ms-switch input:focus-visible+.ms-switch-slider{outline:2px solid var(--ms-accent);outline-offset:3px;}
-.ms-bi-recognize-options .ms-set-value:has(>.ms-bi-ai-tag-disclosure){max-width:none;overflow:visible;}
-.ms-bi-recognize-options .ms-tbtn.ms-bi-ai-tag-disclosure{
-  display:inline-flex;align-items:center;gap:5px;min-height:28px;padding:3px 8px;
-  border:1px solid var(--ms-ai-options-line);border-radius:7px;font-size:11px;font-variant-numeric:tabular-nums;
-  line-height:1.2;color:var(--SmartThemeBodyColor,#ccc);
-}
-.ms-bi-recognize-options .ms-bi-ai-tag-disclosure i{font-size:9px;}
-.ms-bi-recognize-options .ms-bi-ai-tag-disclosure[aria-expanded="true"]{border-color:color-mix(in srgb,var(--ms-accent) 50%,transparent);background:color-mix(in srgb,var(--ms-accent) 11%,transparent);}
-.ms-bi-recognize-options .ms-bi-ai-tag-disclosure[aria-expanded="true"] i{transform:rotate(180deg);}
-.ms-bi-ai-tag-panel{margin:0 8px 8px;padding:7px;border:1px solid var(--ms-ai-options-line);border-radius:8px;background:color-mix(in srgb,var(--SmartThemeBodyColor,#ccc) 4%,transparent);}
-.ms-bi-ai-tag-tools{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:4px;margin-bottom:5px;}
-.ms-bi-ai-tag-tools .ms-tbtn{min-height:26px;padding:2px 8px;font-size:11px;line-height:1.45;}
-.ms-tag-row.ms-bi-ai-tag-list{align-content:flex-start;max-height:min(132px,24dvh);overflow:auto;scrollbar-width:thin;padding:3px;}
+.ms-bi-recognize-options{margin-block:6px;}
+.ms-bi-recognize-options .ms-set-row{padding:4px 0;}
+.ms-bi-recognize-options .ms-set-main{min-width:0;overflow-wrap:anywhere;}
+.ms-bi-recognize-options .ms-switch input:disabled+.ms-switch-slider{opacity:.46;cursor:default;}
+.ms-bi-recognize-options .ms-tbtn.ms-bi-ai-tag-disclosure{display:inline-flex;align-items:center;gap:5px;padding:4px 6px;border:0;border-radius:5px;font-size:11px;line-height:1.2;color:var(--SmartThemeQuoteColor,#888);}
+.ms-bi-ai-tag-disclosure i{font-size:9px;}
+.ms-bi-ai-tag-disclosure[aria-expanded="true"] i{transform:rotate(180deg);}
+.ms-bi-ai-tag-panel{margin:2px 0 5px;padding:6px 7px;border-radius:8px;background:color-mix(in srgb,var(--SmartThemeBodyColor,#ccc) 4%,transparent);}
+.ms-bi-ai-tag-tools{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:4px;margin-bottom:4px;}
+.ms-bi-ai-tag-tools .ms-tbtn{padding:2px 7px;font-size:10px;line-height:1.45;}
+.ms-tag-row.ms-bi-ai-tag-list{align-content:flex-start;max-height:min(120px,25dvh);overflow:auto;scrollbar-width:thin;padding:2px;}
 .ms-tag-toggle.ms-bi-ai-tag{position:relative;box-sizing:border-box;max-width:100%;margin:0;line-height:1.35;border-style:dashed;}
 .ms-bi-ai-tag span{min-width:0;overflow-wrap:anywhere;}
 .ms-bi-ai-tag i{visibility:hidden;font-size:8px;}
-.ms-bi-ai-tag:has(>input:checked){border-style:solid;border-color:color-mix(in srgb,var(--ms-accent) 42%,transparent);background:color-mix(in srgb,var(--ms-accent) 12%,transparent);color:var(--SmartThemeBodyColor,#ddd);}
+.ms-bi-ai-tag:has(>input:checked){border-style:solid;border-color:rgba(var(--ms-accent-rgb),.42);background:rgba(var(--ms-accent-rgb),.12);color:var(--SmartThemeBodyColor,#ddd);}
 .ms-bi-ai-tag:has(>input:checked) i{visibility:visible;color:var(--ms-accent);}
 #${PANEL_ID} .ms-bi-ai-tag>input[type="checkbox"]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;}
-.ms-bi-ai-tag:has(>input:focus-visible),.ms-bi-ai-tag-tools .ms-tbtn:focus-visible,.ms-bi-ai-tag-disclosure:focus-visible{outline:2px solid var(--ms-accent);outline-offset:1px;}
-.ms-bi-ai-notes{margin-top:12px;gap:5px;}
-.ms-bi-ai-notes>label{font-weight:600;color:var(--SmartThemeBodyColor,#ccc);}
-.ms-bi-ai-notes>.ms-import-opt-desc{margin:0;overflow-wrap:anywhere;}
-.ms-bi-ai-notes .ms-modal-textarea{margin-top:0;min-height:134px;max-height:max(134px,38dvh);}
-.ms-bi-ai-notes .ms-modal-textarea:focus-visible,.ms-modal:has(>.ms-modal-body>.ms-bi-recognize-options) .ms-modal-btn:focus-visible{outline:2px solid var(--ms-accent);outline-offset:2px;}
-@container ms-ai-options (max-width:240px){
-  .ms-bi-recognize-options>.ms-set-row{padding-inline:8px 4px;gap:6px;}
-  .ms-bi-recognize-options>.ms-set-row:has(>.ms-set-value>.ms-bi-ai-tag-disclosure){
-    display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"info switch" "tags switch";row-gap:4px;
-  }
-  .ms-bi-recognize-options :has(>.ms-set-value>.ms-bi-ai-tag-disclosure)>.ms-set-main{grid-area:info;}
-  .ms-bi-recognize-options :has(>.ms-set-value>.ms-bi-ai-tag-disclosure)>.ms-set-value{grid-area:tags;justify-self:start;}
-  .ms-bi-recognize-options :has(>.ms-set-value>.ms-bi-ai-tag-disclosure)>.ms-adv-switch-wrap{grid-area:switch;align-self:start;}
-}
-@media(max-width:480px){
-  .ms-modal:has(>.ms-modal-body>.ms-bi-recognize-options)>:is(.ms-modal-header,.ms-modal-body,.ms-modal-footer){padding-inline:12px;}
-}
-@media(pointer:coarse){
-  .ms-bi-recognize-options .ms-tbtn.ms-bi-ai-tag-disclosure,.ms-bi-ai-tag-tools .ms-tbtn{min-height:32px;}
-  .ms-tag-toggle.ms-bi-ai-tag{min-height:28px;}
-}
+.ms-bi-ai-tag:has(>input:focus-visible),.ms-bi-ai-tag-tools .ms-tbtn:focus-visible,.ms-bi-ai-tag-disclosure:focus-visible{outline:2px solid var(--ms-accent);outline-offset:-2px;}
+.ms-bi-ai-notes{margin-top:8px;}
+/* Leave room for all six rows plus padding and border on short viewports. */
+.ms-bi-ai-notes .ms-modal-textarea{margin-top:0;min-height:50px;max-height:max(30dvh,calc(6lh + 20px));}
+.ms-bi-ai-notes .ms-modal-textarea:focus-visible{outline:2px solid var(--ms-accent);outline-offset:2px;}
 @media(prefers-reduced-motion:reduce){
-  .ms-bi-recognize-options :is(.ms-set-row,.ms-switch-slider,.ms-bi-ai-tag-disclosure,.ms-bi-ai-tag-tools .ms-tbtn,.ms-bi-ai-tag),
+  .ms-bi-recognize-options .ms-switch-slider,
   .ms-bi-recognize-options .ms-switch-slider::before{transition:none;}
-}
-@media(forced-colors:active){
-  .ms-bi-recognize-options .ms-switch-slider{border-color:ButtonText;}
-  .ms-bi-recognize-options .ms-switch-slider::before{background:ButtonText;forced-color-adjust:none;}
-  .ms-bi-recognize-options .ms-switch input:checked+.ms-switch-slider{border-color:Highlight;}
-  .ms-bi-recognize-options .ms-switch input:checked+.ms-switch-slider::before{background:Highlight;}
-  .ms-bi-recognize-options .ms-switch input:disabled+.ms-switch-slider{border-color:GrayText;opacity:1;}
-  .ms-bi-recognize-options .ms-switch input:disabled+.ms-switch-slider::before{background:GrayText;}
 }
 .ms-bi-ai-error:not(:empty){margin-top:6px;color:var(--ms-danger);}
 #ms-batch-request-suggestions[aria-disabled="true"]{opacity:.5;cursor:default;}
@@ -7887,6 +7825,8 @@ function getCSS() {
 .ms-modal-overlay.visible{opacity:1;pointer-events:auto;}
 .ms-modal{background:var(--ms-popup-bg,var(--SmartThemeBlurTintColor,#2a2a3a));border:1px solid var(--SmartThemeBorderColor,#444);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,0.5);min-width:280px;max-width:92%;max-height:86%;display:flex;flex-direction:column;transform:scale(0.94);transition:transform 0.18s ease;overflow:hidden;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);}
 .ms-modal-overlay.visible .ms-modal{transform:scale(1);}
+#${PANEL_ID}:not(.ms-panel-fullscreen) .ms-fit-panel>.ms-modal{box-sizing:border-box;min-width:min(280px,calc(100% - 24px))!important;max-width:calc(100% - 24px)!important;max-height:calc(100% - 24px)!important;}
+#${PANEL_ID} .ms-fit-panel.ms-measuring>.ms-modal{max-height:none!important;}
 #${PANEL_ID} .ms-modal,
 #${PANEL_ID} .ms-dropdown,
 #${PANEL_ID} #ms-char-search-popup,
@@ -7909,6 +7849,9 @@ function getCSS() {
 .ms-modal-title{font-size:14px;font-weight:600;color:var(--SmartThemeBodyColor,#ddd);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .ms-modal-body{padding:6px 16px 14px;font-size:13px;color:var(--SmartThemeBodyColor,#ccc);line-height:1.6;overflow-y:auto;flex:1;min-height:0;scrollbar-width:none;-ms-overflow-style:none;}
 .ms-modal-body::-webkit-scrollbar{width:0;height:0;display:none;}
+.ms-fit-panel>.ms-modal>.ms-modal-body{overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--SmartThemeBodyColor,#ccc) 32%,transparent) transparent;}
+.ms-fit-panel>.ms-modal>.ms-modal-body::-webkit-scrollbar{display:block;width:5px;}
+.ms-fit-panel>.ms-modal>.ms-modal-body::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--SmartThemeBodyColor,#ccc) 32%,transparent);border-radius:4px;}
 .ms-modal-message{white-space:pre-wrap;word-break:break-word;margin-bottom:6px;}
 .ms-modal-input,.ms-modal-textarea{appearance:none!important;-webkit-appearance:none!important;width:100%;padding:7px 10px;background-color:var(--ms-themed-input-bg,var(--SmartThemeBlurTintColor,#222))!important;background-image:none!important;border:var(--ms-themed-input-border,1px solid var(--SmartThemeBorderColor,#444))!important;border-radius:var(--ms-themed-input-radius,6px)!important;box-shadow:var(--ms-themed-input-shadow,none)!important;color:var(--ms-themed-input-color,var(--SmartThemeBodyColor,#ccc))!important;font-size:13px;font-family:inherit;outline:none;margin-top:8px;box-sizing:border-box;}
 .ms-modal-textarea{min-height:80px;resize:vertical;line-height:1.5;}

@@ -407,10 +407,13 @@ function toast(type, msg, duration) {
 // An absolutely positioned overlay doesn't add to the panel's natural height.
 function resetStageOverlayFit(panel) {
   panel.style.removeProperty("--ms-overlay-panel-height");
+  panel.style.removeProperty("--ms-overlay-panel-max-height");
   panel.style.removeProperty("--ms-overlay-panel-shift");
 }
 
-function fitStageFloatingOverlay(panel, outerHeight) {
+function fitStageFloatingOverlay(panel, outerHeight, isModal = false) {
+  // A group picker can remain mounted below a modal; only the top layer sizes the panel.
+  if (!isModal && panel.querySelector(":scope > .ms-fit-panel")) return;
   resetStageOverlayFit(panel);
   if (
     panel.matches(
@@ -420,28 +423,25 @@ function fitStageFloatingOverlay(panel, outerHeight) {
   )
     return;
   const band = msGetVisibleBand(panel);
+  if (!band.height) return;
   const style = getComputedStyle(panel);
   const zoom = parseFloat(style.zoom) || 1;
-  const gutter = 6;
-  const limit =
-    band.height > 2 * gutter
-      ? Math.floor((band.height - 2 * gutter) / zoom)
-      : outerHeight;
+  const gutter = Math.min(6, Math.floor(band.height / 10));
+  const limit = Math.floor((band.height - 2 * gutter) / zoom);
   const desired = Math.min(Math.ceil(outerHeight), limit);
-  if (desired > panel.offsetHeight) {
-    const box =
-      style.boxSizing === "border-box"
-        ? 0
-        : panel.offsetHeight -
-          panel.clientHeight +
-          parseFloat(style.paddingTop) +
-          parseFloat(style.paddingBottom);
-    panel.style.setProperty(
-      "--ms-overlay-panel-height",
-      Math.max(0, desired - box) + "px",
-    );
+  const baseHeight = panel.offsetHeight;
+  const box =
+    style.boxSizing === "border-box"
+      ? 0
+      : baseHeight - panel.clientHeight +
+        parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+  if (isModal && (desired > baseHeight || baseHeight > limit)) {
+    // Temporarily allow a modal to use more than the normal panel height setting.
+    panel.style.setProperty("--ms-overlay-panel-max-height", Math.max(0, limit - box) + "px");
   }
-  if (band.height <= 2 * gutter) return;
+  if (desired > baseHeight) {
+    panel.style.setProperty("--ms-overlay-panel-height", Math.max(0, desired - box) + "px");
+  }
   const rect = panel.getBoundingClientRect();
   const top = Math.max(
     band.top + gutter,
@@ -454,9 +454,17 @@ function fitStageFloatingOverlay(panel, outerHeight) {
     );
 }
 
-function watchStageOverlayLayout(panel, overlay, layout) {
+function watchStageOverlayLayout(panel, overlay, layout, content) {
   const win = panel.ownerDocument.defaultView;
-  const vv = win.visualViewport;
+  const viewports = msViewportChain(win);
+  const toggleViewportListeners = (method) => {
+    for (const { win: viewportWin } of viewports) {
+      viewportWin[method]("resize", schedule);
+      viewportWin.visualViewport?.[method]("resize", schedule);
+      viewportWin.visualViewport?.[method]("scroll", schedule);
+      if (viewportWin !== win) viewportWin[method]("scroll", schedule);
+    }
+  };
   let raf = 0;
   let width, height, zoom;
   function update() {
@@ -481,14 +489,16 @@ function watchStageOverlayLayout(panel, overlay, layout) {
     )
       schedule();
   });
-  const removal = new MutationObserver(() => {
-    if (overlay.parentElement === panel && panel.isConnected) return;
+  const changes = new MutationObserver(() => {
+    if (overlay.parentElement === panel && panel.isConnected) {
+      schedule();
+      return;
+    }
     resize.disconnect();
-    removal.disconnect();
+    changes.disconnect();
     win.cancelAnimationFrame(raf);
-    win.removeEventListener("resize", schedule);
-    vv?.removeEventListener("resize", schedule);
-    vv?.removeEventListener("scroll", schedule);
+    toggleViewportListeners("removeEventListener");
+    content?.removeEventListener("load", schedule, true);
     if (
       !panel.querySelector(
         ":scope > .ms-fit-panel, :scope > .ms-bi-group-popup",
@@ -498,11 +508,16 @@ function watchStageOverlayLayout(panel, overlay, layout) {
   });
   update();
   resize.observe(panel);
-  removal.observe(panel, { childList: true });
-  if (panel.parentNode) removal.observe(panel.parentNode, { childList: true });
-  win.addEventListener("resize", schedule);
-  vv?.addEventListener("resize", schedule);
-  vv?.addEventListener("scroll", schedule);
+  changes.observe(panel, { childList: true, attributes: true, attributeFilter: ["class", "data-ms-kb"] });
+  if (panel.parentNode) changes.observe(panel.parentNode, { childList: true });
+  if (content) {
+    changes.observe(content, {
+      subtree: true, childList: true, characterData: true,
+      attributes: true, attributeFilter: ["class", "style", "hidden", "open"],
+    });
+    content.addEventListener("load", schedule, true);
+  }
+  toggleViewportListeners("addEventListener");
   return update;
 }
 
@@ -515,12 +530,7 @@ function showModal(opts) {
     }
     var didExpandForModal = false;
     var savedPosForModal = null;
-    var viewName = currentView()?.name || "";
-    var fitImportModal =
-      !$p.hasClass("ms-collapsed") &&
-      (viewName === "import-menu" ||
-        viewName === "library-organize" ||
-        /^batch-import(?:-|$)/.test(viewName));
+    var fitPanel = !$p.hasClass("ms-collapsed");
     function expandPanelForModal() {
       if (didExpandForModal) return;
       if (
@@ -598,7 +608,7 @@ function showModal(opts) {
     if (buttons.length) footerHtml += "</div>";
     var html =
       '<div class="ms-modal-overlay' +
-      (fitImportModal ? " ms-fit-panel" : "") +
+      (fitPanel ? " ms-fit-panel" : "") +
       '"><div class="ms-modal" style="' +
       (opts.modalStyle || "") +
       '">' +
@@ -612,27 +622,20 @@ function showModal(opts) {
       $overlay.find(".ms-modal-body").html(opts.body($overlay));
     }
     let fitModalLayout;
-    if (fitImportModal) {
+    if (fitPanel) {
       const panel = $p[0];
       const overlay = $overlay[0];
       const modal = overlay.querySelector(".ms-modal");
+      const body = modal.querySelector(".ms-modal-body");
       fitModalLayout = watchStageOverlayLayout(panel, overlay, () => {
+        if (overlay.matches(":has(~ .ms-modal-overlay)")) return;
+        const scrollTop = body.scrollTop;
         overlay.classList.add("ms-measuring");
-        const height =
-          modal.offsetHeight + 24 + panel.offsetHeight - panel.clientHeight;
+        const height = modal.offsetHeight + 24 + panel.offsetHeight - panel.clientHeight;
         overlay.classList.remove("ms-measuring");
-        fitStageFloatingOverlay(panel, height);
-      });
-    } else if (!didExpandForModal) {
-      var _mEl = $overlay.find(".ms-modal")[0];
-      var _oEl = $overlay[0];
-      if (_mEl && _oEl && _oEl.offsetHeight > 0) {
-        var _mTop = _mEl.offsetTop;
-        var _mBottom = _mTop + _mEl.offsetHeight;
-        if (_mTop < 0 || _mBottom > _oEl.offsetHeight + 1) {
-          expandPanelForModal();
-        }
-      }
+        fitStageFloatingOverlay(panel, height, true);
+        if (scrollTop) body.scrollTop = scrollTop;
+      }, modal);
     }
     setTimeout(function () {
       $overlay.addClass("visible");
@@ -1888,7 +1891,7 @@ function applyUICustomization() {
     );
     el.style.setProperty(
       "max-height",
-      data.settings.uiPanelHeight + "vh",
+      "var(--ms-overlay-panel-max-height, " + data.settings.uiPanelHeight + "vh)",
       "important",
     );
   } else {
