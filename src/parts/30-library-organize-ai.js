@@ -20,6 +20,7 @@ function stageLibraryOrganizePrompt({ scopes, tags, notes }) {
     'Return only plain JSON: {"suggestions":[{"rowIndex":0}]}. Include one suggestion per supplied row, using its exact rowIndex and only the fields authorized below.',
     scopes.some((scope) => scope.folders) &&
       'For folderEligible rows with folders in the matching scopeIndex, use folderId from that scope only, or null for no fitting folder. Omit folderId otherwise.',
+    scopes.some((scope) => scope.folders || scope.allowNewFolder) && batchStageAiFolderThemeRule(),
     scopes.some((scope) => scope.allowNewFolder) &&
       `Return newFolder only for rows with allowNewFolder:true. ${batchStageAiNewFolderRule()}`,
     tags.length > 0 && `For tagEligible rows, return tagIds and exclude any already in existingTagIds. Omit tagIds otherwise. ${BATCH_STAGE_AI_TAG_RULE}`,
