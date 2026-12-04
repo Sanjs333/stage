@@ -184,5 +184,5 @@ function runStageLibraryOrganize(plan, options = {}) {
     }
     if (unexpected) errors.push({ rowIndex: null, code: "unexpected-row" });
     return { suggestions, errors, ...(result.issue ? result : {}) };
-  });
+  }, options.continuation);
 }

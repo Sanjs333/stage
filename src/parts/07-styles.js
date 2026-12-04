@@ -465,6 +465,7 @@ function getCSS() {
 #ms-batch-progress{overflow-wrap:anywhere;}
 .ms-bi-json-map>.ms-form{padding-top:6px;}
 .ms-tbtn.ms-ai-response-btn{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;min-width:28px;min-height:26px;padding:2px 6px;margin-inline-start:4px;color:var(--SmartThemeQuoteColor,#9fb1cd);}
+.ms-tbtn.ms-ai-continue-btn{vertical-align:middle;min-height:26px;padding:2px 8px;margin-inline-start:4px;white-space:nowrap;}
 .ms-ai-response-text{margin:8px 0 0;padding:10px 12px;border:1px solid var(--SmartThemeBorderColor,#444);border-radius:8px;background:rgba(127,127,127,.08);font:12px/1.6 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;}
 #ms-batch-progress:not(.ms-ai-stream-status):empty{display:none;}
 .ms-bi-read-progress{flex:1 1 0;min-width:0;}

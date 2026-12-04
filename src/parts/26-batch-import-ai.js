@@ -150,26 +150,50 @@ function batchStageAiRequestFailure(error) {
   return { issue: "request-failed" };
 }
 
-async function batchStageAiFetch(system, user, key, { signal, request, stream, onStream }) {
+async function batchStageAiFetch(system, user, key, { signal, request, stream, onStream, continuation }) {
   const keys = Array.isArray(key) ? key : [key];
+  const saved = batchStageAiContinuations.get(continuation);
+  if (continuation && (!saved || saved.system !== system || saved.user !== user || saved.keys.join() !== keys.join())) {
+    return { issue: "continuation-mismatch" };
+  }
+  const format = saved ? BATCH_STAGE_AI_CONTINUATION_RULE : "Return raw JSON only, without Markdown code fences or surrounding text.";
+  const payload = saved ? user + "\n\nContinuation data:\n" + batchStageAiContinuationPrompt(saved) : user;
   let latestStreamText = "";
   // Stream events are full snapshots. Record each one before the UI throttles its display.
   const receive = stream ? (text) => {
     latestStreamText = text;
     return onStream?.(text);
   } : undefined;
-  const withPartialResponse = (issue) => latestStreamText ?
-    { ...issue, response: { text: latestStreamText, partial: true } } : issue;
-  const unreadable = (raw) => ({ issue: "invalid-response", response:
-    (typeof raw !== "string" || !raw.trim()) && latestStreamText ?
-      { text: latestStreamText, partial: true } : { text: typeof raw === "string" ? raw : "", partial: false },
-  });
+  const read = (raw, failure) => {
+    const attempt = typeof raw === "string" && (raw.trim() || !latestStreamText) ? raw : latestStreamText;
+    if (failure && !attempt) return continuation ? { ...failure, continuation } : failure;
+    const response = { text: attempt, partial: !!attempt && attempt !== raw };
+    const text = batchStageAiContinuationText(attempt);
+    let joined = text;
+    if (saved) {
+      const { anchor } = saved.scan;
+      const echo = batchStageAiReadRecord(text, 0);
+      if (!echo || !batchStageAiAnchorMatches(anchor.value, echo.value)) {
+        return { ...(failure ?? { issue: "continuation-mismatch" }), response, continuation };
+      }
+      // Retain the original anchor once. Neither the broken field nor its echoed record is appended.
+      joined = saved.text.slice(0, anchor.end) + text.slice(echo.end);
+    }
+    const scan = batchStageAiScanContinuation(joined, keys);
+    if (saved && scan && batchStageAiContinuationConflicts(saved.scan.reply, scan.reply)) {
+      return { issue: "continuation-mismatch", response, continuation };
+    }
+    if (saved && scan?.complete && !failure) return keys.length === 1 ? { items: scan.reply[key] } : scan.reply;
+    const next = batchStageAiCheckpoint(scan, joined, system, user, keys);
+    return { ...(failure ?? { issue: next ? "truncated-response" : saved ? "continuation-mismatch" : "invalid-response" }),
+      response: next ? { ...response, partial: true } : response, continuation: next ?? continuation };
+  };
   let raw;
   try {
-    raw = await batchStageAiCall(`${system}\nReturn raw JSON only, without Markdown code fences or surrounding text.`,
-      user, signal, request, { stream, onStream: receive });
+    raw = await batchStageAiCall(`${system}\n${format}`,
+      payload, signal, request, { stream, onStream: receive });
   } catch (error) {
-    return signal?.aborted ? { issue: "cancelled" } : withPartialResponse(batchStageAiRequestFailure(error));
+    return signal?.aborted ? { issue: "cancelled" } : read(undefined, batchStageAiRequestFailure(error));
   }
   if (signal?.aborted) return { issue: "cancelled" };
   let reply = raw;
@@ -179,17 +203,17 @@ async function batchStageAiFetch(system, user, key, { signal, request, stream, o
     const fenced = /^(`{3,})[ \t]*(?:json)?[ \t]*(?:\r\n|\n|\r)([\s\S]*)(?:\r\n|\n|\r)[ \t]*\1$/i.exec(text);
     try { reply = JSON.parse(fenced ? fenced[2] : text); }
     catch (_) {
-      return stageAiConnectionReset(raw) ? withPartialResponse(batchStageAiRequestFailure(raw)) : unreadable(raw);
+      return read(raw, stageAiConnectionReset(raw) ? batchStageAiRequestFailure(raw) : undefined);
     }
-    if (batchStageAiKeys(reply, keys) && keys.every((name) => Array.isArray(reply[name]))) {
+    if (!saved && batchStageAiKeys(reply, keys) && keys.every((name) => Array.isArray(reply[name]))) {
       return keys.length === 1 ? { items: reply[key] } : reply;
     }
   }
   // Some helpers surface an API error envelope instead of rejecting the request.
   if (reply && !Array.isArray(reply) && typeof reply === "object" && reply.error) {
-    return withPartialResponse(batchStageAiRequestFailure(reply));
+    return read(undefined, batchStageAiRequestFailure(reply));
   }
-  return unreadable(raw);
+  return read(raw);
 }
 
 function batchStageAiProgress(callback, phase, completed, total) {
@@ -476,9 +500,10 @@ function batchStageAiPlan(plans, state, issue = null) {
   return plan;
 }
 
-function batchStageAiRunOnce(plans, plan, run) {
+function batchStageAiRunOnce(plans, plan, run, continuation) {
   const state = plans.get(plan);
   if (!state) throw new TypeError("Invalid batch stage AI plan");
+  if (continuation) return Promise.resolve().then(() => run(state));
   // Duplicate/concurrent runs of the same confirmation share its result. A new
   // confirmation must prepare a new plan, including after cancellation/failure.
   return state.result ??= Promise.resolve().then(() => run(state));
@@ -536,7 +561,7 @@ function runBatchStageRecognition(plan, options = {}) {
     const result = await batchStageAiFetch(batchStageAiRecognitionPrompt(catalogs, rewrite), user, "items", options);
     if (result.issue) return failure(result);
     return batchStageAiRecognitionResult(result.items, { texts, catalogs, documents, rewrite });
-  });
+  }, options.continuation);
 }
 
 function batchStageAiRecognitionResult(items, { texts, catalogs, documents, rewrite }) {
@@ -726,7 +751,7 @@ function runBatchStageMetadata(plan, options = {}) {
     }
     batchStageAiMetadataItems(result.items, indexes, catalogs, rewrite, suggestions, errors);
     return { suggestions, errors };
-  });
+  }, options.continuation);
 }
 
 /** Combine text coordinates and draft suggestions in one generation when both are eligible. */
@@ -757,7 +782,7 @@ function runBatchStageImport(plan, options = {}) {
     const errors = [];
     batchStageAiMetadataItems(result.suggestions, meta.indexes, meta.catalogs, meta.rewrite, suggestions, errors);
     return { ...batchStageAiRecognitionResult(result.items, rec), suggestions, errors };
-  });
+  }, options.continuation);
 }
 
 async function suggestBatchStageMetadata(rows, { signal, onProgress, request, stream, onStream, ...options } = {}) {

@@ -412,9 +412,17 @@ async function startStageLibraryOrganize(v) {
   try { confirmed = await confirmStageLibraryOrganize(rows); }
   finally { v.confirming = false; }
   if (!confirmed || currentView() !== v) return;
+  return executeStageLibraryOrganize(v, rows, confirmed);
+}
+
+async function executeStageLibraryOrganize(v, rows, confirmed, continuation) {
+  if (v.busy || v.confirming || currentView() !== v || v.phase !== "scope") return;
   const {plan, stream} = confirmed;
-  if (rows.some((row) => !stageLibrarySamePrompt(getPrompt(row.id), row))) {
+  const selected = continuation ? new Set(stageLibrarySelection(v).map((row) => row.id)) : null;
+  if ((selected && (selected.size !== rows.length || rows.some((row) => !selected.has(row.id)))) ||
+      rows.some((row) => !stageLibrarySamePrompt(getPrompt(row.id), row))) {
     v.aiFailureResponse = null;
+    v.aiContinuation = null;
     v.status = "所选剧场已变化，请检查范围后重新开始。";
     renderStageLibraryOrganize(v);
     return;
@@ -423,9 +431,12 @@ async function startStageLibraryOrganize(v) {
   v.abort = abort;
   v.busy = true;
   v.streaming = stream;
-  v.aiFailureResponse = null;
+  if (!continuation) {
+    v.aiFailureResponse = null;
+    v.aiContinuation = null;
+  }
   const streamStatus = (length) => `流式接收中 · ${length} 字`;
-  v.status = stream ? streamStatus(0) : `正在整理 ${rows.length} 条剧场…`;
+  v.status = stream ? streamStatus(0) : continuation ? "正在续写…" : `正在整理 ${rows.length} 条剧场…`;
   renderStageLibraryOrganize(v, "#ms-lo-start");
   let progressTimer = null;
   let received = 0;
@@ -444,13 +455,15 @@ async function startStageLibraryOrganize(v) {
     }, 150);
   } : undefined;
   try {
-    const reply = await runStageLibraryOrganize(plan, {signal: abort.signal, stream, onStream});
+    const reply = await runStageLibraryOrganize(plan, {signal: abort.signal, stream, onStream, continuation});
     if (abort.signal.aborted) v.status = "已停止整理。";
     else if (reply.issue) {
-      v.status = batchStageAiFailureMessage(reply.issue, reply.requestError);
-      v.aiFailureResponse = reply.response;
-    }
-    else {
+      v.status = batchStageAiFailureMessage(reply.issue, reply.requestError, reply.continuation);
+      if (reply.response) v.aiFailureResponse = reply.response;
+      v.aiContinuation = reply.continuation ? () => executeStageLibraryOrganize(v, rows, confirmed, reply.continuation) : null;
+    } else {
+      v.aiContinuation = null;
+      v.aiFailureResponse = null;
       const found = [];
       for (const item of reply.suggestions) {
         const before = rows[item.index];
@@ -471,7 +484,7 @@ async function startStageLibraryOrganize(v) {
     v.abort = null;
     v.busy = false;
     v.streaming = false;
-    if (currentView() === v) renderStageLibraryOrganize(v, v.phase === "review" ? "#ms-lo-heading" : "#ms-lo-start");
+    if (currentView() === v) renderStageLibraryOrganize(v, v.phase === "review" ? "#ms-lo-heading" : v.aiContinuation ? "[data-stage-ai-continue]" : "#ms-lo-start");
   }
 }
 
@@ -597,7 +610,7 @@ function renderStageLibraryOrganize(v, focus) {
     renderStageLibraryOrganize(v, anchor);
     $body.scrollTop(scroll);
   };
-  const note = `<div class="ms-import-opt-desc" role="status" aria-live="polite">${esc(v.status || "")}${renderStageAiResponseButton(v.aiFailureResponse)}</div>`;
+  const note = `<div class="ms-import-opt-desc" role="status" aria-live="polite">${esc(v.status || "")}${renderStageAiResponseButton(v.aiFailureResponse)}${renderStageAiContinueButton(!v.busy && v.aiContinuation)}</div>`;
   const off = v.busy || v.pending ? " disabled" : "";
   if (!review) {
     $p.find("#ms-toolbar").append('<span class="ms-form-title">选择整理范围</span>');
@@ -639,6 +652,7 @@ function renderStageLibraryOrganize(v, focus) {
   }
   bindAllEvents();
   $body.on("click.ms", ".ms-ai-response-btn", () => showStageAiResponse(v.aiFailureResponse));
+  $body.on("click.ms", "[data-stage-ai-continue]", () => void v.aiContinuation?.());
   $footer.on("click.ms", "#ms-lo-start", () => void startStageLibraryOrganize(v));
   $footer.on("click.ms", "#ms-lo-apply", () => void applyStageLibraryOrganize(v));
   $footer.on("click.ms", "#ms-lo-retry", () => void finishStageLibraryOrganize(v));
