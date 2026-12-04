@@ -6,7 +6,7 @@ function batchStageAuditOnlyHeading(row) {
   if (!text || /[\r\n]/.test(text)) return false;
   const title = batchStageSearchKey(batchStageCleanTitle(text.replace(/^#{1,6}\s+/, "")));
   return !!batchStageLegacyTitle(text) || /^【剧场】\s*\S/u.test(text) ||
-    !!title && title === batchStageSearchKey(batchStageCleanTitle(row.title));
+    !!title && title === batchStageSearchKey(batchStageCleanTitle(row.originalTitle || row.title));
 }
 
 function batchStageLocalLibraryKeys() {

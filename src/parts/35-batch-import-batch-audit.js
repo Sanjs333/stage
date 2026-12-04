@@ -38,9 +38,10 @@ function batchStageReorgFootprint(row, anchor, requireMatch = false) {
     if (!hasBody || !content || batchStageAuditOnlyHeading(row) ||
         batchStageDupKey(batchStageTextSlice(source.text, lines, span.bodyStart, span.bodyEnd)) !== content) return [];
   }
-  if (!hasBody || (span.local && (!requireMatch || row.title === span.title))) return [{start, end}];
+  const sourceTitle = row.originalTitle || row.title;
+  if (!hasBody || (span.local && (!requireMatch || sourceTitle === span.title))) return [{start, end}];
   const title = span.titleLine;
-  return [...(Number.isSafeInteger(title) && title >= start && title < span.bodyStart && (!requireMatch || row.title === span.title) ? [{start: title, end: title}] : []),
+  return [...(Number.isSafeInteger(title) && title >= start && title < span.bodyStart && (!requireMatch || sourceTitle === span.title) ? [{start: title, end: title}] : []),
     {start: span.bodyStart, end: span.bodyEnd}];
 }
 
