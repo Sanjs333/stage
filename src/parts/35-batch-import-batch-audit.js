@@ -268,11 +268,9 @@ async function showBatchStageReorganization(view, refresh) {
     const apply = await showModal({
       title: "AI 二次整理", icon: "fa-wand-magic-sparkles", modalStyle: "width:min(640px,100%);",
       body: `<div class="ms-bi-audit ms-bi-batch-audit">
-        <p class="ms-modal-message">让 AI 重新整理未对上的原文，补回漏项、找回正文并拆分误合并的剧场。正文直接取自原文，不由 AI 补写。</p>
-        <div class="ms-import-opt-desc">与已确认草稿对上的原文不会发送；已启用本地去重时，也会跳过已匹配的重复项。分类目录仍会发送，剧场库正文不会作为参考发送。</div>
-        ${work.makePlan ? `<div class="ms-import-opt-desc">沿用普通导入的「允许建议新标签」：${work.options.allowNewTags ? "已开启。建议可在导入预览中移除，确认导入时才会创建。" : "已关闭。"}</div>` : ""}
+        <p class="ms-modal-message">AI将重新整理剩余未匹配的原文（补漏、找回及拆分误合并）</p>
         <div class="ms-bi-audit-scope"><span class="ms-bi-audit-badge">${work.sources.length ? `共 ${work.sources.length} 段待整理原文 · 一次请求` : "没有待整理的原文"}</span>
-          ${session.pendingJson.length ? `<span class="ms-import-opt-desc">${session.pendingJson.length} 份 JSON 尚未映射。可先映射字段，或仅整理其余内容。</span>` : ""}</div>
+          ${session.pendingJson.length ? `<span class="ms-import-opt-desc">${session.pendingJson.length} 份 JSON 尚未映射</span>` : ""}</div>
         ${work.makePlan ? `<div class="ms-ai-status ms-ai-status-activity" data-reorg-status hidden><div class="ms-ai-status-message" role="status"></div><div class="ms-ai-status-actions"><button type="button" class="ms-tbtn ms-ai-stop-btn" data-reorg-stop><i class="fa-solid fa-stop" aria-hidden="true"></i><span>停止整理</span></button></div></div>
           <div class="ms-import-opt-desc" data-reorg-message aria-live="polite"></div>
           <div class="ms-bi-audit-list" data-reorg-results></div>

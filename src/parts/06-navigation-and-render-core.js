@@ -174,7 +174,16 @@ function navigateBack() {
       viewStack[viewStack.length - 1]._lastViewedId = leavingView.promptId;
     }
   }
-  var restoredView = viewStack[viewStack.length - 1];
+  var restoredView = currentView();
+  while (
+    viewStack.length > 1 &&
+    restoredView.name === "group" &&
+    restoredView.groupId !== "_ungrouped" &&
+    !getGroup(restoredView.groupId)
+  ) {
+    viewStack.pop();
+    restoredView = currentView();
+  }
   searchQuery = restoredView._savedSearch || "";
   filterState = restoredView._savedFilter || {
     includeTags: [],

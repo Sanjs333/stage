@@ -426,7 +426,7 @@ function renderBatchStageInput(v) {
       <label id="ms-batch-target-label" for="ms-batch-target">默认放入分组</label>
       <button type="button" class="ms-gp-trigger" id="ms-batch-target" aria-labelledby="ms-batch-target-label ms-batch-target" aria-haspopup="dialog" aria-expanded="false" aria-controls="ms-gp-popup"${busy}>${batchStageTargetTrigger(s)}</button>
     </div></div>
-    ${_msSetRow({title: "导入前去重", desc: "可选。跳过与本地剧场库正文完全相同的条目，不发送给 AI。",
+    ${_msSetRow({title: "导入前去重", desc: "跳过与本地剧场正文完全一致的条目",
       icon: "fa-clone", sw: "ms-batch-dedup-input", on: s.dedupEnabled, disabled: s.busy})}
     ${_msSetRow({id: "ms-batch-format-help", act: "batch-format-help", icon: "fa-file-lines", title: "可选整理格式", focusable: true})}
     <div class="ms-form" id="ms-batch-source-panel" role="tabpanel" aria-labelledby="ms-batch-mode-${s.mode}">
@@ -711,10 +711,9 @@ function renderBatchStageReview(v) {
     ${hasPreviewWork || s.dedupEnabled ? `<div class="ms-form-row ms-bi-audit-tools">
       ${totalRows ? `<div class="ms-imp-preview-title">${totalRows} 条 · 已选 ${count.selected.length} · 已确认 ${count.confirmed.length} · 待检查 ${count.review.length}</div>` : ""}
       <div class="ms-bi-audit-buttons">${totalRows ? `<button type="button" class="ms-tbtn" id="ms-batch-sequential"${busy || (count.visible.some(batchStageDetailPending) ? "" : " disabled")}><i class="fa-solid fa-list-check" aria-hidden="true"></i> 逐条检查</button>` : ""}
-        <button type="button" class="ms-tbtn${s.dedupEnabled ? " active" : ""}" id="ms-batch-audit" aria-haspopup="dialog" aria-pressed="${!!s.dedupEnabled}"${busy}><i class="fa-solid fa-clone" aria-hidden="true"></i> 导入前去重</button>
+        <button type="button" class="ms-tbtn" id="ms-batch-audit" aria-haspopup="dialog"${busy}><i class="fa-solid fa-clone" aria-hidden="true"></i> 导入前去重</button>
         ${hasPreviewWork ? `<button type="button" class="ms-tbtn" id="ms-batch-ai-audit" aria-haspopup="dialog" title="重新整理未对上的原文，补齐漏项或拆分误合并条目"${busy}><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> AI 二次整理</button>` : ""}</div>
     </div>` : ""}
-    ${s.dedupEnabled ? `<div class="ms-import-opt-desc">已启用本地去重：跳过 ${dedupCount} 条草稿、${s.dedupText.length} 段原文，不发送给 AI，也不写入剧场库。</div>` : ""}
     ${totalRows ? `<div class="ms-import-opt-desc">抽查后可导入已选，逐条确认后可只导入已确认项。待检查和疑似重复默认不勾选。</div>
       <div class="ms-form-row" role="group" aria-label="预览筛选" style="align-items:center;">
         ${[["all", "全部"], ["review", "待检查"], ["confirmed", "已确认"]].map(([key, label]) => `<button type="button" class="ms-tbtn${s.filter === key ? " active" : ""}" data-batch-filter="${key}" aria-pressed="${s.filter === key}"${retryBusy}>${label}</button>`).join("")}
@@ -1387,8 +1386,7 @@ async function batchStageSuggest(s, refresh, {offerPreview = false, wholeBatch =
     try {
       next = await showModal({
         title: "整理前：映射 JSON 字段", icon: "fa-file-code", cancelValue: null,
-        body: `<div class="ms-modal-message">还有 ${s.pendingJson.length} 份 JSON 未映射。请先指定正文、标题等字段，再把这些条目与本批其他文件一起整理。</div>
-          <div class="ms-import-opt-desc">映射在本地完成，不会向 AI 发送请求。${canSkip ? "也可以仅整理其余内容，未映射的文件仍留在预览中。" : ""}</div>`,
+        body: `<div class="ms-modal-message"><strong>${s.pendingJson.length}份JSON缺少字段映射。</strong> 请先指定标题、正文等字段。</div>`,
         buttons: [
           {text: "取消", value: null},
           ...canSkip ? [{text: "仅整理其余内容", value: "skip"}] : [],
@@ -1531,11 +1529,10 @@ async function batchStageCommit(s, mode, refresh) {
   const count = batchStageCounts(s);
   const rows = mode === "confirmed" ? count.confirmed : count.selected;
   if (!rows.length) return;
-  const reviewCount = rows.filter((r) => r.review || r.duplicate).length;
-  const pending = s.pendingText.length + s.pendingJson.length;
-  const folderNote = rows.some((row) => row.newFolder) ? "\n会按所选条目的建议创建子文件夹，同一分组下的同名文件夹会复用。" : "";
-  const tagNote = rows.some((row) => row.newTags?.length) ? "\n只会为本次写入的条目新建或复用它们保留的建议标签。" : "";
-  const ok = await msConfirm(`将追加 ${rows.length} 条剧场，不覆盖已有内容。${folderNote}${tagNote}${reviewCount ? `\n其中 ${reviewCount} 条待检查或疑似重复。` : ""}${pending ? `\n另有 ${pending} 份来源待处理，不会写入。` : ""}${rows.length < count.visible.length ? "\n其余条目仍留在预览。" : ""}`, {title: mode === "confirmed" ? "导入已确认的剧场" : "导入已选剧场", okText: "确认写入"});
+  const additions = [rows.some((row) => row.newFolder) ? "子文件夹" : "",
+    rows.some((row) => row.newTags?.length) ? "标签" : ""].filter(Boolean).join("与");
+  const ok = await msConfirm(`将追加 ${rows.length} 条剧场${additions ? `，并按AI建议创建新的${additions}` : ""}。`,
+    {title: mode === "confirmed" ? "导入已确认的剧场" : "导入已选剧场", okText: "确认写入"});
   if (!ok || s.busy || s.pendingCommit || !batchStageImportViewIsCurrent(s, "batch-import-review")) return;
   if (!batchStageIsWritable()) return toast("error", "剧场库暂不可写，未导入");
   for (const row of rows) {

@@ -3,13 +3,13 @@
 
 (function () {
   "use strict";
-const SCRIPT_BUILD_ID = "cd076509d6802d54c6c8681f84ccbb9b82a7b27aedccdf7a01b87944c39593d5";
+const SCRIPT_BUILD_ID = "95b08d7dc6543f6344bcea82c8b42865edcb6268337783bfb6819f60b6ae276f";
 
 const STORAGE_KEY = "miniStage_data";
 const PANEL_ID = "mini-stage-panel";
 const STYLE_ID = "mini-stage-styles";
 const SUBGROUP_NONE = "_nosub";
-const SCRIPT_VERSION = "3.9.1.9";
+const SCRIPT_VERSION = "3.9.2";
 /*! Paper Plane (Solid), Font Awesome Free 6.7.2, copyright 2024 Fonticons, Inc. (https://fontawesome.com).
  * CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Inline sizing and accessibility attributes added; path unchanged. */
 const STAGE_SEND_ICON =
@@ -7469,7 +7469,16 @@ function navigateBack() {
       viewStack[viewStack.length - 1]._lastViewedId = leavingView.promptId;
     }
   }
-  var restoredView = viewStack[viewStack.length - 1];
+  var restoredView = currentView();
+  while (
+    viewStack.length > 1 &&
+    restoredView.name === "group" &&
+    restoredView.groupId !== "_ungrouped" &&
+    !getGroup(restoredView.groupId)
+  ) {
+    viewStack.pop();
+    restoredView = currentView();
+  }
   searchQuery = restoredView._savedSearch || "";
   filterState = restoredView._savedFilter || {
     includeTags: [],
@@ -12175,7 +12184,7 @@ function renderGroup(v) {
         ? buildBatchFooter(true)
         : `<span>${_gCntText}${isIP ? " · IP 分组" : ""}</span><div class="ms-footer-btns">${buildLibraryOrganizeFooterAction()}${
             !isU
-              ? '<a data-action="group-settings"><i class="fa-solid fa-gear"></i> 分组设置</a>'
+              ? '<a data-action="group-settings"><i class="fa-solid fa-gear"></i> 分组设置</a><a data-action="manage-groups" title="分组管理"><i class="fa-solid fa-folder-open"></i> 分组管理</a>'
               : ""
           }</div>`,
     )
@@ -34640,7 +34649,7 @@ function renderBatchStageInput(v) {
       <label id="ms-batch-target-label" for="ms-batch-target">默认放入分组</label>
       <button type="button" class="ms-gp-trigger" id="ms-batch-target" aria-labelledby="ms-batch-target-label ms-batch-target" aria-haspopup="dialog" aria-expanded="false" aria-controls="ms-gp-popup"${busy}>${batchStageTargetTrigger(s)}</button>
     </div></div>
-    ${_msSetRow({title: "导入前去重", desc: "可选。跳过与本地剧场库正文完全相同的条目，不发送给 AI。",
+    ${_msSetRow({title: "导入前去重", desc: "跳过与本地剧场正文完全一致的条目",
       icon: "fa-clone", sw: "ms-batch-dedup-input", on: s.dedupEnabled, disabled: s.busy})}
     ${_msSetRow({id: "ms-batch-format-help", act: "batch-format-help", icon: "fa-file-lines", title: "可选整理格式", focusable: true})}
     <div class="ms-form" id="ms-batch-source-panel" role="tabpanel" aria-labelledby="ms-batch-mode-${s.mode}">
@@ -34925,10 +34934,9 @@ function renderBatchStageReview(v) {
     ${hasPreviewWork || s.dedupEnabled ? `<div class="ms-form-row ms-bi-audit-tools">
       ${totalRows ? `<div class="ms-imp-preview-title">${totalRows} 条 · 已选 ${count.selected.length} · 已确认 ${count.confirmed.length} · 待检查 ${count.review.length}</div>` : ""}
       <div class="ms-bi-audit-buttons">${totalRows ? `<button type="button" class="ms-tbtn" id="ms-batch-sequential"${busy || (count.visible.some(batchStageDetailPending) ? "" : " disabled")}><i class="fa-solid fa-list-check" aria-hidden="true"></i> 逐条检查</button>` : ""}
-        <button type="button" class="ms-tbtn${s.dedupEnabled ? " active" : ""}" id="ms-batch-audit" aria-haspopup="dialog" aria-pressed="${!!s.dedupEnabled}"${busy}><i class="fa-solid fa-clone" aria-hidden="true"></i> 导入前去重</button>
+        <button type="button" class="ms-tbtn" id="ms-batch-audit" aria-haspopup="dialog"${busy}><i class="fa-solid fa-clone" aria-hidden="true"></i> 导入前去重</button>
         ${hasPreviewWork ? `<button type="button" class="ms-tbtn" id="ms-batch-ai-audit" aria-haspopup="dialog" title="重新整理未对上的原文，补齐漏项或拆分误合并条目"${busy}><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> AI 二次整理</button>` : ""}</div>
     </div>` : ""}
-    ${s.dedupEnabled ? `<div class="ms-import-opt-desc">已启用本地去重：跳过 ${dedupCount} 条草稿、${s.dedupText.length} 段原文，不发送给 AI，也不写入剧场库。</div>` : ""}
     ${totalRows ? `<div class="ms-import-opt-desc">抽查后可导入已选，逐条确认后可只导入已确认项。待检查和疑似重复默认不勾选。</div>
       <div class="ms-form-row" role="group" aria-label="预览筛选" style="align-items:center;">
         ${[["all", "全部"], ["review", "待检查"], ["confirmed", "已确认"]].map(([key, label]) => `<button type="button" class="ms-tbtn${s.filter === key ? " active" : ""}" data-batch-filter="${key}" aria-pressed="${s.filter === key}"${retryBusy}>${label}</button>`).join("")}
@@ -35601,8 +35609,7 @@ async function batchStageSuggest(s, refresh, {offerPreview = false, wholeBatch =
     try {
       next = await showModal({
         title: "整理前：映射 JSON 字段", icon: "fa-file-code", cancelValue: null,
-        body: `<div class="ms-modal-message">还有 ${s.pendingJson.length} 份 JSON 未映射。请先指定正文、标题等字段，再把这些条目与本批其他文件一起整理。</div>
-          <div class="ms-import-opt-desc">映射在本地完成，不会向 AI 发送请求。${canSkip ? "也可以仅整理其余内容，未映射的文件仍留在预览中。" : ""}</div>`,
+        body: `<div class="ms-modal-message"><strong>${s.pendingJson.length}份JSON缺少字段映射。</strong> 请先指定标题、正文等字段。</div>`,
         buttons: [
           {text: "取消", value: null},
           ...canSkip ? [{text: "仅整理其余内容", value: "skip"}] : [],
@@ -35745,11 +35752,10 @@ async function batchStageCommit(s, mode, refresh) {
   const count = batchStageCounts(s);
   const rows = mode === "confirmed" ? count.confirmed : count.selected;
   if (!rows.length) return;
-  const reviewCount = rows.filter((r) => r.review || r.duplicate).length;
-  const pending = s.pendingText.length + s.pendingJson.length;
-  const folderNote = rows.some((row) => row.newFolder) ? "\n会按所选条目的建议创建子文件夹，同一分组下的同名文件夹会复用。" : "";
-  const tagNote = rows.some((row) => row.newTags?.length) ? "\n只会为本次写入的条目新建或复用它们保留的建议标签。" : "";
-  const ok = await msConfirm(`将追加 ${rows.length} 条剧场，不覆盖已有内容。${folderNote}${tagNote}${reviewCount ? `\n其中 ${reviewCount} 条待检查或疑似重复。` : ""}${pending ? `\n另有 ${pending} 份来源待处理，不会写入。` : ""}${rows.length < count.visible.length ? "\n其余条目仍留在预览。" : ""}`, {title: mode === "confirmed" ? "导入已确认的剧场" : "导入已选剧场", okText: "确认写入"});
+  const additions = [rows.some((row) => row.newFolder) ? "子文件夹" : "",
+    rows.some((row) => row.newTags?.length) ? "标签" : ""].filter(Boolean).join("与");
+  const ok = await msConfirm(`将追加 ${rows.length} 条剧场${additions ? `，并按AI建议创建新的${additions}` : ""}。`,
+    {title: mode === "confirmed" ? "导入已确认的剧场" : "导入已选剧场", okText: "确认写入"});
   if (!ok || s.busy || s.pendingCommit || !batchStageImportViewIsCurrent(s, "batch-import-review")) return;
   if (!batchStageIsWritable()) return toast("error", "剧场库暂不可写，未导入");
   for (const row of rows) {
@@ -38090,21 +38096,16 @@ function batchStageUpdateLocalDedup(session) {
 
 async function showBatchStageImportDedup(view, refresh) {
   const session = view.session;
-  if (session.busy || session.pendingCommit || session.aiConfirmOpen) return;
-  const enabled = !!session.dedupEnabled;
-  const toggle = await showModal({
-    title: "导入前去重", icon: "fa-clone",
-    body: `<div class="ms-modal-message">跳过与本地剧场库正文完全一致的内容</div>`,
-    buttons: [{text: "取消", value: false}, {text: enabled ? "关闭去重" : "启用去重", value: true, cls: "primary", primary: true}],
-  });
-  if (!toggle || currentView() !== view || session.busy || session.pendingCommit) return;
-  session.dedupEnabled = !enabled;
-  if (enabled) {
-    session.pendingText.push(...(session.dedupText || []));
-    session.dedupText = [];
-  }
+  if (currentView() !== view || session.busy || session.pendingCommit || session.aiConfirmOpen) return;
+  session.dedupEnabled = true;
   batchStageUpdateLocalDedup(session);
+  const count = session.rows.filter((row) => row.localDuplicate).length + session.dedupText.length;
   refresh();
+  await showModal({
+    title: "导入前去重", icon: "fa-clone",
+    body: `<div class="ms-modal-message">已去重 ${count} 条与本地剧场正文完全一致的条目</div>`,
+    buttons: [{text: "确定", value: true, cls: "primary", primary: true}],
+  });
 }
 function batchStageAuditAnchor(row) {
   const source = row.auditSource;
@@ -38745,11 +38746,9 @@ async function showBatchStageReorganization(view, refresh) {
     const apply = await showModal({
       title: "AI 二次整理", icon: "fa-wand-magic-sparkles", modalStyle: "width:min(640px,100%);",
       body: `<div class="ms-bi-audit ms-bi-batch-audit">
-        <p class="ms-modal-message">让 AI 重新整理未对上的原文，补回漏项、找回正文并拆分误合并的剧场。正文直接取自原文，不由 AI 补写。</p>
-        <div class="ms-import-opt-desc">与已确认草稿对上的原文不会发送；已启用本地去重时，也会跳过已匹配的重复项。分类目录仍会发送，剧场库正文不会作为参考发送。</div>
-        ${work.makePlan ? `<div class="ms-import-opt-desc">沿用普通导入的「允许建议新标签」：${work.options.allowNewTags ? "已开启。建议可在导入预览中移除，确认导入时才会创建。" : "已关闭。"}</div>` : ""}
+        <p class="ms-modal-message">AI将重新整理剩余未匹配的原文（补漏、找回及拆分误合并）</p>
         <div class="ms-bi-audit-scope"><span class="ms-bi-audit-badge">${work.sources.length ? `共 ${work.sources.length} 段待整理原文 · 一次请求` : "没有待整理的原文"}</span>
-          ${session.pendingJson.length ? `<span class="ms-import-opt-desc">${session.pendingJson.length} 份 JSON 尚未映射。可先映射字段，或仅整理其余内容。</span>` : ""}</div>
+          ${session.pendingJson.length ? `<span class="ms-import-opt-desc">${session.pendingJson.length} 份 JSON 尚未映射</span>` : ""}</div>
         ${work.makePlan ? `<div class="ms-ai-status ms-ai-status-activity" data-reorg-status hidden><div class="ms-ai-status-message" role="status"></div><div class="ms-ai-status-actions"><button type="button" class="ms-tbtn ms-ai-stop-btn" data-reorg-stop><i class="fa-solid fa-stop" aria-hidden="true"></i><span>停止整理</span></button></div></div>
           <div class="ms-import-opt-desc" data-reorg-message aria-live="polite"></div>
           <div class="ms-bi-audit-list" data-reorg-results></div>

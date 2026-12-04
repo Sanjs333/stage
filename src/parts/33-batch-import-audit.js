@@ -94,21 +94,16 @@ function batchStageUpdateLocalDedup(session) {
 
 async function showBatchStageImportDedup(view, refresh) {
   const session = view.session;
-  if (session.busy || session.pendingCommit || session.aiConfirmOpen) return;
-  const enabled = !!session.dedupEnabled;
-  const toggle = await showModal({
-    title: "导入前去重", icon: "fa-clone",
-    body: `<div class="ms-modal-message">跳过与本地剧场库正文完全一致的内容</div>`,
-    buttons: [{text: "取消", value: false}, {text: enabled ? "关闭去重" : "启用去重", value: true, cls: "primary", primary: true}],
-  });
-  if (!toggle || currentView() !== view || session.busy || session.pendingCommit) return;
-  session.dedupEnabled = !enabled;
-  if (enabled) {
-    session.pendingText.push(...(session.dedupText || []));
-    session.dedupText = [];
-  }
+  if (currentView() !== view || session.busy || session.pendingCommit || session.aiConfirmOpen) return;
+  session.dedupEnabled = true;
   batchStageUpdateLocalDedup(session);
+  const count = session.rows.filter((row) => row.localDuplicate).length + session.dedupText.length;
   refresh();
+  await showModal({
+    title: "导入前去重", icon: "fa-clone",
+    body: `<div class="ms-modal-message">已去重 ${count} 条与本地剧场正文完全一致的条目</div>`,
+    buttons: [{text: "确定", value: true, cls: "primary", primary: true}],
+  });
 }
 function batchStageAuditAnchor(row) {
   const source = row.auditSource;
