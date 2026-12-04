@@ -331,15 +331,15 @@ function makeStageLibraryOrganizePlan(rows, authorization) {
 function confirmStageLibraryOrganize(rows) {
   const scopes = stageLibraryCatalogs(rows);
   const tags = [...batchStageAiCatalog(data.settings.definedTags, batchStageAiIsGenericTagName).values()];
-  const folder = rows.some((row) => !row.folderId && scopes.get(row.groupId).folders.length);
-  const newFolder = rows.some((row) => !row.folderId && scopes.get(row.groupId).folderEligible);
-  const series = rows.some((row) => !row.series.trim() && scopes.get(row.groupId).series.length);
-  const newSeries = rows.some((row) => !row.series.trim() && scopes.get(row.groupId).seriesEligible);
+  const folder = rows.some((row) => scopes.get(row.groupId).folders.length);
+  const newFolder = rows.some((row) => scopes.get(row.groupId).folderEligible);
+  const series = rows.some((row) => scopes.get(row.groupId).series.length);
+  const newSeries = rows.some((row) => scopes.get(row.groupId).seriesEligible);
   const prefix = "ms-lo";
   const switches = [
-    ["folders", "发送已有子文件夹", `${folder ? "发送各分组下的已有子文件夹。" : "当前没有可匹配的子文件夹。"}继续整理时，包括本次确认保存的子文件夹。`, newFolder],
-    ["new-folder", "允许建议新文件夹", "只为尚未归入子文件夹的剧场建议名称，确认应用后才会新建或复用同名文件夹。", newFolder],
-    ["series", "发送已有系列", `${series ? "发送各分组下的已有系列。" : "当前没有可匹配的系列。"}继续整理时，包括本次确认保存的系列。`, newSeries],
+    ["folders", "发送已有子文件夹", `${folder ? "发送各分组下的已有子文件夹，可为已分类剧场调整位置。" : "当前没有可匹配的子文件夹。"}继续整理时，包括本次确认保存的子文件夹。`, newFolder],
+    ["new-folder", "允许建议新文件夹", "可为已分类或未分类剧场建议子文件夹，确认应用后才会新建或复用同名文件夹。", newFolder],
+    ["series", "发送已有系列", `${series ? "发送各分组下的已有系列，可为剧场调整系列归属。" : "当前没有可匹配的系列。"}继续整理时，包括本次确认保存的系列。`, newSeries],
     ["new-series", "允许建议新系列", "没有合适的已有系列时，可按内容建议新系列。", newSeries],
     ["stream", "流式接收", "接收时显示进度，完整结果仍需先预览再应用。", true],
     ["library-new-tags", "允许建议新标签", "只建议能筛选同类剧场的主题、设定或情境标签，不按单条标题、格式或泛称随意新建。下方选中并发送的已有标签可作为风格参考；不发送也可建议。确认应用后才会创建。", true],
@@ -349,6 +349,7 @@ function confirmStageLibraryOrganize(rows) {
     body: `<div class="ms-modal-message">所选剧场会发送给酒馆当前连接的 API 模型，整理后先预览，不会直接修改原剧场。</div>
       ${renderStageAiOrganizeOptions(prefix, switches, tags)}
       ${renderStageAiOrganizePreferenceFields(prefix, "例如：精简重复段落，保留角色设定。")}
+      <div class="ms-import-opt-desc">调整文件夹或系列时，会发送条目的相关现有分类作为参考。发送已有标签后，AI 可建议添加标签，或从条目上移除不再适用的已发送标签，不会删除标签定义。</div>
       <div class="ms-import-opt-desc">同系列中内容不同但标题相同的条目，AI 可建议区分标题；确认应用后才会改名。</div>
       <div class="ms-import-opt-desc ms-bi-ai-error" id="ms-lo-error" role="alert"></div>`,
     onShow: ($modal, _close, fit) => bindBatchStageAiTags($modal, fit),
@@ -390,6 +391,7 @@ function stageLibraryTagNameIndex() {
 
 function stageLibraryIdea(before, suggestion, allowNewTags) {
   const tags = [...new Set((suggestion.tagIds || []).filter((id) => !before.tagIds.includes(id)))];
+  const removedTags = [...new Set((suggestion.removeTagIds || []).filter((id) => before.tagIds.includes(id)))];
   const newTags = new Map();
   if (allowNewTags === true && Array.isArray(suggestion.newTags)) {
     for (const value of suggestion.newTags) {
@@ -399,14 +401,14 @@ function stageLibraryIdea(before, suggestion, allowNewTags) {
       if (key && !newTags.has(key)) newTags.set(key, name);
     }
   }
-  const folderId = !before.folderId && suggestion.folderId || "";
-  const newFolder = !before.folderId && before.groupId && !folderId && typeof suggestion.newFolder === "string"
-    ? batchStageAiNewFolderName(suggestion.newFolder) || "" : "";
-  const series = !before.series.trim() && suggestion.series || "";
+  const folderId = before.groupId && Object.hasOwn(suggestion, "folderId") ? suggestion.folderId : undefined;
+  const newFolder = before.groupId && folderId === undefined ? batchStageAiNewFolderName(suggestion.newFolder) : "";
+  const series = typeof suggestion.series === "string" ? suggestion.series : undefined;
   const content = typeof suggestion.content === "string" && suggestion.content.trim() && suggestion.content !== before.content ? suggestion.content : null;
   const newTitle = stageAiExistingTitle(suggestion.newTitle, before.title);
-  if (!folderId && !newFolder && !series && !tags.length && !newTags.size && content === null && !newTitle) return null;
-  return {before, tags, newTags: [...newTags.values()], allowNewTags: allowNewTags === true, folderId, newFolder, series, newTitle, content,
+  if (folderId === undefined && !newFolder && series === undefined && !tags.length && !removedTags.length &&
+      !newTags.size && content === null && !newTitle) return null;
+  return {before, tags, removedTags, newTags: [...newTags.values()], allowNewTags: allowNewTags === true, folderId, newFolder, series, newTitle, content,
     selected: stageLibrarySamePrompt(getPrompt(before.id), before)};
 }
 
@@ -415,31 +417,34 @@ function stageLibraryPatch(entry) {
   if (!stageLibrarySamePrompt(getPrompt(before.id), before)) return null;
   const patch = {};
   const group = before.groupId ? getGroup(before.groupId) : null;
-  if (group && !before.folderId) {
-    if (entry.folderId && isSubGroupEnabled(group) && getSubGroup(group.id, entry.folderId)) patch.subGroupId = entry.folderId;
-    else if (entry.newFolder) {
+  if (group) {
+    if (entry.folderId === null && before.folderId) patch.subGroupId = null;
+    else if (entry.folderId && entry.folderId !== before.folderId && isSubGroupEnabled(group) && getSubGroup(group.id, entry.folderId)) {
+      patch.subGroupId = entry.folderId;
+    } else if (entry.newFolder) {
       const folder = stageFindNamedFolder(group, entry.newFolder);
-      if (folder) patch.subGroupId = folder.id;
-      else patch.newFolder = entry.newFolder;
+      if (!folder) patch.newFolder = entry.newFolder;
+      else if (folder.id !== before.folderId) patch.subGroupId = folder.id;
     }
   }
-  if (entry.series && (!before.groupId || group)) patch.series = entry.series;
-  if (entry.tags.length || entry.newTags.length) {
-    const ids = new Set(before.tagIds);
+  if (entry.series !== undefined && entry.series !== before.series && (!before.groupId || group)) patch.series = entry.series;
+  if (entry.tags.length || entry.removedTags.length || entry.newTags.length) {
+    const removed = new Set(entry.removedTags);
+    const ids = new Set(before.tagIds.filter((id) => !removed.has(id)));
     const originalCount = ids.size;
     // With new tags enabled, returned IDs can also be resolved from proposed names.
     // Otherwise existing-tag suggestions retain the normal exact-ID semantics.
     const nameKeys = entry.allowNewTags
-      ? new Set(before.tagIds.map(getTag).filter(Boolean).map((tag) => stageLibraryOrganizeTagKey(tag.name))) : null;
+      ? new Set([...ids].map(getTag).filter(Boolean).map((tag) => stageLibraryOrganizeTagKey(tag.name))) : null;
     for (const id of entry.tags) {
       const tag = getTag(id);
-      if (!tag || ids.has(id)) continue;
+      if (!tag || ids.has(id) || removed.has(id)) continue;
       const key = nameKeys ? stageLibraryOrganizeTagKey(tag.name) : "";
       if (key && nameKeys.has(key)) continue;
       ids.add(id);
       if (key) nameKeys.add(key);
     }
-    if (ids.size > originalCount) patch.tags = [...ids];
+    if (removed.size || ids.size > originalCount) patch.tags = [...ids];
     // Keep the reviewed names stable even if a matching tag appears while the confirmation is open.
     if (nameKeys && entry.newTags.length) {
       const newTags = entry.newTags.filter((name) => !nameKeys.has(stageLibraryOrganizeTagKey(name)));
@@ -614,16 +619,18 @@ async function applyStageLibraryOrganize(v) {
   if (!proposals.length) return renderStageLibraryOrganize(v);
   const rewrites = proposals.filter(({patch}) => Object.hasOwn(patch, "content")).length;
   const renames = proposals.filter(({patch}) => Object.hasOwn(patch, "title")).length;
-  const folders = proposals.filter(({patch}) => patch.subGroupId || patch.newFolder).length;
+  const folders = proposals.filter(({patch}) => Object.hasOwn(patch, "subGroupId") || patch.newFolder).length;
   const newFolders = proposals.some(({patch}) => patch.newFolder);
-  const folderNote = folders ? `其中 ${folders} 条会归入文件夹。${newFolders ? "缺少的文件夹会新建，同名文件夹会复用。" : ""}` : "";
+  const folderNote = folders ? `其中 ${folders} 条会调整文件夹位置。${newFolders ? "缺少的文件夹会新建，同名文件夹会复用。" : ""}` : "";
+  const seriesChanges = proposals.filter(({patch}) => Object.hasOwn(patch, "series")).length;
   const tagged = proposals.filter(({patch}) => patch.tags || patch.newTags).length;
+  const removedTags = proposals.filter(({entry, patch}) => patch.tags && entry.before.tagIds.some((id) => !patch.tags.includes(id))).length;
   const namedTags = proposals.some(({patch}) => patch.newTags);
-  const tagNote = tagged ? `其中 ${tagged} 条会添加标签。${namedTags ? "缺少的标签会新建，同名标签会复用。" : ""}` : "";
+  const tagNote = tagged ? `其中 ${tagged} 条会调整标签${removedTags ? `（${removedTags} 条含移除标签）` : ""}。${namedTags ? "缺少的标签会新建，同名标签会复用。" : ""}` : "";
   v.confirming = true;
   let apply;
   try {
-    apply = await msConfirm(`将应用 ${proposals.length} 条剧场的整理建议。${folderNote}${tagNote}${renames ? `其中 ${renames} 条会更新标题。` : ""}${rewrites ? `其中 ${rewrites} 条会更新正文。` : ""}未选中的剧场不会修改。`, {
+    apply = await msConfirm(`将应用 ${proposals.length} 条剧场的整理建议。${folderNote}${seriesChanges ? `其中 ${seriesChanges} 条会调整系列归属。` : ""}${tagNote}${renames ? `其中 ${renames} 条会更新标题。` : ""}${rewrites ? `其中 ${rewrites} 条会更新正文。` : ""}未选中的剧场不会修改。`, {
       title: "应用整理建议？", okText: "确认应用",
     });
   } finally { v.confirming = false; }
@@ -649,7 +656,7 @@ async function applyStageLibraryOrganize(v) {
       patch.subGroupId = folder.id;
     }
     if (newTags) {
-      const ids = new Set(patch.tags || entry.before.tagIds);
+      const ids = new Set(patch.tags ?? entry.before.tagIds);
       for (const name of newTags) {
         const key = stageLibraryOrganizeTagKey(name);
         let tag = tagsByName.get(key);
@@ -697,17 +704,21 @@ function renderStageLibraryIdea(entry, disabled, tagsByName) {
   const {before} = entry;
   const patch = stageLibraryPatch(entry);
   const group = before.groupId && getGroup(before.groupId);
-  const folder = group && (entry.folderId ? getSubGroup(group.id, entry.folderId) : entry.newFolder ? stageFindNamedFolder(group, entry.newFolder) : null);
+  const folder = group && patch?.subGroupId ? getSubGroup(group.id, patch.subGroupId) : null;
   const active = !!(patch && entry.selected);
   const title = before.title || "未命名";
   const existingSeries = before.series && formatStageSeriesName(before.series);
   const unavailable = !stageLibrarySamePrompt(getPrompt(before.id), before) ? "剧场已变化，无法应用" : "没有可应用的改动";
   const chips = [
-    ...(folder ? [buildPvChip("fa-folder-open", folder.name)] : group && entry.newFolder ? [
-      `<span class="ms-lo-new-folder" title="${escAttr(entry.newFolder)}">${buildPvChip("fa-folder-plus", `新建 · ${entry.newFolder}`)}</span>`,
-    ] : []),
-    ...(entry.series ? [buildPvChip("fa-layer-group", formatStageSeriesName(entry.series))] : []),
-    ...(patch?.tags || []).filter((id) => !before.tagIds.includes(id)).map((id) => buildPvChip("fa-tag", getTag(id).name)),
+    ...(folder ? [buildPvChip("fa-folder-open", `移至 · ${folder.name}`)] : patch?.subGroupId === null
+      ? [buildPvChip("fa-folder-open", "移回分组顶层")] : patch?.newFolder ? [
+        `<span class="ms-lo-new-folder" title="${escAttr(patch.newFolder)}">${buildPvChip("fa-folder-plus", `移至新文件夹 · ${patch.newFolder}`)}</span>`,
+      ] : []),
+    ...(patch?.series !== undefined ? [buildPvChip("fa-layer-group", patch.series
+      ? `归入系列 · ${formatStageSeriesName(patch.series)}` : "移出原系列")] : []),
+    ...(patch?.tags || []).filter((id) => !before.tagIds.includes(id)).map((id) => buildPvChip("fa-tag", `添加标签 · ${getTag(id).name}`)),
+    ...(patch?.tags ? before.tagIds.filter((id) => !patch.tags.includes(id)).map((id) =>
+      buildPvChip("fa-tag", `移除标签 · ${getTag(id)?.name || id}`)) : []),
     ...(patch?.newTags || []).map((name) => {
       const existing = tagsByName?.get(stageLibraryOrganizeTagKey(name));
       const label = existing ? `复用标签 · ${existing.name}` : `待新建标签 · ${name}`;

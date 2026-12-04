@@ -336,15 +336,18 @@ function batchStageAiNewFolderName(value) {
 }
 
 function batchStageAiFolderThemeRule() {
-  return 'Match or suggest subfolders only for a specific shared story theme, setting, or situation, not the file name or prompt format. ' +
-    'Labels like 番外, 小剧场, 提示词, 指令, or 番外指令集 describe the material, not its subject. Never use them as generic buckets. ' +
-    'If there is no useful content-based grouping, leave the folder unset. ';
+  return 'Use subfolders as categories for browsing. Opening a subfolder takes an extra click; entries and series outside subfolders are visible at the group level. ' +
+    'Use one clear classification criterion within each subfolder that fits its entries, such as AU what-if branches, serious analysis, or slice-of-life extras set in the same world. ' +
+    'Classify by content, not by filename or prompt format. Do not use generic format labels like 番外, 小剧场, 提示词, or 指令 as categories. ' +
+    'Do not suggest a subfolder that merely duplicates a series, whether or not the names match. Keep the series at the top level if the folder would only add an extra click. ' +
+    'If no subfolder clearly fits, leave the entry outside subfolders. ';
 }
 
 function batchStageAiNewFolderRule() {
   return `Use newFolder for a specific new subfolder in the current group, or omit it or use null if none fits. ` +
     `Return one plain leaf name (at most ${BATCH_STAGE_AI_FOLDER_NAME_LIMIT} UTF-16 units), without wrappers, paths, or markup. ` +
     'Prefer a fitting existing folderId from the offered folders; propose a new name only when no offered folder fits. ' +
+    'When the entries support several distinct, useful categories, propose multiple subfolders. ' +
     'Use the same name for entries that belong together; do not create one subfolder per entry. ';
 }
 
@@ -362,9 +365,9 @@ function batchStageAiNewSeriesName(value) {
 }
 
 function batchStageAiSeriesRule() {
-  return 'Series must reflect the actual story content: a shared plot, premise, setting, recurring scenario, or a specific theme. ' +
-    'Do not classify by the file name, prompt format, or boilerplate words like 番外, 提示词, and 指令. ' +
-    'Never use generic format labels or catch-alls such as 番外小剧场, 小剧场合集, 番外, or 其他. Leave the series unset when there is no meaningful fit. ';
+  return 'Use a series to group works that belong to the same series. It expands and collapses in the current list instead of opening a separate view. ' +
+    'Series membership and subfolder placement are separate. A series can appear inside a subfolder when the folder adds a distinct, useful category. ' +
+    'Base series membership on the works, not their file names or prompt format. Avoid generic names such as 番外, 小剧场合集, or 其他; leave the series unset if none fits. ';
 }
 
 function batchStageAiNewSeriesRule() {
