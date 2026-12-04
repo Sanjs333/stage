@@ -102,6 +102,7 @@ function renderGroup(v) {
       random: list.length > 0,
       reorder: !isU && list.length > 1,
       exportGroup: !isU,
+      seriesToggle: true,
       add: true,
       addId: "ms-btn-new-in-group",
     }),
@@ -257,7 +258,7 @@ function renderGroup(v) {
   } else if (sgMode) {
     bodyHtml += buildSubGroupSection(g, null);
   } else {
-    bodyHtml += _applyPagedRender(getGroupBodySeriesBlocks(filtered));
+    bodyHtml += renderPagedGroupBodyWithSeries(filtered);
   }
 
   $p.find("#ms-body").html(bodyHtml);
@@ -456,6 +457,7 @@ function renderSubGroup(v) {
       random: list.length > 0,
       reorder: list.length > 1,
       add: true,
+      seriesToggle: true,
       addId: "ms-btn-new-in-subgroup",
     }),
   );
@@ -496,7 +498,7 @@ function renderSubGroup(v) {
     bodyH +=
       '<div class="ms-empty"><i class="fa-solid fa-masks-theater"></i>暂无内容</div>';
   } else {
-    bodyH += _applyPagedRender(getGroupBodySeriesBlocks(filtered));
+    bodyH += renderPagedGroupBodyWithSeries(filtered);
   }
   $p.find("#ms-body").html(bodyH);
   var _sgHasFilter = !!(
@@ -516,8 +518,8 @@ function renderSubGroup(v) {
         : `<span>${_sgCntText}</span><div class="ms-footer-btns">${buildLibraryOrganizeFooterAction()}${
             sg
               ? '<a data-action="subgroup-settings"><i class="fa-solid fa-gear"></i> 文件夹设置</a>'
-              : '<a data-action="group-subgroups"><i class="fa-solid fa-folder-open"></i> 管理文件夹</a>'
-          }</div>`,
+              : ""
+          }<a data-action="group-subgroups" title="管理文件夹"><i class="fa-solid fa-folder-open"></i> 管理文件夹</a></div>`,
     )
     .show();
   bindAllEvents();

@@ -1796,12 +1796,8 @@ function renderLostChars() {
     if (!info) return;
     info.prompts.forEach(function (p) {
       p.character = targetKey;
-      if (p.usageByCharacter && p.usageByCharacter[lostKey] !== undefined) {
-        p.usageByCharacter[targetKey] =
-          (p.usageByCharacter[targetKey] || 0) + p.usageByCharacter[lostKey];
-        delete p.usageByCharacter[lostKey];
-      }
     });
+    data.prompts.forEach((p) => moveStageCharacterUsage(p, lostKey, targetKey));
     data.groups.forEach(function (g) {
       if (Array.isArray(g.charKeys)) {
         var i = g.charKeys.indexOf(lostKey);
@@ -1877,7 +1873,6 @@ function renderLostChars() {
     if (!info) return;
     info.prompts.forEach(function (p) {
       p.character = "";
-      p.usageByCharacter = {};
     });
     data.groups.forEach(function (g) {
       if (Array.isArray(g.charKeys)) {

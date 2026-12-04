@@ -1733,13 +1733,19 @@ function renderTagManage() {
   }
 }
 
+function getStageStatsLocation(groupId, subGroupId) {
+  const group = groupId ? getGroup(groupId) : null;
+  const folder = group && subGroupId ? getSubGroup(groupId, subGroupId) : null;
+  return [group?.name || "未分组", folder?.name].filter(Boolean).join(" / ");
+}
+
 function renderStats() {
   const $p = setupPage("使用统计");
 
   const totalPrompts = data.prompts.length;
   const totalGroups = data.groups.length;
   const totalTags = data.settings.definedTags.length;
-  const totalUsage = data.prompts.reduce((s, p) => s + (p.usageCount || 0), 0);
+  const totalUsage = data.prompts.reduce((s, p) => s + stageUsageCount(p.usageCount), 0);
   const starredCount = data.prompts.filter((p) => p.starred).length;
   const usedPrompts = data.prompts.filter((p) => p.usageCount > 0);
   const avgUsage =
@@ -1749,7 +1755,7 @@ function renderStats() {
       <div class="ms-stats-card"><span class="ms-stat-icon"><i class="fa-solid fa-masks-theater"></i></span><span class="ms-stat-value">${totalPrompts}</span><span class="ms-stat-label">总剧场数</span></div>
       <div class="ms-stats-card"><span class="ms-stat-icon">${STAGE_SEND_ICON}</span><span class="ms-stat-value">${totalUsage}</span><span class="ms-stat-label">总使用次数</span></div>
       <div class="ms-stats-card"><span class="ms-stat-icon"><i class="fa-solid fa-star"></i></span><span class="ms-stat-value">${starredCount}</span><span class="ms-stat-label">收藏数</span></div>
-      <div class="ms-stats-card"><span class="ms-stat-icon"><i class="fa-solid fa-chart-line"></i></span><span class="ms-stat-value">${avgUsage}</span><span class="ms-stat-label">平均使用次数</span></div>
+      <div class="ms-stats-card"><span class="ms-stat-icon"><i class="fa-solid fa-chart-line"></i></span><span class="ms-stat-value">${avgUsage}</span><span class="ms-stat-label">已用剧场平均</span></div>
     </div>`;
 
   var ck = data.settings.checkin || {};
@@ -1811,7 +1817,7 @@ function renderStats() {
   var heatMax = 0;
   var heatData = [];
   for (var hi = heatDays - 1; hi >= 0; hi--) {
-    var d = new Date(heatToday.getTime() - hi * 86400000);
+    var d = new Date(heatToday.getFullYear(), heatToday.getMonth(), heatToday.getDate() - hi);
     var ds =
       d.getFullYear() +
       "-" +
@@ -1914,9 +1920,8 @@ function renderStats() {
     html += "</div>";
   }
 
-  const topUsed = [...data.prompts]
-    .filter((p) => p.usageCount > 0)
-    .sort((a, b) => (b.usageCount || 0) - (a.usageCount || 0))
+  const topUsed = usedPrompts
+    .sort((a, b) => b.usageCount - a.usageCount || (b.lastUsedAt || 0) - (a.lastUsedAt || 0))
     .slice(0, 5);
   const maxUsage = topUsed.length > 0 ? topUsed[0].usageCount : 1;
 
@@ -1926,8 +1931,7 @@ function renderStats() {
       const posCls =
         i === 0 ? "gold" : i === 1 ? "silver" : i === 2 ? "bronze" : "normal";
       const barW = Math.max((p.usageCount / maxUsage) * 100, 5);
-      const g = p.groupId ? getGroup(p.groupId) : null;
-      const gLabel = g ? esc(g.name) : "未分组";
+      const gLabel = esc(getStageStatsLocation(p.groupId, p.subGroupId));
       html += `<div class="ms-stats-rank-item"><span class="ms-stats-rank-pos ${posCls}">${i + 1}</span><div class="ms-stats-rank-info"><div class="ms-stats-rank-name">${esc(p.title)}</div><div class="ms-stats-rank-meta">${gLabel}</div></div><div class="ms-stats-rank-bar-wrap"><div class="ms-stats-rank-bar" style="width:${barW}%;"></div></div><span class="ms-stats-rank-count">${p.usageCount}次</span></div>`;
     });
     html += `</div>`;
@@ -1935,23 +1939,21 @@ function renderStats() {
     html += `<div class="ms-stats-section">最常使用</div><div class="ms-stats-empty">还没有使用记录，快去发送一条剧场吧～</div>`;
   }
 
-  var allSeries = {};
+  const seriesUsage = new Map();
   data.prompts.forEach(function (p) {
-    if (p.series && p.series.trim()) {
-      var sn = p.series.trim();
-      allSeries[sn] = (allSeries[sn] || 0) + 1;
-    }
+    const name = typeof p.series === "string" ? p.series.trim() : "";
+    if (!name) return;
+    const groupId = p.groupId || null;
+    const subGroupId = groupId ? p.subGroupId || null : null;
+    const key = JSON.stringify([groupId, subGroupId, name]);
+    if (!seriesUsage.has(key)) seriesUsage.set(key, { name, groupId, subGroupId, count: 0 });
+    seriesUsage.get(key).count += stageUsageCount(p.usageCount);
   });
-  var seriesNames = Object.keys(allSeries);
-  if (seriesNames.length > 0) {
-    var topSeries = seriesNames
-      .map(function (n) {
-        return { name: n, count: allSeries[n] };
-      })
-      .sort(function (a, b) {
-        return b.count - a.count;
-      })
-      .slice(0, 5);
+  const topSeries = [...seriesUsage.values()]
+    .filter((s) => s.count > 0)
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 5);
+  if (topSeries.length > 0) {
     html +=
       '<div class="ms-stats-section">热门系列 TOP ' +
       topSeries.length +
@@ -1965,10 +1967,12 @@ function renderStats() {
         '">' +
         (i + 1) +
         '</span><div class="ms-stats-rank-info"><div class="ms-stats-rank-name"><i class="fa-solid fa-layer-group" style="color:var(--ms-accent);opacity:0.6;font-size:11px;margin-right:4px;"></i>' +
-        esc(s.name) +
+        esc(formatStageSeriesName(s.name)) +
+        '</div><div class="ms-stats-rank-meta">' +
+        esc(getStageStatsLocation(s.groupId, s.subGroupId)) +
         '</div></div><span class="ms-stats-rank-count">' +
         s.count +
-        " 条</span></div>";
+        " 次</span></div>";
     });
     html += "</div>";
   }
@@ -1977,38 +1981,38 @@ function renderStats() {
   if (_ipGroupsForStats.length > 0) {
     var cgUsage = _ipGroupsForStats
       .map(function (cg) {
-        var charsInCg = cg.charKeys || [];
+        var charsInCg = getIPGroupCharKeys(cg);
         var totalU = 0,
           totalE = 0;
         data.prompts.forEach(function (p) {
           if (p.usageByCharacter) {
             charsInCg.forEach(function (k) {
-              if (p.usageByCharacter[k]) totalU += p.usageByCharacter[k];
+              totalU += stageUsageCount(p.usageByCharacter[k]);
             });
           }
           if (p.character && charsInCg.indexOf(p.character) >= 0) totalE++;
         });
-        return { cg: cg, usage: totalU, exclusive: totalE };
+        return { cg: cg, usage: totalU, exclusive: totalE, characters: charsInCg.length };
       })
       .filter(function (it) {
-        return it.usage > 0 || it.exclusive > 0;
+        return it.usage > 0;
       })
       .sort(function (a, b) {
-        return b.usage + b.exclusive - (a.usage + a.exclusive);
+        return b.usage - a.usage;
       });
     if (cgUsage.length > 0) {
       var cgMax = Math.max.apply(
         null,
         cgUsage.map(function (it) {
-          return it.usage + it.exclusive;
+          return it.usage;
         }),
       );
       html +=
-        '<div class="ms-stats-section" style="margin-top:6px;">IP 排行</div><div class="ms-stats-rank">';
+        '<div class="ms-stats-section" style="margin-top:6px;">IP 使用排行</div><div class="ms-stats-rank">';
       cgUsage.slice(0, 5).forEach(function (it, i) {
         var posCls =
           i === 0 ? "gold" : i === 1 ? "silver" : i === 2 ? "bronze" : "normal";
-        var barW = Math.max(((it.usage + it.exclusive) / cgMax) * 100, 5);
+        var barW = Math.max((it.usage / cgMax) * 100, 5);
         var cgAvatarH = buildGroupAvatarHTML(it.cg, 24);
         html +=
           '<div class="ms-stats-rank-item"><span class="ms-stats-rank-pos ' +
@@ -2020,7 +2024,7 @@ function renderStats() {
           '<div class="ms-stats-rank-info"><div class="ms-stats-rank-name">' +
           esc(it.cg.name) +
           '</div><div class="ms-stats-rank-meta">' +
-          (it.cg.charKeys || []).length +
+          it.characters +
           " 角色 · " +
           it.exclusive +
           ' 专属</div></div><div class="ms-stats-rank-bar-wrap"><div class="ms-stats-rank-bar" style="width:' +
@@ -2035,7 +2039,7 @@ function renderStats() {
     }
   }
 
-  var charExclusive = {};
+  var charExclusive = Object.create(null);
   data.prompts.forEach(function (p) {
     if (p.character && p.character.trim()) {
       var n = p.character.trim();
@@ -2052,12 +2056,12 @@ function renderStats() {
     .slice(0, 4);
   if (topExclusive.length > 0 && topExclusive[0].count > 0) {
     var maxExc = topExclusive[0].count;
-    var charUsageForExc = {};
+    var charUsageForExc = Object.create(null);
     data.prompts.forEach(function (p) {
       if (p.usageByCharacter) {
         Object.keys(p.usageByCharacter).forEach(function (cn) {
           charUsageForExc[cn] =
-            (charUsageForExc[cn] || 0) + p.usageByCharacter[cn];
+            (charUsageForExc[cn] || 0) + stageUsageCount(p.usageByCharacter[cn]);
         });
       }
     });
@@ -2086,7 +2090,7 @@ function renderStats() {
         '<div class="ms-stats-rank-info"><div class="ms-stats-rank-name">' +
         esc(getCharDisplayName(c.name)) +
         '</div><div class="ms-stats-rank-meta">' +
-        (usedTotal > 0 ? "互动 " + usedTotal + " 次" : "尚未使用") +
+        (usedTotal > 0 ? "该角色使用 " + usedTotal + " 次" : "尚未使用") +
         '</div></div><div class="ms-stats-rank-bar-wrap"><div class="ms-stats-rank-bar" style="width:' +
         barW +
         '%;background:#b48cc8;"></div></div><span class="ms-stats-rank-count">' +
@@ -2192,7 +2196,7 @@ function renderStats() {
       _sgStats.length +
       " 个文件夹分区 · " +
       _sgTotal +
-      " 条剧场已按文件夹归类</div>";
+      " 条剧场在这些分组中（含未分类）</div>";
     }
   if (totalTags > 0 && totalPrompts > 0) {
     var tagStats = data.settings.definedTags
@@ -2267,7 +2271,7 @@ function renderStats() {
     funFacts.push("约 " + Math.round(totalChars / 500) + " 页 A4 纸");
   funFacts.push(
     '<i class="fa-solid fa-layer-group" style="margin-right:4px;color:var(--ms-accent);"></i>共有 <strong>' +
-      seriesNames.length +
+      seriesUsage.size +
       "</strong> 个系列",
   );
   if (unusedCount > 0)

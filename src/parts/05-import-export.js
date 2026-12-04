@@ -228,6 +228,7 @@ function executeImport(
     return (gid || "") + "|" + (sgid || "");
   }
   ip.forEach(function (p) {
+    normalizeStagePromptUsage(p);
     _rebindPromptChar(p, _importNameMap);
   });
   if (icgs && icgs.length > 0) {
@@ -1333,6 +1334,7 @@ function _applyPagedRender(blockHtmls, options) {
     blocks: blockHtmls,
     rendered: firstBatch,
     batchSize: batchSize,
+    seriesBlocks: options.seriesBlocks,
     _lastLoad: 0,
   };
   return (
@@ -1368,6 +1370,7 @@ function _loadMorePagedBlocks($body) {
   } else {
     $anchor.replaceWith(_buildPagedAnchor(ctx.rendered, ctx.blocks.length));
   }
+  return true;
 }
 
 function buildTransferSnapshot() {

@@ -968,12 +968,91 @@ function renderStageAiOrganizePreferenceFields(prefix, bodyExample, {
   preferencesExample = "例如：条目较多时按场景细分子文件夹；同系列标题采用「系列名｜场景」。",
   bodyHelp = "仅按此处要求改写正文。留空则保留原文。",
 } = {}) {
-  return `<div class="ms-field ms-bi-ai-notes"><label for="${prefix}-preferences">整理偏好（可选）</label>
-      <div class="ms-import-opt-desc" id="${prefix}-preferences-help">${esc(preferencesHelp)}</div>
-      <textarea id="${prefix}-preferences" class="ms-modal-textarea" rows="3" aria-describedby="${prefix}-preferences-help" placeholder="${escAttr(preferencesExample)}"></textarea></div>
-    <div class="ms-field ms-bi-ai-notes"><label for="${prefix}-notes">正文改写要求（可选）</label>
-      <div class="ms-import-opt-desc" id="${prefix}-notes-help">${esc(bodyHelp)}</div>
-      <textarea id="${prefix}-notes" class="ms-modal-textarea" rows="4" aria-describedby="${prefix}-notes-help" placeholder="${escAttr(bodyExample)}"></textarea></div>`;
+  const field = (kind, label, help, placeholder, rows) => {
+    const id = `${prefix}-${kind}`;
+    return `<div class="ms-field ms-bi-ai-notes">
+      <div class="ms-bi-ai-notes-head">
+        <label for="${id}">${label}<span>（可选）</span></label>
+        <div class="ms-bi-ai-notes-actions">
+          <button type="button" class="ms-md-btn ms-bi-ai-preset-trigger" data-ai-prompt-kind="${kind}" title="${label}提示词" aria-label="${label}提示词" aria-expanded="false" aria-controls="${id}-presets"><i class="fa-solid fa-bolt" aria-hidden="true"></i></button>
+          <button type="button" class="ms-md-btn ms-fs-edit-btn" data-fs-target="#${id}" data-fs-title="编辑${label}" title="全屏编辑" aria-label="全屏编辑${label}" aria-haspopup="dialog"><i class="fa-solid fa-up-right-and-down-left-from-center" aria-hidden="true"></i></button>
+        </div>
+      </div>
+      <div class="ms-import-opt-desc" id="${id}-help">${esc(help)}</div>
+      <div class="ms-bi-ai-prompt-input">
+        <div id="${id}-presets" class="ms-qp-popup ms-bi-ai-preset-popup" role="group" aria-label="${label}提示词" hidden>
+          <div class="ms-bi-ai-preset-chips"></div>
+          <button type="button" class="ms-qp-popup-manage" aria-haspopup="dialog"><i class="fa-solid fa-gear" aria-hidden="true"></i> 管理</button>
+        </div>
+        <textarea id="${id}" class="ms-modal-textarea" rows="${rows}" aria-describedby="${id}-help" placeholder="${escAttr(placeholder)}"></textarea>
+      </div>
+    </div>`;
+  };
+  return field("preferences", STAGE_AI_PROMPT_LABELS.preferences, preferencesHelp, preferencesExample, 3) +
+    field("notes", STAGE_AI_PROMPT_LABELS.notes, bodyHelp, bodyExample, 4);
+}
+
+function setStageAiPromptPopup($field, open) {
+  const $trigger = $field.find(".ms-bi-ai-preset-trigger");
+  $field.find(".ms-bi-ai-preset-popup").prop("hidden", !open);
+  $trigger.attr("aria-expanded", String(open));
+  return $trigger[0];
+}
+
+function dismissStageAiPromptPopup($modal) {
+  const $open = $modal.find(".ms-bi-ai-preset-popup:not([hidden])");
+  if (!$open.length) return false;
+  setStageAiPromptPopup($open.closest(".ms-bi-ai-notes"), false)?.focus({ preventScroll: true });
+  return true;
+}
+
+function bindStageAiOrganizeControls($modal, fitLayout) {
+  bindBatchStageAiTags($modal, fitLayout);
+  const refresh = ($field, kind) => $field.find(".ms-bi-ai-preset-chips").html(
+    renderQuickPhraseChips(getBatchAiPromptPresets(kind), { useTitles: true }),
+  );
+  $modal.on("click", ".ms-bi-ai-preset-trigger", function () {
+    const $field = $(this).closest(".ms-bi-ai-notes");
+    const open = this.getAttribute("aria-expanded") !== "true";
+    $modal.find(".ms-bi-ai-preset-popup:not([hidden])").each(function () {
+      setStageAiPromptPopup($(this).closest(".ms-bi-ai-notes"), false);
+    });
+    if (open) {
+      refresh($field, this.dataset.aiPromptKind);
+      setStageAiPromptPopup($field, true);
+    }
+    fitLayout?.();
+  });
+  $modal.on("click", ".ms-bi-ai-preset-popup .ms-qp-popup-manage", async function () {
+    const $field = $(this).closest(".ms-bi-ai-notes");
+    const kind = $field.find(".ms-bi-ai-preset-trigger")[0].dataset.aiPromptKind;
+    await openBatchAiPromptPresets(kind, $field.find("textarea").val());
+    if (this.isConnected) {
+      refresh($field, kind);
+      fitLayout?.();
+    }
+  });
+  $modal.on("click", ".ms-bi-ai-preset-popup .ms-qp-chip", async function () {
+    const $field = $(this).closest(".ms-bi-ai-notes");
+    const kind = $field.find(".ms-bi-ai-preset-trigger")[0].dataset.aiPromptKind;
+    const preset = getBatchAiPromptPresets(kind).find((entry) => entry.id === this.dataset.qpid);
+    if (!preset) return;
+    const $input = $field.find("textarea");
+    const draft = $input.val();
+    if (draft.trim() && draft !== preset.content) {
+      const field = STAGE_AI_PROMPT_LABELS[kind];
+      const ok = await msConfirm(`当前${field}已有内容，是否用「${preset.title}」替换？`, {
+        title: `替换${field}？`, okText: "替换并填入",
+      });
+      if (!ok) return;
+    }
+    const input = $input[0];
+    if (!input.isConnected || input.value !== draft) return;
+    if (draft !== preset.content) $input.val(preset.content).trigger("input").trigger("change");
+    setStageAiPromptPopup($field, false);
+    fitLayout?.();
+    input.focus({ preventScroll: true });
+  });
 }
 
 function readStageAiOrganizeInstructions($modal, prefix) {
@@ -1010,7 +1089,8 @@ function confirmBatchStageAi({recognize = false, offerPreview = false, batch, gr
       ${renderStageAiOrganizePreferenceFields("ms-batch-ai", "例如：去掉与剧场无关的编辑说明，保留剧情、角色设定和扮演指令。")}
       <div class="ms-import-opt-desc">同系列中内容不同但标题相同的条目，AI 可建议区分标题；改名先在预览中检查。</div>
       <div class="ms-import-opt-desc ms-bi-ai-error" id="ms-batch-recognize-error" role="alert"></div>`,
-    onShow: ($modal, _close, fitLayout) => bindBatchStageAiTags($modal, fitLayout),
+    onShow: ($modal, _close, fitLayout) => bindStageAiOrganizeControls($modal, fitLayout),
+    onEscape: dismissStageAiPromptPopup,
     buttons: [
       {text: offerPreview ? "直接预览" : "取消", value: null},
       {text: batch || offerPreview ? "开始整理" : recognize ? "开始识别" : "获取建议", primary: true, cls: "primary", action: ($modal) => {

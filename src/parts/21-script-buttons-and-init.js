@@ -104,7 +104,10 @@ async function init() {
 
   try {
     if (typeof eventOn === "function" && typeof tavern_events !== "undefined") {
+      if (tavern_events.MESSAGE_SENT) eventOn(tavern_events.MESSAGE_SENT, recordStageSentMessage);
       eventOn(tavern_events.CHAT_CHANGED, function () {
+        _inputAppendList = [];
+        _onGenerationCleanup?.();
         _avatarPathCache = {};
         _invalidateCharGroupCache();
         if (panelVisible) {
@@ -228,16 +231,7 @@ async function init() {
                 p.character = new_avatar;
                 changed = true;
               }
-              if (
-                p.usageByCharacter &&
-                p.usageByCharacter[old_avatar] !== undefined
-              ) {
-                p.usageByCharacter[new_avatar] =
-                  (p.usageByCharacter[new_avatar] || 0) +
-                  p.usageByCharacter[old_avatar];
-                delete p.usageByCharacter[old_avatar];
-                changed = true;
-              }
+              if (moveStageCharacterUsage(p, old_avatar, new_avatar)) changed = true;
             });
 
             data.groups.forEach(function (g) {
@@ -336,14 +330,12 @@ async function init() {
         tavern_events.GENERATION_AFTER_COMMANDS,
         async function (type, option, dry_run) {
           if (dry_run) return;
+          _stageInjectionUsage = null;
+          _currentStagePrompts = [];
 
-          if (_skipAllInjectForNextGeneration) {
-            _skipAllInjectForNextGeneration = false;
-            if (window._msInjectLockTimer) {
-              clearTimeout(window._msInjectLockTimer);
-              window._msInjectLockTimer = null;
-            }
-            _currentStagePrompts = [];
+          var draftSkipsInjection = skipInjectionForStageDraft(type, option);
+          if (_skipAllInjectForNextGeneration || draftSkipsInjection) {
+            _clearInjectLock();
             return;
           }
 
@@ -384,11 +376,7 @@ async function init() {
               if (rp) stagePrompts.push(rp);
             }
           }
-          _currentStagePrompts = [];
-          if (stagePrompts.length === 0) {
-            _currentStagePrompts = [];
-            return;
-          }
+          if (stagePrompts.length === 0) return;
 
           if (data.settings.stageInjectMode === "macro") {
             if (_macroInjectBusy) {
@@ -399,7 +387,6 @@ async function init() {
                   "检测到并发生成，本次已跳过小剧场宏注入，避免串台",
                 );
               }
-              _currentStagePrompts = [];
               return;
             }
             _macroInjectBusy = true;
@@ -418,8 +405,13 @@ async function init() {
 
           try {
             _currentStagePrompts = stagePrompts;
-            stagePrompts.forEach(markPromptUsed);
-            saveData();
+            _stageInjectionUsage = {
+              ids: stagePrompts.map((p) => p.id),
+              charKey: getCurrentCharKeySafe(),
+              signal: option?.signal,
+              texts: new Set(),
+              recorded: false,
+            };
             if (data.settings.stageInjectMode === "depth") {
               var allContent = substitudeMacros(
                 buildStageContent(stagePrompts),
@@ -436,9 +428,11 @@ async function init() {
                 ],
                 { once: true },
               );
+              rememberStageInjectionText(allContent);
               _macroInjectBusy = false;
             }
           } catch (err) {
+            _stageInjectionUsage = null;
             _currentStagePrompts = [];
             _macroInjectBusy = false;
             console.error("[小剧场] 注入失败", err);
@@ -446,7 +440,11 @@ async function init() {
         },
       );
 
+      if (tavern_events.GENERATE_AFTER_DATA) {
+        eventOn(tavern_events.GENERATE_AFTER_DATA, recordStageInjectionRequest);
+      }
       var _onGenerationCleanup = function () {
+        _stageInjectionUsage = null;
         _currentStagePrompts = [];
         _skipAllInjectForNextGeneration = false;
         _macroInjectBusy = false;
@@ -462,13 +460,11 @@ async function init() {
         updateInjectIndicator();
       };
       var _onGenerationEnded = function (message_id) {
-        var hadInjection = _currentStagePrompts.length > 0;
-        var wasSkipped = _skipAllInjectForNextGeneration;
+        var usedIds = _stageInjectionUsage?.recorded ? new Set(_stageInjectionUsage.ids) : null;
         _onGenerationCleanup();
         if (
           data.settings.clearStageAfterGeneration !== true ||
-          !hadInjection ||
-          wasSkipped
+          !usedIds
         ) {
           return;
         }
@@ -493,7 +489,9 @@ async function init() {
           Array.isArray(data.settings.stageSelectedIds) &&
           data.settings.stageSelectedIds.length > 0
         ) {
-          data.settings.stageSelectedIds = [];
+          var remainingIds = data.settings.stageSelectedIds.filter((id) => !usedIds.has(id));
+          if (remainingIds.length === data.settings.stageSelectedIds.length) return;
+          data.settings.stageSelectedIds = remainingIds;
           saveData();
           if (panelVisible) {
             try {
@@ -515,9 +513,9 @@ async function init() {
         if (_currentStagePrompts.length === 0) return "";
         if (data.settings.stageInjectMode !== "macro") return "";
         if (_currentStagePrompts.length === 1) {
-          return substitudeMacros(_currentStagePrompts[0].content || "");
+          return rememberStageInjectionText(substitudeMacros(_currentStagePrompts[0].content || ""));
         }
-        return substitudeMacros(buildStageContent(_currentStagePrompts));
+        return rememberStageInjectionText(substitudeMacros(buildStageContent(_currentStagePrompts)));
       });
       registerMacroLike(
         /\{\{stage_prompt\}\}/gi,
@@ -525,7 +523,7 @@ async function init() {
           if (!data.settings.stageInjectEnabled) return "";
           if (_currentStagePrompts.length === 0) return "";
           if (data.settings.stageInjectMode !== "macro") return "";
-          return substitudeMacros(buildStageContent(_currentStagePrompts));
+          return rememberStageInjectionText(substitudeMacros(buildStageContent(_currentStagePrompts)));
         },
       );
       registerMacroLike(/\{\{stage_title\}\}/gi, function (context, substring) {

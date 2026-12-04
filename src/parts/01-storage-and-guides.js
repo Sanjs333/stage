@@ -1,3 +1,55 @@
+function normalizeBatchAiPromptPresets(value) {
+  const source = stageIsObject(value) ? value : {};
+
+  function normalizeList(list) {
+    if (!Array.isArray(list)) return [];
+    const entries = [];
+    for (const entry of list) {
+      if (
+        !stageIsObject(entry) ||
+        typeof entry.content !== "string" ||
+        !entry.content.trim()
+      ) {
+        continue;
+      }
+      entries.push({
+        id: typeof entry.id === "string" ? entry.id.trim() : "",
+        title: (typeof entry.title === "string" && entry.title.trim()) || "未命名",
+        content: entry.content,
+      });
+    }
+
+    // Reserve existing IDs before repairing missing ones and duplicates.
+    const reservedIds = new Set(entries.map((entry) => entry.id));
+    const seenIds = new Set();
+    let nextId = 1;
+    for (const entry of entries) {
+      if (!entry.id || seenIds.has(entry.id)) {
+        do {
+          entry.id = "preset-" + nextId++;
+        } while (reservedIds.has(entry.id));
+      }
+      seenIds.add(entry.id);
+    }
+    return entries;
+  }
+
+  return {
+    preferences: normalizeList(source.preferences),
+    notes: normalizeList(source.notes),
+  };
+}
+
+// The arrays are live for the current dataset; callers save edits with saveData().
+function getBatchAiPromptPresets(kind) {
+  if (kind !== "preferences" && kind !== "notes") return [];
+  const presets = (data.settings.batchAiPromptPresets ??= {
+    preferences: [],
+    notes: [],
+  });
+  return presets[kind];
+}
+
 function loadData(stored) {
   try {
     if (data.settings.uiFontSize === undefined) data.settings.uiFontSize = 14;
@@ -15,6 +67,10 @@ function loadData(stored) {
         ? stored.subscriptions
         : [];
       data.settings = { ...data.settings, ...(stored.settings || {}) };
+      // A snapshot without presets must not inherit them from the previous dataset.
+      data.settings.batchAiPromptPresets = normalizeBatchAiPromptPresets(
+        stored.settings?.batchAiPromptPresets,
+      );
       if (data.settings.autoCheckInterval === undefined)
         data.settings.autoCheckInterval = 6;
       if (data.settings.historyWarnEnabled === undefined)
@@ -239,11 +295,7 @@ function loadData(stored) {
           maxStreak: 0,
           totalDays: 0,
         };
-      if (
-        !data.settings.dailyUsage ||
-        typeof data.settings.dailyUsage !== "object"
-      )
-        data.settings.dailyUsage = {};
+      data.settings.dailyUsage = normalizeStageUsageMap(data.settings.dailyUsage);
       data.prompts.forEach((p) => {
         if (!Array.isArray(p.tags)) p.tags = [];
         if (p.author === undefined) p.author = "";
@@ -252,12 +304,10 @@ function loadData(stored) {
         if (p.character === undefined) p.character = "";
         if (typeof p.character !== "string")
           p.character = String(p.character || "");
-        if (!p.usageByCharacter || typeof p.usageByCharacter !== "object")
-          p.usageByCharacter = {};
+        normalizeStagePromptUsage(p);
         if (p.sourceId === undefined) p.sourceId = null;
         if (p.subGroupId === undefined) p.subGroupId = null;
         if (!p.fingerprint) p.fingerprint = contentFingerprint(p);
-        if (p.usageCount === undefined) p.usageCount = 0;
         if (p.updatedAt === undefined) p.updatedAt = p.createdAt || null;
         if (p.series === undefined || p.series === null) p.series = "";
         if (typeof p.series !== "string") p.series = String(p.series);
@@ -721,17 +771,64 @@ function createBuiltinGuide() {
   saveData();
 }
 
-function markPromptUsed(p) {
-  if (!p) return;
-  p.lastUsedAt = Date.now();
-  p.usageCount = (p.usageCount || 0) + 1;
-  var _curCh = getCurrentCharKeySafe();
-  if (_curCh) {
-    if (!p.usageByCharacter) p.usageByCharacter = {};
-    p.usageByCharacter[_curCh] = (p.usageByCharacter[_curCh] || 0) + 1;
+function stageUsageCount(value) {
+  const count = typeof value === "number" || typeof value === "string" ? Number(value) : 0;
+  return Number.isFinite(count) && count > 0
+    ? Math.min(Math.floor(count), Number.MAX_SAFE_INTEGER)
+    : 0;
+}
+
+function normalizeStageUsageMap(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return Object.create(null);
+  const result = Object.create(null);
+  for (const [key, raw] of Object.entries(value)) {
+    const count = stageUsageCount(raw);
+    if (count > 0) result[key] = count;
   }
+  return result;
+}
+
+function normalizeStagePromptUsage(p) {
+  p.usageCount = stageUsageCount(p.usageCount);
+  p.lastUsedAt = stageUsageCount(p.lastUsedAt) || null;
+  p.usageByCharacter = normalizeStageUsageMap(p.usageByCharacter);
+}
+
+function moveStageCharacterUsage(p, oldKey, newKey) {
+  const uses = p.usageByCharacter;
+  if (!uses || oldKey === newKey || !Object.hasOwn(uses, oldKey)) return false;
+  const normalized = normalizeStageUsageMap(uses);
+  const count = stageUsageCount((normalized[newKey] || 0) + (normalized[oldKey] || 0));
+  if (count) normalized[newKey] = count;
+  delete normalized[oldKey];
+  p.usageByCharacter = normalized;
+  return true;
+}
+
+function recordStagePromptUses(ids, charKey) {
+  const now = Date.now();
+  let count = 0;
+  for (const id of new Set(ids)) {
+    const p = getPrompt(id);
+    if (!p) continue;
+    p.lastUsedAt = now;
+    p.usageCount = stageUsageCount(stageUsageCount(p.usageCount) + 1);
+    if (charKey) {
+      if (!p.usageByCharacter) p.usageByCharacter = Object.create(null);
+      const previous = Object.hasOwn(p.usageByCharacter, charKey) ? p.usageByCharacter[charKey] : 0;
+      Object.defineProperty(p.usageByCharacter, charKey, {
+        configurable: true,
+        enumerable: true,
+        writable: true,
+        value: stageUsageCount(stageUsageCount(previous) + 1),
+      });
+    }
+    count++;
+  }
+  if (!count) return;
+  recordDailyUsage(count);
   checkinToday();
-  recordDailyUsage();
+  saveData();
 }
 
 var _draftSaveTimer = null;
@@ -1186,7 +1283,7 @@ function checkinToday() {
   saveData();
 }
 
-function recordDailyUsage() {
+function recordDailyUsage(count) {
   var today = new Date();
   var todayStr =
     today.getFullYear() +
@@ -1196,7 +1293,7 @@ function recordDailyUsage() {
     String(today.getDate()).padStart(2, "0");
   if (!data.settings.dailyUsage) data.settings.dailyUsage = {};
   data.settings.dailyUsage[todayStr] =
-    (data.settings.dailyUsage[todayStr] || 0) + 1;
+    stageUsageCount(stageUsageCount(data.settings.dailyUsage[todayStr]) + count);
   var keys = Object.keys(data.settings.dailyUsage);
   if (keys.length > 100) {
     var cutoff = Date.now() - 180 * 86400000;

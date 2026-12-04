@@ -102,9 +102,11 @@ function renderView() {
   if ($p.find("#ms-footer").css("display") === "block")
     $p.find("#ms-footer").css("display", "flex");
   var $scrollBody = $p.find("#ms-body");
+  var hasSeriesToggle = $p.find("#ms-btn-toggle-series").length > 0;
   if (v._expandedSeries && v._expandedSeries.length) {
     v._expandedSeries.forEach(function (sid) {
       var $sb = $p.find("#" + sid);
+      if (hasSeriesToggle && $sb.prev("[data-series-id]").length) return;
       if ($sb.length) {
         $sb.addClass("open");
         var $arrow = $sb.prev(".ms-series-header").find(".ms-series-arrow");
@@ -118,6 +120,7 @@ function renderView() {
       $p.find(".ms-series-arrow").css("transition", "");
     });
   }
+  if (hasSeriesToggle) restoreStageSeriesFold($p);
   if (v._filterPanelOpen) {
     injectFilterPanel($p);
   }
@@ -668,6 +671,8 @@ function buildToolbar(opts) {
     html += `<button class="ms-tbtn ${selectMode ? "active" : ""}" id="ms-btn-select" title="多选"><i class="fa-solid fa-check-double"></i></button>`;
   if (opts.sort)
     html += `<button class="ms-tbtn" id="ms-btn-sort" title="排序"><i class="fa-solid fa-arrow-down-short-wide"></i></button>`;
+  if (opts.seriesToggle)
+    html += `<button type="button" class="ms-tbtn" id="ms-btn-toggle-series" aria-controls="ms-body" hidden><i class="fa-solid fa-square-plus" aria-hidden="true"></i></button>`;
   if (opts.random && !selectMode)
     html += `<button class="ms-tbtn" id="ms-btn-random" title="随机抽取"><i class="fa-solid fa-dice"></i></button>`;
   if (opts.reorder)
@@ -1053,7 +1058,75 @@ function renderPromptCards(list, showGroupLabel) {
   return getPromptCardBlocks(list, showGroupLabel).join("");
 }
 
-function getGroupBodySeriesBlocks(list) {
+function getStageSeriesFoldBodies($p) {
+  return $p.find("#ms-body .ms-series-header[data-series-id] + .ms-series-body");
+}
+
+function getStageSeriesFoldKey(body) {
+  // A series name can occur in more than one character section.
+  return body.parentElement.parentElement.id + ":" + body.id;
+}
+
+function setStageSeriesFold(body, open) {
+  $(body)
+    .toggleClass("open", open)
+    .prev()
+    .find(".ms-series-arrow")
+    .toggleClass("open", open);
+}
+
+function updateStageSeriesToggle($p, toggleAll = false) {
+  const $button = $p.find("#ms-btn-toggle-series");
+  if (!$button.length) return;
+  const $series = getStageSeriesFoldBodies($p);
+  const pending =
+    _pagedCtx?.seriesBlocks?.filter(({ index }) => index >= _pagedCtx.rendered) || [];
+  const hasSeries = $series.length > 0 || pending.length > 0;
+  $button.prop("hidden", !hasSeries);
+  if (!hasSeries) return;
+
+  const v = currentView();
+  let allOpen =
+    !$series.not(".open").length &&
+    pending.every(({ id, open }) => v._seriesFold?.get("ms-body:" + id) ?? open);
+  if (toggleAll) {
+    allOpen = !allOpen;
+    const states = (v._seriesFold ??= new Map());
+    $series.each(function () {
+      setStageSeriesFold(this, allOpen);
+      states.set(getStageSeriesFoldKey(this), allOpen);
+    });
+    pending.forEach(({ id }) => states.set("ms-body:" + id, allOpen));
+    $p.find("#ms-body").trigger("scroll");
+  }
+  const label = allOpen ? "收起全部系列" : "展开全部系列";
+  $button
+    .attr({ title: label, "aria-label": label })
+    .find("i")
+    .toggleClass("fa-square-minus", allOpen)
+    .toggleClass("fa-square-plus", !allOpen);
+}
+
+function restoreStageSeriesFold($p) {
+  if (!$p.find("#ms-btn-toggle-series").length) return;
+  const states = currentView()._seriesFold;
+  if (states?.size) {
+    getStageSeriesFoldBodies($p).each(function () {
+      const open = states.get(getStageSeriesFoldKey(this));
+      if (open !== undefined) setStageSeriesFold(this, open);
+    });
+  }
+  updateStageSeriesToggle($p);
+}
+
+function renderPagedGroupBodyWithSeries(list) {
+  const seriesBlocks = [];
+  return _applyPagedRender(getGroupBodySeriesBlocks(list, seriesBlocks), {
+    seriesBlocks,
+  });
+}
+
+function getGroupBodySeriesBlocks(list, seriesBlocks) {
   if (searchQuery) return getPromptCardBlocks(list, true);
   var rendered = new Set();
   var blocks = [];
@@ -1111,6 +1184,8 @@ function getGroupBodySeriesBlocks(list) {
           seriesItems.some(function (si) {
             return (data.settings.stageSelectedIds || []).indexOf(si.id) >= 0;
           });
+        if (seriesBlocks)
+          seriesBlocks.push({ index: blocks.length, id: sid, open: false });
         blocks.push(
           '<div class="ms-series-group' +
             (_seriesHasStage ? " ms-stage-injecting" : "") +
@@ -1175,6 +1250,8 @@ function getGroupBodySeriesBlocks(list) {
             }
             var _singleHasStage =
               (data.settings.stageSelectedIds || []).indexOf(p.id) >= 0;
+            if (seriesBlocks)
+              seriesBlocks.push({ index: blocks.length, id: sid2, open: true });
             blocks.push(
               '<div class="ms-series-group' +
                 (_singleHasStage ? " ms-stage-injecting" : "") +

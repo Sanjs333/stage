@@ -50,6 +50,7 @@ function bindAllEvents() {
     navigateTo({ name: "edit", promptId: null, defaultGroupId: null }),
   );
   $toolbar.on("click.ms", "#ms-btn-sort", () => showSortDropdown($p));
+  $toolbar.on("click.ms", "#ms-btn-toggle-series", () => updateStageSeriesToggle($p, true));
   $toolbar.on("click.ms", "#ms-btn-random", () => doRandomPick());
   $toolbar.on("click.ms", "#ms-btn-range", () => {
     rangeSelectMode = !rangeSelectMode;
@@ -461,10 +462,16 @@ function bindAllEvents() {
   });
   $body.on("click.ms", ".ms-series-header", function (e) {
     if ($(e.target).closest(".ms-series-check").length) return;
-    var sid = $(this).data("series-id");
-    if (!sid) return;
-    $(this).find(".ms-series-arrow").toggleClass("open");
-    $p.find("#" + sid).toggleClass("open");
+    if (!this.hasAttribute("data-series-id")) return;
+    const $series = $(this).next(".ms-series-body");
+    if (!$series.length) return;
+    const open = !$series.hasClass("open");
+    setStageSeriesFold($series[0], open);
+    if ($toolbar.find("#ms-btn-toggle-series").length) {
+      const v = currentView();
+      (v._seriesFold ??= new Map()).set(getStageSeriesFoldKey($series[0]), open);
+      updateStageSeriesToggle($p);
+    }
   });
   $body.on("pointerdown.ms", ".ms-series-check", function (e) {
     if (!selectMode || !rangeSelectMode) return;
@@ -774,7 +781,7 @@ function bindAllEvents() {
       var distToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
       if (distToBottom > 150) $btnBottom.addClass("visible");
       else $btnBottom.removeClass("visible");
-      _loadMorePagedBlocks($body);
+      if (_loadMorePagedBlocks($body)) restoreStageSeriesFold($p);
     });
   });
   $p.off("click.ms-scroll-top").on(

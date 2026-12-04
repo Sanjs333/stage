@@ -1928,22 +1928,7 @@ function renderEdit(v, draftMode = null) {
       }
       $(this).addClass("active");
       var popupHtml = '<div id="ms-qp-popup" class="ms-qp-popup">';
-      if (data.quickPhrases.length === 0) {
-        popupHtml +=
-          '<span style="font-size:12px;color:var(--SmartThemeQuoteColor,#666);font-style:italic;">还没有快捷短语～</span>';
-      } else {
-        data.quickPhrases.forEach(function (qp) {
-          var label = qp.content.length <= 100 ? qp.content : qp.title;
-          popupHtml +=
-            '<button class="ms-qp-chip" data-qpid="' +
-            qp.id +
-            '" title="' +
-            esc(truncate(qp.content, 100)) +
-            '">' +
-            esc(truncate(label, 24)) +
-            "</button>";
-        });
-      }
+      popupHtml += renderQuickPhraseChips(data.quickPhrases);
       if (!draftMode) popupHtml +=
         '<a class="ms-qp-popup-manage" id="ms-qp-goto-manage"><i class="fa-solid fa-gear" style="margin-right:3px;"></i>管理</a>';
       popupHtml += "</div>";

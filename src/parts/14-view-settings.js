@@ -718,8 +718,9 @@ function renderSettingsData() {
     return p.history && p.history.length > 0;
   }).length;
   var usedCount = data.prompts.filter(function (p) {
-    return p.usageCount > 0 || p.lastUsedAt;
+    return p.usageCount > 0 || p.lastUsedAt || Object.keys(p.usageByCharacter || {}).length > 0;
   }).length;
+  var hasUsageStats = usedCount > 0 || Object.keys(data.settings.dailyUsage || {}).length > 0;
 
   var html = "";
   html += _msSetHead(
@@ -805,8 +806,8 @@ function renderSettingsData() {
     icon: "fa-arrow-rotate-left",
     title: "重置使用统计",
     desc:
-      usedCount > 0
-        ? usedCount + " 条剧场的使用次数与最近使用时间将归零"
+      hasUsageStats
+        ? "清除剧场使用次数、最近使用、角色使用记录和热力图；保留打卡"
         : "当前没有需要重置的记录",
     danger: true,
   });
@@ -855,23 +856,25 @@ function renderSettingsData() {
     });
   });
   $body.on("click.ms", "[data-set-act='reset-usage']", function () {
-    if (usedCount === 0) {
+    if (!hasUsageStats) {
       toast("info", "没有需要重置的记录");
       return;
     }
     msConfirm(
       "确定重置所有使用统计吗？\n\n" +
         usedCount +
-        " 条剧场的使用次数和最近使用时间将归零\n此操作不可撤销",
+        " 条剧场的使用次数、最近使用时间、角色使用记录及热力图将清除。打卡记录保留。\n此操作不可撤销",
       { title: "重置使用统计", dangerous: true, okText: "重置" },
     ).then(function (ok) {
       if (!ok) return;
       data.prompts.forEach(function (p) {
         p.usageCount = 0;
         p.lastUsedAt = null;
+        p.usageByCharacter = Object.create(null);
       });
+      data.settings.dailyUsage = Object.create(null);
       saveData();
-      toast("success", "已重置（" + usedCount + " 条）");
+      toast("success", "已重置使用统计");
       renderSettingsData();
     });
   });

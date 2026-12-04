@@ -3,13 +3,13 @@
 
 (function () {
   "use strict";
-const SCRIPT_BUILD_ID = "f13f430ae27039bf104aaeaa170948bb1daf4485e605216386e2b72793abb65a";
+const SCRIPT_BUILD_ID = "9fb1fad000928054b564e5b226a49af0ed029ffa2259c48caf0ce8ef5d4a2b8d";
 
 const STORAGE_KEY = "miniStage_data";
 const PANEL_ID = "mini-stage-panel";
 const STYLE_ID = "mini-stage-styles";
 const SUBGROUP_NONE = "_nosub";
-const SCRIPT_VERSION = "3.9.0";
+const SCRIPT_VERSION = "3.9.1.8";
 /*! Paper Plane (Solid), Font Awesome Free 6.7.2, copyright 2024 Fonticons, Inc. (https://fontawesome.com).
  * CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Inline sizing and accessibility attributes added; path unchanged. */
 const STAGE_SEND_ICON =
@@ -529,8 +529,10 @@ function watchStageOverlayLayout(panel, overlay, layout, content) {
 }
 
 function getTopStageDialog(panel) {
-  const dialogs = panel.querySelectorAll(":scope > .ms-modal-overlay > .ms-modal");
-  return dialogs[dialogs.length - 1] || panel.querySelector(":scope > .ms-fs-editor-overlay");
+  // Both overlays share a stacking level; the last opened layer owns the keyboard.
+  const layers = panel.querySelectorAll(":scope > .ms-modal-overlay, :scope > .ms-fs-editor-overlay");
+  const top = layers[layers.length - 1];
+  return top?.matches(".ms-modal-overlay") ? top.firstElementChild : top || null;
 }
 
 function canFocusStageControl(el) {
@@ -745,7 +747,7 @@ function showModal(opts) {
       } else if (e.key === "Escape" || (closed && (e.key === "Enter" || e.key === "Tab"))) {
         e.preventDefault();
         e.stopImmediatePropagation();
-        if (e.key === "Escape" && !closed && !e.repeat)
+        if (e.key === "Escape" && !closed && !e.repeat && !opts.onEscape?.($overlay))
           close(opts.cancelValue !== undefined ? opts.cancelValue : null);
       } else if (e.key === "Enter") {
         if (e.repeat) {
@@ -904,9 +906,7 @@ function showFullscreenEditor(opts) {
     '<div class="ms-fs-content-wrap">' +
     '<textarea class="ms-fs-textarea" id="' +
     taId +
-    '">' +
-    esc(originalValue) +
-    "</textarea>" +
+    '"></textarea>' +
     "</div>" +
     '<div class="ms-fs-footer-bar">' +
     '<div class="ms-char-count">' +
@@ -918,8 +918,9 @@ function showFullscreenEditor(opts) {
     "</div>";
   $p.append(overlayHtml);
   var $overlay = $p.find(".ms-fs-editor-overlay");
+  $overlay.toggleClass("ms-fs-ai-prompt", $sourceTa.closest(".ms-bi-ai-notes").length > 0);
   const overlay = $overlay[0];
-  var $ta = $overlay.find("#" + taId);
+  var $ta = $overlay.find("#" + taId).val(originalValue);
   var ta = $ta[0];
   ta.focus({ preventScroll: true });
   ta.setSelectionRange(originalValue.length, originalValue.length);
@@ -974,6 +975,10 @@ function showFullscreenEditor(opts) {
       getTopStageDialog(el) !== overlay || e.isComposing || e.keyCode === 229) return;
     if (e.key === "Tab") {
       keepStageDialogTab(e, overlay);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) closeOverlay();
     } else if ((e.ctrlKey || e.metaKey) && e.key === "s" && overlay.contains(e.target)) {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -2139,6 +2144,58 @@ function setupOutsideClickClose($p) {
   };
 }
 
+function normalizeBatchAiPromptPresets(value) {
+  const source = stageIsObject(value) ? value : {};
+
+  function normalizeList(list) {
+    if (!Array.isArray(list)) return [];
+    const entries = [];
+    for (const entry of list) {
+      if (
+        !stageIsObject(entry) ||
+        typeof entry.content !== "string" ||
+        !entry.content.trim()
+      ) {
+        continue;
+      }
+      entries.push({
+        id: typeof entry.id === "string" ? entry.id.trim() : "",
+        title: (typeof entry.title === "string" && entry.title.trim()) || "未命名",
+        content: entry.content,
+      });
+    }
+
+    // Reserve existing IDs before repairing missing ones and duplicates.
+    const reservedIds = new Set(entries.map((entry) => entry.id));
+    const seenIds = new Set();
+    let nextId = 1;
+    for (const entry of entries) {
+      if (!entry.id || seenIds.has(entry.id)) {
+        do {
+          entry.id = "preset-" + nextId++;
+        } while (reservedIds.has(entry.id));
+      }
+      seenIds.add(entry.id);
+    }
+    return entries;
+  }
+
+  return {
+    preferences: normalizeList(source.preferences),
+    notes: normalizeList(source.notes),
+  };
+}
+
+// The arrays are live for the current dataset; callers save edits with saveData().
+function getBatchAiPromptPresets(kind) {
+  if (kind !== "preferences" && kind !== "notes") return [];
+  const presets = (data.settings.batchAiPromptPresets ??= {
+    preferences: [],
+    notes: [],
+  });
+  return presets[kind];
+}
+
 function loadData(stored) {
   try {
     if (data.settings.uiFontSize === undefined) data.settings.uiFontSize = 14;
@@ -2156,6 +2213,10 @@ function loadData(stored) {
         ? stored.subscriptions
         : [];
       data.settings = { ...data.settings, ...(stored.settings || {}) };
+      // A snapshot without presets must not inherit them from the previous dataset.
+      data.settings.batchAiPromptPresets = normalizeBatchAiPromptPresets(
+        stored.settings?.batchAiPromptPresets,
+      );
       if (data.settings.autoCheckInterval === undefined)
         data.settings.autoCheckInterval = 6;
       if (data.settings.historyWarnEnabled === undefined)
@@ -2380,11 +2441,7 @@ function loadData(stored) {
           maxStreak: 0,
           totalDays: 0,
         };
-      if (
-        !data.settings.dailyUsage ||
-        typeof data.settings.dailyUsage !== "object"
-      )
-        data.settings.dailyUsage = {};
+      data.settings.dailyUsage = normalizeStageUsageMap(data.settings.dailyUsage);
       data.prompts.forEach((p) => {
         if (!Array.isArray(p.tags)) p.tags = [];
         if (p.author === undefined) p.author = "";
@@ -2393,12 +2450,10 @@ function loadData(stored) {
         if (p.character === undefined) p.character = "";
         if (typeof p.character !== "string")
           p.character = String(p.character || "");
-        if (!p.usageByCharacter || typeof p.usageByCharacter !== "object")
-          p.usageByCharacter = {};
+        normalizeStagePromptUsage(p);
         if (p.sourceId === undefined) p.sourceId = null;
         if (p.subGroupId === undefined) p.subGroupId = null;
         if (!p.fingerprint) p.fingerprint = contentFingerprint(p);
-        if (p.usageCount === undefined) p.usageCount = 0;
         if (p.updatedAt === undefined) p.updatedAt = p.createdAt || null;
         if (p.series === undefined || p.series === null) p.series = "";
         if (typeof p.series !== "string") p.series = String(p.series);
@@ -2862,17 +2917,64 @@ function createBuiltinGuide() {
   saveData();
 }
 
-function markPromptUsed(p) {
-  if (!p) return;
-  p.lastUsedAt = Date.now();
-  p.usageCount = (p.usageCount || 0) + 1;
-  var _curCh = getCurrentCharKeySafe();
-  if (_curCh) {
-    if (!p.usageByCharacter) p.usageByCharacter = {};
-    p.usageByCharacter[_curCh] = (p.usageByCharacter[_curCh] || 0) + 1;
+function stageUsageCount(value) {
+  const count = typeof value === "number" || typeof value === "string" ? Number(value) : 0;
+  return Number.isFinite(count) && count > 0
+    ? Math.min(Math.floor(count), Number.MAX_SAFE_INTEGER)
+    : 0;
+}
+
+function normalizeStageUsageMap(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return Object.create(null);
+  const result = Object.create(null);
+  for (const [key, raw] of Object.entries(value)) {
+    const count = stageUsageCount(raw);
+    if (count > 0) result[key] = count;
   }
+  return result;
+}
+
+function normalizeStagePromptUsage(p) {
+  p.usageCount = stageUsageCount(p.usageCount);
+  p.lastUsedAt = stageUsageCount(p.lastUsedAt) || null;
+  p.usageByCharacter = normalizeStageUsageMap(p.usageByCharacter);
+}
+
+function moveStageCharacterUsage(p, oldKey, newKey) {
+  const uses = p.usageByCharacter;
+  if (!uses || oldKey === newKey || !Object.hasOwn(uses, oldKey)) return false;
+  const normalized = normalizeStageUsageMap(uses);
+  const count = stageUsageCount((normalized[newKey] || 0) + (normalized[oldKey] || 0));
+  if (count) normalized[newKey] = count;
+  delete normalized[oldKey];
+  p.usageByCharacter = normalized;
+  return true;
+}
+
+function recordStagePromptUses(ids, charKey) {
+  const now = Date.now();
+  let count = 0;
+  for (const id of new Set(ids)) {
+    const p = getPrompt(id);
+    if (!p) continue;
+    p.lastUsedAt = now;
+    p.usageCount = stageUsageCount(stageUsageCount(p.usageCount) + 1);
+    if (charKey) {
+      if (!p.usageByCharacter) p.usageByCharacter = Object.create(null);
+      const previous = Object.hasOwn(p.usageByCharacter, charKey) ? p.usageByCharacter[charKey] : 0;
+      Object.defineProperty(p.usageByCharacter, charKey, {
+        configurable: true,
+        enumerable: true,
+        writable: true,
+        value: stageUsageCount(stageUsageCount(previous) + 1),
+      });
+    }
+    count++;
+  }
+  if (!count) return;
+  recordDailyUsage(count);
   checkinToday();
-  recordDailyUsage();
+  saveData();
 }
 
 var _draftSaveTimer = null;
@@ -3327,7 +3429,7 @@ function checkinToday() {
   saveData();
 }
 
-function recordDailyUsage() {
+function recordDailyUsage(count) {
   var today = new Date();
   var todayStr =
     today.getFullYear() +
@@ -3337,7 +3439,7 @@ function recordDailyUsage() {
     String(today.getDate()).padStart(2, "0");
   if (!data.settings.dailyUsage) data.settings.dailyUsage = {};
   data.settings.dailyUsage[todayStr] =
-    (data.settings.dailyUsage[todayStr] || 0) + 1;
+    stageUsageCount(stageUsageCount(data.settings.dailyUsage[todayStr]) + count);
   var keys = Object.keys(data.settings.dailyUsage);
   if (keys.length > 100) {
     var cutoff = Date.now() - 180 * 86400000;
@@ -5092,21 +5194,11 @@ function formatStageSeriesName(value) {
   function sendToInput(id) {
     const p = getPrompt(id);
     if (!p) return;
-    markPromptUsed(p);
-    saveData();
     try {
       const $ta = $("#send_textarea");
       if (!$ta.length) {
         toast("error", "找不到输入框");
         return;
-      }
-      var sids = data.settings.stageSelectedIds || [];
-      if (
-        data.settings.stageInjectEnabled &&
-        sids.length > 0 &&
-        sids.indexOf(id) >= 0
-      ) {
-        _setupInjectLock();
       }
       var ta = $ta[0];
       var oldVal = ta.value || "";
@@ -5118,11 +5210,12 @@ function formatStageSeriesName(value) {
           _inputAppendList = [];
         }
       }
+      const content = p.content.replace(/\r\n?/g, "\n");
       var insertText;
       var retroLabel = "";
       var retroOldContent = "";
       if (_inputAppendList.length === 0) {
-        insertText = p.content;
+        insertText = content;
       } else {
         var num = _inputAppendList.length + 1;
         var label = "【任务" + num + " | " + (p.title || "未命名") + "】\n";
@@ -5137,7 +5230,7 @@ function formatStageSeriesName(value) {
         } else {
           prefix = "\n\n";
         }
-        insertText = prefix + label + p.content;
+        insertText = prefix + label + content;
         if (_inputAppendList.length === 1) {
           var firstItem = _inputAppendList[0];
           var firstLabel =
@@ -5171,7 +5264,7 @@ function formatStageSeriesName(value) {
       $ta.val(newVal).trigger("input").trigger("focus");
       var newCursor = workingStart + insertText.length;
       ta.setSelectionRange(newCursor, newCursor);
-      _inputAppendList.push({ id: p.id, title: p.title, content: insertText });
+      _inputAppendList.push({ id: p.id, title: p.title, content: insertText, promptText: p.content });
     } catch (e) {
       toast("error", "操作失败");
     }
@@ -5180,43 +5273,143 @@ function formatStageSeriesName(value) {
   function sendAndGenerate(id) {
     const p = getPrompt(id);
     if (!p) return;
+    let directSend = null;
     try {
+      const message = substitudeMacros(p.content);
+      if (!stageUsageText(message)) return;
       if (typeof createChatMessages === "function") {
-        _setupInjectLock();
-
-        createChatMessages([
-          { role: "user", message: substitudeMacros(p.content) },
-        ])
+        directSend = { text: stageUsageText(message) };
+        _stageDirectSends.add(directSend);
+        const charKey = getCurrentCharKeySafe();
+        createChatMessages([{ role: "user", message }])
           .then(() => {
-            markPromptUsed(p);
-            saveData();
+            recordStagePromptUses([p.id], charKey);
             if (typeof triggerSlash === "function") {
-              triggerSlash("/trigger await=true").catch(function () {
-                _clearInjectLock();
-              });
+              _setupInjectLock();
+              triggerSlash("/trigger await=true").finally(_clearInjectLock).catch(() => {});
             }
             autoCollapsePanel();
           })
           .catch(() => {
             _clearInjectLock();
             toast("error", "发送失败");
-          });
+          })
+          .finally(() => _stageDirectSends.delete(directSend));
       } else {
         const $ta = $("#send_textarea");
-        if ($ta.length) {
-          _setupInjectLock();
-          markPromptUsed(p);
-          saveData();
-          $ta.val(substitudeMacros(p.content)).trigger("input");
-          setTimeout(() => {
-            $("#send_but").trigger("click");
-          }, 100);
-          autoCollapsePanel();
-        } else toast("error", "找不到输入框");
+        if (!$ta.length || !$("#send_but").length) {
+          toast("error", "找不到输入框或发送按钮");
+          return;
+        }
+        $ta.val(message).trigger("input");
+        const draft = [{
+          id: p.id, title: p.title, content: message, promptText: message, skipInjection: true,
+        }];
+        _inputAppendList = draft;
+        setTimeout(() => {
+          if (_inputAppendList !== draft || $ta.val() !== message) return;
+          $("#send_but").trigger("click");
+        }, 100);
+        autoCollapsePanel();
       }
     } catch (e) {
+      if (directSend) {
+        _stageDirectSends.delete(directSend);
+        _clearInjectLock();
+      }
       toast("error", "发送失败");
     }
+  }
+
+  const _stageDirectSends = new Set();
+  let _stageInjectionUsage = null;
+
+  function stageUsageText(value) {
+    return typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+  }
+
+  function recordStageSentMessage(messageId) {
+    if (!_inputAppendList.length || typeof getChatMessages !== "function") return;
+    let message;
+    try {
+      message = getChatMessages(messageId)?.[0];
+    } catch (e) {
+      return;
+    }
+    if (message?.role !== "user") return;
+    const sent = stageUsageText(message.message);
+    // Direct sends are recorded by their own successful createChatMessages call.
+    for (const direct of _stageDirectSends) {
+      if (direct.text === sent) return;
+    }
+    const matches = matchStageDraft(sent, true);
+    // A different send (e.g. a slash command) may leave the textarea draft intact.
+    if (matches.length || !matchStageDraft($("#send_textarea").val()).length) {
+      _inputAppendList = [];
+    }
+    recordStagePromptUses(matches.map(({ id }) => id), getCurrentCharKeySafe());
+  }
+
+  function matchStageDraft(value, sent = false) {
+    // The host expands character/persona names on send. Do not re-run arbitrary macros.
+    const host = sent && typeof SillyTavern !== "undefined" ? SillyTavern : null;
+    function draftText(text) {
+      if (typeof text !== "string" || !host) return stageUsageText(text);
+      return stageUsageText(text.replace(/\{\{(user|char)\}\}/gi, (macro, key) => {
+        return (key.toLowerCase() === "user" ? host.name1 : host.name2) || macro;
+      }));
+    }
+    const candidates = _inputAppendList.map((item) => ({
+      item,
+      text: draftText(item.promptText),
+      labeled: draftText(item.content),
+    })).filter(({ text }) => text).sort((a, b) => b.text.length - a.text.length);
+    let unmatched = stageUsageText(value);
+    const matches = [];
+    // Prefer the task label when identical bodies belong to distinct entries.
+    function match(candidate, text) {
+      const pos = unmatched.indexOf(text);
+      if (pos < 0) return false;
+      matches.push(candidate.item);
+      unmatched = unmatched.slice(0, pos) + "\0" + unmatched.slice(pos + text.length);
+      return true;
+    }
+    const remaining = candidates.filter((c) => c.labeled === c.text || !match(c, c.labeled));
+    remaining.forEach((c) => match(c, c.text));
+    return matches;
+  }
+
+  function skipInjectionForStageDraft(type, options) {
+    if (!_inputAppendList.length || options?.automatic_trigger || options?.depth ||
+        ![undefined, "normal", "continue"].includes(type)) return false;
+    // The host still has the draft when GENERATION_AFTER_COMMANDS fires.
+    _inputAppendList = matchStageDraft($("#send_textarea").val());
+    const selected = data.settings.stageSelectedIds || [];
+    return _inputAppendList.some((item) => item.skipInjection || selected.includes(item.id));
+  }
+
+  function rememberStageInjectionText(content) {
+    const text = stageUsageText(content);
+    if (text && _stageInjectionUsage && !_stageInjectionUsage.recorded) {
+      _stageInjectionUsage.texts.add(text);
+    }
+    return content;
+  }
+
+  function stageRequestText(value) {
+    if (Array.isArray(value)) return value.flatMap(stageRequestText);
+    if (typeof value === "string") return [stageUsageText(value)];
+    if (value && typeof value === "object") return stageRequestText(value.content ?? value.text);
+    return [];
+  }
+
+  function recordStageInjectionRequest(request, dryRun) {
+    const usage = _stageInjectionUsage;
+    if (dryRun || !usage || usage.recorded || usage.signal?.aborted || !usage.texts.size) return;
+    const requestText = stageRequestText(request?.prompt ?? request?.input ?? request);
+    if (![...usage.texts].some((text) => requestText.some((part) => part.includes(text)))) return;
+    usage.recorded = true;
+    recordStagePromptUses(usage.ids, usage.charKey);
   }
 
   var _renderMdCache = new Map();
@@ -5792,6 +5985,7 @@ function executeImport(
     return (gid || "") + "|" + (sgid || "");
   }
   ip.forEach(function (p) {
+    normalizeStagePromptUsage(p);
     _rebindPromptChar(p, _importNameMap);
   });
   if (icgs && icgs.length > 0) {
@@ -6897,6 +7091,7 @@ function _applyPagedRender(blockHtmls, options) {
     blocks: blockHtmls,
     rendered: firstBatch,
     batchSize: batchSize,
+    seriesBlocks: options.seriesBlocks,
     _lastLoad: 0,
   };
   return (
@@ -6932,6 +7127,7 @@ function _loadMorePagedBlocks($body) {
   } else {
     $anchor.replaceWith(_buildPagedAnchor(ctx.rendered, ctx.blocks.length));
   }
+  return true;
 }
 
 function buildTransferSnapshot() {
@@ -7515,6 +7711,7 @@ function getCSS() {
 .ms-qp-insert{margin-top:6px;padding:4px 10px;border:1px solid var(--SmartThemeBorderColor,#444);background:transparent;color:var(--SmartThemeBodyColor,#aaa);border-radius:6px;cursor:pointer;font-size:11px;font-family:inherit;}
 .ms-qp-insert:hover{background:rgba(255,255,255,0.06);}
 .ms-qp-popup{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;background:rgba(255,255,255,0.02);border:1px solid var(--SmartThemeBorderColor,#444);border-top:none;align-items:center;flex-shrink:0;max-height:120px;overflow-y:auto;}
+.ms-qp-popup-empty{font-size:12px;color:var(--SmartThemeQuoteColor,#666);font-style:italic;}
 .ms-qp-popup::-webkit-scrollbar{width:4px;}
 .ms-qp-popup::-webkit-scrollbar-thumb{background:var(--SmartThemeBorderColor,#444);border-radius:4px;}
 @media(max-width:768px){.ms-qp-chip{padding:3px 8px;font-size:11px;max-width:140px;}}
@@ -7523,6 +7720,22 @@ function getCSS() {
 .ms-qp-chip:active{transform:scale(0.95);}
 .ms-qp-popup-manage{font-size:11px;color:var(--SmartThemeQuoteColor,#777);cursor:pointer;margin-left:auto;white-space:nowrap;text-decoration:none;transition:color 0.15s;}
 .ms-qp-popup-manage:hover{color:var(--SmartThemeBodyColor,#ccc);}
+/* AI prompt presets reuse the quick-phrase disclosure rows inside a dialog. */
+.ms-toolbar.ms-ai-preset-toolbar{padding:4px 0 5px;justify-content:flex-end;}
+.ms-ai-preset-toolbar>[data-batch-preset-count]{margin-inline-end:auto;white-space:nowrap;}
+.ms-ai-preset-toolbar .ms-tbtn{padding:4px 8px;font-size:11px;}
+.ms-ai-preset-toolbar .ms-tbtn:focus-visible{outline:2px solid var(--ms-accent);outline-offset:1px;}
+.ms-ai-preset-list .ms-qp-item{border:0;}
+.ms-ai-preset-list .ms-qp-header{display:grid;grid-template-columns:minmax(0,1fr) 30px 30px;gap:3px;padding:5px 2px;cursor:default;}
+.ms-ai-preset-list :is(.ms-qp-header,.ms-tbtn,.ms-card-qbtn):hover{background:transparent;}
+.ms-ai-preset-list [aria-expanded="true"] .ms-qp-arrow,.ms-ai-preset-list button:hover .ms-qp-arrow{color:var(--ms-accent);}
+.ms-ai-preset-list [data-batch-preset-action="preview"]{display:flex;align-items:center;gap:5px;min-width:0;min-height:30px;padding:0 4px;border:0;text-align:start;}
+.ms-ai-preset-list .ms-qp-arrow{width:12px;}
+.ms-ai-preset-list .ms-qp-title{min-width:0;}
+.ms-ai-preset-list .ms-card-qbtn{width:30px;height:30px;font-size:11px;}
+.ms-ai-preset-list button:focus-visible{outline:2px solid var(--ms-accent);outline-offset:-1px;}
+.ms-ai-preset-list .ms-qp-body{margin:2px 6px 10px 23px;padding:0;white-space:pre-wrap;overflow:hidden;}
+.ms-ai-preset-list .ms-qp-body.open{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:6;}
 .ms-imp-preview{padding:8px 14px;background:rgba(255,255,255,0.02);border:1px solid var(--SmartThemeBorderColor,#333);border-radius:8px;margin:6px 0;}
 .ms-imp-preview-title{font-size:12px;font-weight:600;color:var(--SmartThemeBodyColor,#ccc);margin-bottom:6px;}
 .ms-imp-preview-list{font-size:11px;color:var(--SmartThemeQuoteColor,#999);line-height:1.6;}
@@ -7676,24 +7889,39 @@ function getCSS() {
 .ms-bi-review-tools>.ms-details{margin:0;}
 /* Shared options for library organize and batch import. */
 .ms-bi-recognize-options{margin-block:6px;}
-.ms-bi-recognize-options .ms-set-row{padding:4px 0;}
+.ms-bi-recognize-options .ms-set-row{padding:5px 0;border:0;}
 .ms-bi-recognize-options .ms-set-main{min-width:0;overflow-wrap:anywhere;}
 .ms-bi-recognize-options .ms-switch input:disabled+.ms-switch-slider{opacity:.46;cursor:default;}
 .ms-bi-recognize-options .ms-tbtn.ms-bi-ai-tag-disclosure{display:inline-flex;align-items:center;gap:5px;padding:4px 6px;border:0;border-radius:5px;font-size:11px;line-height:1.2;color:var(--SmartThemeQuoteColor,#888);}
 .ms-bi-ai-tag-disclosure i{font-size:9px;}
 .ms-bi-ai-tag-disclosure[aria-expanded="true"] i{transform:rotate(180deg);}
-.ms-bi-ai-tag-panel{margin:2px 0 5px;padding:6px 7px;border-radius:8px;background:color-mix(in srgb,var(--SmartThemeBodyColor,#ccc) 4%,transparent);}
+.ms-bi-ai-tag-panel{margin:2px 0 5px;}
 .ms-bi-ai-tag-tools{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:4px;margin-bottom:4px;}
 .ms-bi-ai-tag-tools .ms-tbtn{padding:2px 7px;font-size:10px;line-height:1.45;}
+.ms-bi-recognize-options :is(.ms-tbtn.ms-bi-ai-tag-disclosure,.ms-bi-ai-tag-tools .ms-tbtn):hover{background:transparent;color:var(--ms-accent);}
 .ms-tag-row.ms-bi-ai-tag-list{--ms-page-list-limit:min(120px,25dvh);align-content:flex-start;scrollbar-width:thin;padding:2px;}
 .ms-tag-toggle.ms-bi-ai-tag{position:relative;box-sizing:border-box;max-width:100%;margin:0;line-height:1.35;border-style:dashed;}
 .ms-bi-ai-tag span{min-width:0;overflow-wrap:anywhere;}
 .ms-bi-ai-tag i{visibility:hidden;font-size:8px;}
-.ms-bi-ai-tag:has(>input:checked){border-style:solid;border-color:rgba(var(--ms-accent-rgb),.42);background:rgba(var(--ms-accent-rgb),.12);color:var(--SmartThemeBodyColor,#ddd);}
+.ms-bi-ai-tag:has(>input:checked){border-style:solid;border-color:rgba(var(--ms-accent-rgb),.42);color:var(--SmartThemeBodyColor,#ddd);}
 .ms-bi-ai-tag:has(>input:checked) i{visibility:visible;color:var(--ms-accent);}
 #${PANEL_ID} .ms-bi-ai-tag>input[type="checkbox"]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;}
 .ms-bi-ai-tag:has(>input:focus-visible),.ms-bi-ai-tag-tools .ms-tbtn:focus-visible,.ms-bi-ai-tag-disclosure:focus-visible{outline:2px solid var(--ms-accent);outline-offset:-2px;}
 .ms-bi-ai-notes{margin-top:8px;}
+.ms-bi-ai-notes-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:3px 8px;}
+.ms-bi-ai-notes-head>label{color:var(--SmartThemeBodyColor,#ddd);font-weight:600;}
+.ms-bi-ai-notes-head>label>span{font-size:11px;font-weight:400;color:var(--SmartThemeQuoteColor,#888);white-space:nowrap;}
+.ms-bi-ai-notes-actions{display:flex;align-items:center;gap:4px;margin-inline-start:auto;}
+.ms-bi-ai-notes-head .ms-md-btn:hover{background:transparent;}
+.ms-bi-ai-notes-head .ms-md-btn[aria-expanded="true"]{color:var(--ms-accent);}
+.ms-bi-ai-notes-head .ms-md-btn:focus-visible{outline:2px solid var(--ms-accent);outline-offset:1px;}
+.ms-bi-ai-prompt-input{display:flex;flex-direction:column;min-width:0;}
+.ms-bi-ai-preset-popup.ms-qp-popup{flex-wrap:nowrap;align-items:flex-start;max-height:none;padding:2px 0 6px;overflow:visible;background:transparent;border:0;}
+.ms-bi-ai-preset-popup[hidden]{display:none;}
+.ms-bi-ai-preset-chips{display:flex;align-items:center;flex:1;min-width:0;min-height:26px;max-height:104px;overflow:auto;scrollbar-width:thin;flex-wrap:wrap;gap:5px;padding:1px 2px;}
+.ms-bi-ai-preset-chips .ms-qp-chip{max-width:min(200px,100%);background:transparent;}
+.ms-bi-ai-preset-popup .ms-qp-popup-manage{background:transparent;border:0;border-radius:4px;font-family:inherit;min-height:28px;padding:2px 5px;flex:none;}
+.ms-bi-ai-preset-popup :is(.ms-qp-chip,.ms-qp-popup-manage):focus-visible{outline:2px solid var(--ms-accent);outline-offset:-1px;}
 /* Leave room for all six rows plus padding and border on short viewports. */
 .ms-bi-ai-notes .ms-modal-textarea{margin-top:0;min-height:50px;max-height:max(30dvh,calc(6lh + 20px));}
 .ms-bi-ai-notes .ms-modal-textarea:focus-visible{outline:2px solid var(--ms-accent);outline-offset:2px;}
@@ -7873,11 +8101,13 @@ function getCSS() {
 .ms-find-count{font-size:11px;color:var(--SmartThemeQuoteColor,#888);white-space:nowrap;min-width:32px;text-align:center;flex-shrink:0;}
 .ms-find-count.no-match{color:var(--ms-danger);}
 #${PANEL_ID}.ms-fs-editor-mode{width:96vw!important;max-width:96vw!important;height:90vh!important;max-height:90vh!important;left:50%!important;top:5vh!important;right:auto!important;bottom:auto!important;transform:translateX(-50%)!important;zoom:1!important;}
-.ms-fs-editor-overlay{position:absolute;inset:0;background:var(--ms-popup-bg,var(--SmartThemeBlurTintColor,#1a1a2e));z-index:5005;display:flex;flex-direction:column;padding:8px 10px;gap:6px;background-image:var(--ms-panel-bg-image,none)!important;background-size:var(--ms-panel-bg-size,cover)!important;background-position:var(--ms-panel-bg-position,center)!important;background-repeat:var(--ms-panel-bg-repeat,no-repeat)!important;background-attachment:var(--ms-panel-bg-attachment,scroll)!important;}
+.ms-fs-editor-overlay{position:absolute;inset:0;background:var(--ms-popup-bg,var(--SmartThemeBlurTintColor,#1a1a2e));z-index:6000;display:flex;flex-direction:column;padding:8px 10px;gap:6px;background-image:var(--ms-panel-bg-image,none)!important;background-size:var(--ms-panel-bg-size,cover)!important;background-position:var(--ms-panel-bg-position,center)!important;background-repeat:var(--ms-panel-bg-repeat,no-repeat)!important;background-attachment:var(--ms-panel-bg-attachment,scroll)!important;}
 .ms-fs-editor-overlay .ms-fs-header-bar{display:flex;align-items:center;gap:8px;padding:2px 4px 6px;border-bottom:1px solid var(--SmartThemeBorderColor,#333);flex-shrink:0;}
 .ms-fs-editor-overlay .ms-fs-title-text{font-size:13px;font-weight:600;flex:1;color:var(--SmartThemeBodyColor,#ddd);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .ms-fs-editor-overlay .ms-fs-content-wrap{flex:1;display:flex;flex-direction:column;min-height:0;position:relative;}
 .ms-fs-editor-overlay .ms-fs-textarea{appearance:none!important;-webkit-appearance:none!important;flex:1;min-height:0;resize:none;padding:10px 12px;background-color:var(--ms-themed-input-bg,var(--SmartThemeBlurTintColor,#222))!important;background-image:none!important;border:var(--ms-themed-input-border,1px solid var(--SmartThemeBorderColor,#444))!important;border-top:none!important;border-radius:var(--ms-themed-input-radius,0 0 8px 8px)!important;box-shadow:var(--ms-themed-input-shadow,none)!important;color:var(--ms-themed-input-color,var(--SmartThemeBodyColor,#ccc))!important;font-size:13px;font-family:Consolas,"Courier New",monospace;line-height:1.6;outline:none;width:100%;box-sizing:border-box;}
+.ms-fs-editor-overlay.ms-fs-ai-prompt .ms-fs-header-bar{border:0;}
+.ms-fs-editor-overlay.ms-fs-ai-prompt .ms-fs-textarea{border:var(--ms-themed-input-border,1px solid var(--SmartThemeBorderColor,#444))!important;border-radius:var(--ms-themed-input-radius,8px)!important;}
 .ms-fs-editor-overlay .ms-fs-footer-bar{display:flex;align-items:center;gap:8px;padding:4px 0;flex-shrink:0;}
 .ms-fs-editor-overlay .ms-fs-footer-bar .ms-char-count{flex:1;text-align:left;padding:0;}
 @media(max-width:768px){#${PANEL_ID}.ms-fs-editor-mode{width:100vw!important;max-width:100vw!important;height:100dvh!important;max-height:100dvh!important;top:0!important;left:0!important;transform:none!important;border-radius:0!important;}}
@@ -8000,6 +8230,7 @@ function getCSS() {
 .ms-modal-icon.warning{background:rgba(196,140,40,0.15);color:#c47c20;}
 .ms-modal-icon.danger{background:rgba(var(--ms-danger-rgb),0.15);color:var(--ms-danger);}
 .ms-modal-icon.success{background:rgba(92,184,92,0.15);color:var(--ms-success);}
+.ms-modal:has(>.ms-modal-body>:is(.ms-bi-ai-notes,.ms-ai-preset-list)) .ms-modal-icon{width:auto;background:transparent;}
 .ms-modal-title{font-size:14px;font-weight:600;color:var(--SmartThemeBodyColor,#ddd);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .ms-modal-body{padding:6px 16px 14px;font-size:13px;color:var(--SmartThemeBodyColor,#ccc);line-height:1.6;overflow-y:auto;flex:1;min-height:0;scrollbar-width:none;-ms-overflow-style:none;}
 .ms-modal-body::-webkit-scrollbar{width:0;height:0;display:none;}
@@ -8307,9 +8538,11 @@ function renderView() {
   if ($p.find("#ms-footer").css("display") === "block")
     $p.find("#ms-footer").css("display", "flex");
   var $scrollBody = $p.find("#ms-body");
+  var hasSeriesToggle = $p.find("#ms-btn-toggle-series").length > 0;
   if (v._expandedSeries && v._expandedSeries.length) {
     v._expandedSeries.forEach(function (sid) {
       var $sb = $p.find("#" + sid);
+      if (hasSeriesToggle && $sb.prev("[data-series-id]").length) return;
       if ($sb.length) {
         $sb.addClass("open");
         var $arrow = $sb.prev(".ms-series-header").find(".ms-series-arrow");
@@ -8323,6 +8556,7 @@ function renderView() {
       $p.find(".ms-series-arrow").css("transition", "");
     });
   }
+  if (hasSeriesToggle) restoreStageSeriesFold($p);
   if (v._filterPanelOpen) {
     injectFilterPanel($p);
   }
@@ -8873,6 +9107,8 @@ function buildToolbar(opts) {
     html += `<button class="ms-tbtn ${selectMode ? "active" : ""}" id="ms-btn-select" title="多选"><i class="fa-solid fa-check-double"></i></button>`;
   if (opts.sort)
     html += `<button class="ms-tbtn" id="ms-btn-sort" title="排序"><i class="fa-solid fa-arrow-down-short-wide"></i></button>`;
+  if (opts.seriesToggle)
+    html += `<button type="button" class="ms-tbtn" id="ms-btn-toggle-series" aria-controls="ms-body" hidden><i class="fa-solid fa-square-plus" aria-hidden="true"></i></button>`;
   if (opts.random && !selectMode)
     html += `<button class="ms-tbtn" id="ms-btn-random" title="随机抽取"><i class="fa-solid fa-dice"></i></button>`;
   if (opts.reorder)
@@ -9258,7 +9494,75 @@ function renderPromptCards(list, showGroupLabel) {
   return getPromptCardBlocks(list, showGroupLabel).join("");
 }
 
-function getGroupBodySeriesBlocks(list) {
+function getStageSeriesFoldBodies($p) {
+  return $p.find("#ms-body .ms-series-header[data-series-id] + .ms-series-body");
+}
+
+function getStageSeriesFoldKey(body) {
+  // A series name can occur in more than one character section.
+  return body.parentElement.parentElement.id + ":" + body.id;
+}
+
+function setStageSeriesFold(body, open) {
+  $(body)
+    .toggleClass("open", open)
+    .prev()
+    .find(".ms-series-arrow")
+    .toggleClass("open", open);
+}
+
+function updateStageSeriesToggle($p, toggleAll = false) {
+  const $button = $p.find("#ms-btn-toggle-series");
+  if (!$button.length) return;
+  const $series = getStageSeriesFoldBodies($p);
+  const pending =
+    _pagedCtx?.seriesBlocks?.filter(({ index }) => index >= _pagedCtx.rendered) || [];
+  const hasSeries = $series.length > 0 || pending.length > 0;
+  $button.prop("hidden", !hasSeries);
+  if (!hasSeries) return;
+
+  const v = currentView();
+  let allOpen =
+    !$series.not(".open").length &&
+    pending.every(({ id, open }) => v._seriesFold?.get("ms-body:" + id) ?? open);
+  if (toggleAll) {
+    allOpen = !allOpen;
+    const states = (v._seriesFold ??= new Map());
+    $series.each(function () {
+      setStageSeriesFold(this, allOpen);
+      states.set(getStageSeriesFoldKey(this), allOpen);
+    });
+    pending.forEach(({ id }) => states.set("ms-body:" + id, allOpen));
+    $p.find("#ms-body").trigger("scroll");
+  }
+  const label = allOpen ? "收起全部系列" : "展开全部系列";
+  $button
+    .attr({ title: label, "aria-label": label })
+    .find("i")
+    .toggleClass("fa-square-minus", allOpen)
+    .toggleClass("fa-square-plus", !allOpen);
+}
+
+function restoreStageSeriesFold($p) {
+  if (!$p.find("#ms-btn-toggle-series").length) return;
+  const states = currentView()._seriesFold;
+  if (states?.size) {
+    getStageSeriesFoldBodies($p).each(function () {
+      const open = states.get(getStageSeriesFoldKey(this));
+      if (open !== undefined) setStageSeriesFold(this, open);
+    });
+  }
+  updateStageSeriesToggle($p);
+}
+
+function renderPagedGroupBodyWithSeries(list) {
+  const seriesBlocks = [];
+  return _applyPagedRender(getGroupBodySeriesBlocks(list, seriesBlocks), {
+    seriesBlocks,
+  });
+}
+
+function getGroupBodySeriesBlocks(list, seriesBlocks) {
   if (searchQuery) return getPromptCardBlocks(list, true);
   var rendered = new Set();
   var blocks = [];
@@ -9316,6 +9620,8 @@ function getGroupBodySeriesBlocks(list) {
           seriesItems.some(function (si) {
             return (data.settings.stageSelectedIds || []).indexOf(si.id) >= 0;
           });
+        if (seriesBlocks)
+          seriesBlocks.push({ index: blocks.length, id: sid, open: false });
         blocks.push(
           '<div class="ms-series-group' +
             (_seriesHasStage ? " ms-stage-injecting" : "") +
@@ -9380,6 +9686,8 @@ function getGroupBodySeriesBlocks(list) {
             }
             var _singleHasStage =
               (data.settings.stageSelectedIds || []).indexOf(p.id) >= 0;
+            if (seriesBlocks)
+              seriesBlocks.push({ index: blocks.length, id: sid2, open: true });
             blocks.push(
               '<div class="ms-series-group' +
                 (_singleHasStage ? " ms-stage-injecting" : "") +
@@ -10623,6 +10931,7 @@ function bindAllEvents() {
     navigateTo({ name: "edit", promptId: null, defaultGroupId: null }),
   );
   $toolbar.on("click.ms", "#ms-btn-sort", () => showSortDropdown($p));
+  $toolbar.on("click.ms", "#ms-btn-toggle-series", () => updateStageSeriesToggle($p, true));
   $toolbar.on("click.ms", "#ms-btn-random", () => doRandomPick());
   $toolbar.on("click.ms", "#ms-btn-range", () => {
     rangeSelectMode = !rangeSelectMode;
@@ -11034,10 +11343,16 @@ function bindAllEvents() {
   });
   $body.on("click.ms", ".ms-series-header", function (e) {
     if ($(e.target).closest(".ms-series-check").length) return;
-    var sid = $(this).data("series-id");
-    if (!sid) return;
-    $(this).find(".ms-series-arrow").toggleClass("open");
-    $p.find("#" + sid).toggleClass("open");
+    if (!this.hasAttribute("data-series-id")) return;
+    const $series = $(this).next(".ms-series-body");
+    if (!$series.length) return;
+    const open = !$series.hasClass("open");
+    setStageSeriesFold($series[0], open);
+    if ($toolbar.find("#ms-btn-toggle-series").length) {
+      const v = currentView();
+      (v._seriesFold ??= new Map()).set(getStageSeriesFoldKey($series[0]), open);
+      updateStageSeriesToggle($p);
+    }
   });
   $body.on("pointerdown.ms", ".ms-series-check", function (e) {
     if (!selectMode || !rangeSelectMode) return;
@@ -11347,7 +11662,7 @@ function bindAllEvents() {
       var distToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
       if (distToBottom > 150) $btnBottom.addClass("visible");
       else $btnBottom.removeClass("visible");
-      _loadMorePagedBlocks($body);
+      if (_loadMorePagedBlocks($body)) restoreStageSeriesFold($p);
     });
   });
   $p.off("click.ms-scroll-top").on(
@@ -11593,6 +11908,7 @@ function renderGroup(v) {
       random: list.length > 0,
       reorder: !isU && list.length > 1,
       exportGroup: !isU,
+      seriesToggle: true,
       add: true,
       addId: "ms-btn-new-in-group",
     }),
@@ -11748,7 +12064,7 @@ function renderGroup(v) {
   } else if (sgMode) {
     bodyHtml += buildSubGroupSection(g, null);
   } else {
-    bodyHtml += _applyPagedRender(getGroupBodySeriesBlocks(filtered));
+    bodyHtml += renderPagedGroupBodyWithSeries(filtered);
   }
 
   $p.find("#ms-body").html(bodyHtml);
@@ -11947,6 +12263,7 @@ function renderSubGroup(v) {
       random: list.length > 0,
       reorder: list.length > 1,
       add: true,
+      seriesToggle: true,
       addId: "ms-btn-new-in-subgroup",
     }),
   );
@@ -11987,7 +12304,7 @@ function renderSubGroup(v) {
     bodyH +=
       '<div class="ms-empty"><i class="fa-solid fa-masks-theater"></i>暂无内容</div>';
   } else {
-    bodyH += _applyPagedRender(getGroupBodySeriesBlocks(filtered));
+    bodyH += renderPagedGroupBodyWithSeries(filtered);
   }
   $p.find("#ms-body").html(bodyH);
   var _sgHasFilter = !!(
@@ -12007,8 +12324,8 @@ function renderSubGroup(v) {
         : `<span>${_sgCntText}</span><div class="ms-footer-btns">${buildLibraryOrganizeFooterAction()}${
             sg
               ? '<a data-action="subgroup-settings"><i class="fa-solid fa-gear"></i> 文件夹设置</a>'
-              : '<a data-action="group-subgroups"><i class="fa-solid fa-folder-open"></i> 管理文件夹</a>'
-          }</div>`,
+              : ""
+          }<a data-action="group-subgroups" title="管理文件夹"><i class="fa-solid fa-folder-open"></i> 管理文件夹</a></div>`,
     )
     .show();
   bindAllEvents();
@@ -14920,22 +15237,7 @@ function renderEdit(v, draftMode = null) {
       }
       $(this).addClass("active");
       var popupHtml = '<div id="ms-qp-popup" class="ms-qp-popup">';
-      if (data.quickPhrases.length === 0) {
-        popupHtml +=
-          '<span style="font-size:12px;color:var(--SmartThemeQuoteColor,#666);font-style:italic;">还没有快捷短语～</span>';
-      } else {
-        data.quickPhrases.forEach(function (qp) {
-          var label = qp.content.length <= 100 ? qp.content : qp.title;
-          popupHtml +=
-            '<button class="ms-qp-chip" data-qpid="' +
-            qp.id +
-            '" title="' +
-            esc(truncate(qp.content, 100)) +
-            '">' +
-            esc(truncate(label, 24)) +
-            "</button>";
-        });
-      }
+      popupHtml += renderQuickPhraseChips(data.quickPhrases);
       if (!draftMode) popupHtml +=
         '<a class="ms-qp-popup-manage" id="ms-qp-goto-manage"><i class="fa-solid fa-gear" style="margin-right:3px;"></i>管理</a>';
       popupHtml += "</div>";
@@ -15465,7 +15767,18 @@ function renderEdit(v, draftMode = null) {
   }
 }
 
-  function renderQuickPhrases(v) {
+  function renderQuickPhraseChips(phrases, { useTitles = false } = {}) {
+    if (!phrases.length) {
+      return `<span class="ms-qp-popup-empty">${useTitles ? "还没有提示词，点管理新建" : "还没有快捷短语～"}</span>`;
+    }
+    return phrases.map((phrase) => {
+      const label = useTitles || phrase.content.length > 100 ? phrase.title : phrase.content;
+      const info = useTitles ? `${phrase.title}：${truncate(phrase.content, 100)}` : truncate(phrase.content, 100);
+      return `<button type="button" class="ms-qp-chip" data-qpid="${escAttr(phrase.id)}" title="${escAttr(info)}">${esc(truncate(label, 24))}</button>`;
+    }).join("");
+  }
+
+﻿  function renderQuickPhrases(v) {
     const $p = $("#" + PANEL_ID);
     $p.find("#ms-title").text("快捷短语");
     $p.find("#ms-toolbar").html(
@@ -15572,6 +15885,147 @@ function renderEdit(v, draftMode = null) {
       saveData();
       toast("success", isNew ? "已创建" : "已保存");
       navigateBack();
+    });
+  }
+
+  const STAGE_AI_PROMPT_LABELS = { preferences: "整理偏好", notes: "正文改写要求" };
+
+  function openBatchAiPromptPresets(kind, currentText) {
+    const field = STAGE_AI_PROMPT_LABELS[kind];
+    const modalStyle = "width:min(480px,92%);min-width:0;";
+    const presets = () => getBatchAiPromptPresets(kind);
+    const empty = '<div class="ms-empty"><i class="fa-solid fa-bookmark" aria-hidden="true"></i>还没有提示词预设</div>';
+    const previewContent = (content) => truncate(content, 360);
+    const renderPreset = (preset) => {
+      const previewId = `ms-batch-preset-preview-${uid()}`;
+      return `<div class="ms-qp-item" data-batch-preset-id="${escAttr(preset.id)}">
+        <div class="ms-qp-header">
+          <button type="button" class="ms-tbtn" data-batch-preset-action="preview" aria-expanded="false" aria-controls="${previewId}" title="${escAttr(preset.title)}">
+            <i class="fa-solid fa-angle-right ms-qp-arrow" aria-hidden="true"></i><span class="ms-qp-title">${esc(preset.title)}</span>
+          </button>
+          <button type="button" class="ms-card-qbtn" data-batch-preset-action="edit" aria-label="编辑预设" title="编辑预设"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+          <button type="button" class="ms-card-qbtn" data-batch-preset-action="delete" aria-label="删除预设" title="删除预设"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+        </div>
+        <div class="ms-qp-body" id="${previewId}">${esc(previewContent(preset.content))}</div>
+      </div>`;
+    };
+
+    async function editPreset($overlay, preset, $row, initialContent = "") {
+      const editorId = `ms-batch-preset-edit-${uid()}`;
+      const titleId = `${editorId}-title`;
+      const contentId = `${editorId}-content`;
+      const expandLabel = `放大${field}预设内容`;
+      const id = preset?.id;
+      const values = await showModal({
+        title: `${preset ? "编辑" : "新建"}${field}预设`,
+        icon: preset ? "fa-pen" : "fa-plus",
+        modalStyle,
+        closeOnOverlay: false,
+        body: `<div class="ms-field">
+          <label for="${titleId}">标题</label>
+          <input type="text" id="${titleId}" value="${escAttr(preset?.title)}" placeholder="给预设起个名字">
+        </div>
+        <div class="ms-field ms-bi-ai-notes">
+          <div class="ms-bi-ai-notes-head">
+            <label for="${contentId}">内容</label>
+            <button type="button" class="ms-md-btn ms-fs-edit-btn" data-fs-target="#${contentId}" data-fs-title="编辑${field}预设内容" aria-label="${expandLabel}" title="${expandLabel}" aria-haspopup="dialog"><i class="fa-solid fa-up-right-and-down-left-from-center" aria-hidden="true"></i></button>
+          </div>
+          <textarea id="${contentId}" class="ms-modal-textarea" rows="6">${"\n" + esc(preset?.content ?? initialContent)}</textarea>
+        </div>`,
+        buttons: [
+          { text: "取消", value: null },
+          {
+            text: "保存", cls: "primary", primary: true,
+            action($editor) {
+              const title = $editor.find(`#${titleId}`).val().trim();
+              const content = $editor.find(`#${contentId}`).val();
+              if (!content.trim()) {
+                toast("warning", "预设内容不能为空");
+                $editor.find(`#${contentId}`).focus();
+                return false;
+              }
+              return { title: title || "未命名", content };
+            },
+          },
+        ],
+        enterSubmitSelector: `#${titleId}`,
+        onShow($editor) {
+          $editor.find(`#${titleId}`)[0].focus({ preventScroll: true });
+        },
+      });
+      if (!values) return;
+
+      if (preset) {
+        const current = presets().find((item) => item.id === id);
+        if (!current) return;
+        Object.assign(current, values);
+        $row.find(".ms-qp-title").text(values.title);
+        $row.find('[data-batch-preset-action="preview"]').attr("title", values.title);
+        $row.find(".ms-qp-body").text(previewContent(values.content));
+      } else {
+        const created = { id: uid(), ...values };
+        presets().push(created);
+        const $list = $overlay.find("[data-batch-preset-list]");
+        $list.children(".ms-empty").remove();
+        $list.append(renderPreset(created));
+      }
+      saveData();
+      toast("success", preset ? "已保存预设" : "已创建预设");
+    }
+
+    const updateCount = ($overlay) => $overlay.find("[data-batch-preset-count]").text(`${presets().length} 条提示词`);
+    return showModal({
+      title: `${field}预设`,
+      icon: "fa-bolt",
+      modalStyle,
+      body: `<div class="ms-toolbar ms-ai-preset-toolbar">
+          <span class="ms-import-opt-desc" data-batch-preset-count>${presets().length} 条提示词</span>
+          ${currentText.trim() ? '<button type="button" class="ms-tbtn" data-batch-preset-add="current">保存当前文本</button>' : ""}
+          <button type="button" class="ms-tbtn" data-batch-preset-add="new"><i class="fa-solid fa-plus" aria-hidden="true"></i> 新建预设</button>
+        </div>
+        <div class="ms-modal-list ms-ai-preset-list" data-batch-preset-list>${presets().map(renderPreset).join("") || empty}</div>`,
+      buttons: [{ text: "关闭", value: null }],
+      onShow($overlay) {
+        $overlay.on("click", "[data-batch-preset-add]", async function () {
+          await editPreset($overlay, null, null, this.dataset.batchPresetAdd === "current" ? currentText : "");
+          updateCount($overlay);
+        });
+        $overlay.on("click", "[data-batch-preset-action]", async function () {
+          const action = this.dataset.batchPresetAction;
+          const $row = $(this).closest("[data-batch-preset-id]");
+          if (action === "preview") {
+            const expanded = this.getAttribute("aria-expanded") !== "true";
+            this.setAttribute("aria-expanded", String(expanded));
+            $row.find(".ms-qp-body, .ms-qp-arrow").toggleClass("open", expanded);
+            return;
+          }
+
+          const preset = presets().find((item) => String(item.id) === $row[0].dataset.batchPresetId);
+          if (!preset) return;
+          if (action === "edit") {
+            await editPreset($overlay, preset, $row);
+          } else if (action === "delete") {
+            const ok = await msConfirm(`确定删除「${preset.title}」预设吗？`, {
+              title: "删除预设", dangerous: true, okText: "删除",
+            });
+            if (!ok) return;
+            const list = presets();
+            const index = list.findIndex((item) => item.id === preset.id);
+            if (index < 0) return;
+            list.splice(index, 1);
+            saveData();
+            const $neighbor = $row.next(".ms-qp-item").length ? $row.next() : $row.prev();
+            const $list = $row.parent();
+            $row.remove();
+            if (!list.length) $list.html(empty);
+            updateCount($overlay);
+            const nextFocus = $neighbor.find('[data-batch-preset-action="preview"]')[0] ||
+              $overlay.find('[data-batch-preset-add="new"]')[0];
+            nextFocus?.focus({ preventScroll: true });
+            toast("success", "已删除预设");
+          }
+        });
+      },
     });
   }
 
@@ -17310,13 +17764,19 @@ function renderTagManage() {
   }
 }
 
+function getStageStatsLocation(groupId, subGroupId) {
+  const group = groupId ? getGroup(groupId) : null;
+  const folder = group && subGroupId ? getSubGroup(groupId, subGroupId) : null;
+  return [group?.name || "未分组", folder?.name].filter(Boolean).join(" / ");
+}
+
 function renderStats() {
   const $p = setupPage("使用统计");
 
   const totalPrompts = data.prompts.length;
   const totalGroups = data.groups.length;
   const totalTags = data.settings.definedTags.length;
-  const totalUsage = data.prompts.reduce((s, p) => s + (p.usageCount || 0), 0);
+  const totalUsage = data.prompts.reduce((s, p) => s + stageUsageCount(p.usageCount), 0);
   const starredCount = data.prompts.filter((p) => p.starred).length;
   const usedPrompts = data.prompts.filter((p) => p.usageCount > 0);
   const avgUsage =
@@ -17326,7 +17786,7 @@ function renderStats() {
       <div class="ms-stats-card"><span class="ms-stat-icon"><i class="fa-solid fa-masks-theater"></i></span><span class="ms-stat-value">${totalPrompts}</span><span class="ms-stat-label">总剧场数</span></div>
       <div class="ms-stats-card"><span class="ms-stat-icon">${STAGE_SEND_ICON}</span><span class="ms-stat-value">${totalUsage}</span><span class="ms-stat-label">总使用次数</span></div>
       <div class="ms-stats-card"><span class="ms-stat-icon"><i class="fa-solid fa-star"></i></span><span class="ms-stat-value">${starredCount}</span><span class="ms-stat-label">收藏数</span></div>
-      <div class="ms-stats-card"><span class="ms-stat-icon"><i class="fa-solid fa-chart-line"></i></span><span class="ms-stat-value">${avgUsage}</span><span class="ms-stat-label">平均使用次数</span></div>
+      <div class="ms-stats-card"><span class="ms-stat-icon"><i class="fa-solid fa-chart-line"></i></span><span class="ms-stat-value">${avgUsage}</span><span class="ms-stat-label">已用剧场平均</span></div>
     </div>`;
 
   var ck = data.settings.checkin || {};
@@ -17388,7 +17848,7 @@ function renderStats() {
   var heatMax = 0;
   var heatData = [];
   for (var hi = heatDays - 1; hi >= 0; hi--) {
-    var d = new Date(heatToday.getTime() - hi * 86400000);
+    var d = new Date(heatToday.getFullYear(), heatToday.getMonth(), heatToday.getDate() - hi);
     var ds =
       d.getFullYear() +
       "-" +
@@ -17491,9 +17951,8 @@ function renderStats() {
     html += "</div>";
   }
 
-  const topUsed = [...data.prompts]
-    .filter((p) => p.usageCount > 0)
-    .sort((a, b) => (b.usageCount || 0) - (a.usageCount || 0))
+  const topUsed = usedPrompts
+    .sort((a, b) => b.usageCount - a.usageCount || (b.lastUsedAt || 0) - (a.lastUsedAt || 0))
     .slice(0, 5);
   const maxUsage = topUsed.length > 0 ? topUsed[0].usageCount : 1;
 
@@ -17503,8 +17962,7 @@ function renderStats() {
       const posCls =
         i === 0 ? "gold" : i === 1 ? "silver" : i === 2 ? "bronze" : "normal";
       const barW = Math.max((p.usageCount / maxUsage) * 100, 5);
-      const g = p.groupId ? getGroup(p.groupId) : null;
-      const gLabel = g ? esc(g.name) : "未分组";
+      const gLabel = esc(getStageStatsLocation(p.groupId, p.subGroupId));
       html += `<div class="ms-stats-rank-item"><span class="ms-stats-rank-pos ${posCls}">${i + 1}</span><div class="ms-stats-rank-info"><div class="ms-stats-rank-name">${esc(p.title)}</div><div class="ms-stats-rank-meta">${gLabel}</div></div><div class="ms-stats-rank-bar-wrap"><div class="ms-stats-rank-bar" style="width:${barW}%;"></div></div><span class="ms-stats-rank-count">${p.usageCount}次</span></div>`;
     });
     html += `</div>`;
@@ -17512,23 +17970,21 @@ function renderStats() {
     html += `<div class="ms-stats-section">最常使用</div><div class="ms-stats-empty">还没有使用记录，快去发送一条剧场吧～</div>`;
   }
 
-  var allSeries = {};
+  const seriesUsage = new Map();
   data.prompts.forEach(function (p) {
-    if (p.series && p.series.trim()) {
-      var sn = p.series.trim();
-      allSeries[sn] = (allSeries[sn] || 0) + 1;
-    }
+    const name = typeof p.series === "string" ? p.series.trim() : "";
+    if (!name) return;
+    const groupId = p.groupId || null;
+    const subGroupId = groupId ? p.subGroupId || null : null;
+    const key = JSON.stringify([groupId, subGroupId, name]);
+    if (!seriesUsage.has(key)) seriesUsage.set(key, { name, groupId, subGroupId, count: 0 });
+    seriesUsage.get(key).count += stageUsageCount(p.usageCount);
   });
-  var seriesNames = Object.keys(allSeries);
-  if (seriesNames.length > 0) {
-    var topSeries = seriesNames
-      .map(function (n) {
-        return { name: n, count: allSeries[n] };
-      })
-      .sort(function (a, b) {
-        return b.count - a.count;
-      })
-      .slice(0, 5);
+  const topSeries = [...seriesUsage.values()]
+    .filter((s) => s.count > 0)
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 5);
+  if (topSeries.length > 0) {
     html +=
       '<div class="ms-stats-section">热门系列 TOP ' +
       topSeries.length +
@@ -17542,10 +17998,12 @@ function renderStats() {
         '">' +
         (i + 1) +
         '</span><div class="ms-stats-rank-info"><div class="ms-stats-rank-name"><i class="fa-solid fa-layer-group" style="color:var(--ms-accent);opacity:0.6;font-size:11px;margin-right:4px;"></i>' +
-        esc(s.name) +
+        esc(formatStageSeriesName(s.name)) +
+        '</div><div class="ms-stats-rank-meta">' +
+        esc(getStageStatsLocation(s.groupId, s.subGroupId)) +
         '</div></div><span class="ms-stats-rank-count">' +
         s.count +
-        " 条</span></div>";
+        " 次</span></div>";
     });
     html += "</div>";
   }
@@ -17554,38 +18012,38 @@ function renderStats() {
   if (_ipGroupsForStats.length > 0) {
     var cgUsage = _ipGroupsForStats
       .map(function (cg) {
-        var charsInCg = cg.charKeys || [];
+        var charsInCg = getIPGroupCharKeys(cg);
         var totalU = 0,
           totalE = 0;
         data.prompts.forEach(function (p) {
           if (p.usageByCharacter) {
             charsInCg.forEach(function (k) {
-              if (p.usageByCharacter[k]) totalU += p.usageByCharacter[k];
+              totalU += stageUsageCount(p.usageByCharacter[k]);
             });
           }
           if (p.character && charsInCg.indexOf(p.character) >= 0) totalE++;
         });
-        return { cg: cg, usage: totalU, exclusive: totalE };
+        return { cg: cg, usage: totalU, exclusive: totalE, characters: charsInCg.length };
       })
       .filter(function (it) {
-        return it.usage > 0 || it.exclusive > 0;
+        return it.usage > 0;
       })
       .sort(function (a, b) {
-        return b.usage + b.exclusive - (a.usage + a.exclusive);
+        return b.usage - a.usage;
       });
     if (cgUsage.length > 0) {
       var cgMax = Math.max.apply(
         null,
         cgUsage.map(function (it) {
-          return it.usage + it.exclusive;
+          return it.usage;
         }),
       );
       html +=
-        '<div class="ms-stats-section" style="margin-top:6px;">IP 排行</div><div class="ms-stats-rank">';
+        '<div class="ms-stats-section" style="margin-top:6px;">IP 使用排行</div><div class="ms-stats-rank">';
       cgUsage.slice(0, 5).forEach(function (it, i) {
         var posCls =
           i === 0 ? "gold" : i === 1 ? "silver" : i === 2 ? "bronze" : "normal";
-        var barW = Math.max(((it.usage + it.exclusive) / cgMax) * 100, 5);
+        var barW = Math.max((it.usage / cgMax) * 100, 5);
         var cgAvatarH = buildGroupAvatarHTML(it.cg, 24);
         html +=
           '<div class="ms-stats-rank-item"><span class="ms-stats-rank-pos ' +
@@ -17597,7 +18055,7 @@ function renderStats() {
           '<div class="ms-stats-rank-info"><div class="ms-stats-rank-name">' +
           esc(it.cg.name) +
           '</div><div class="ms-stats-rank-meta">' +
-          (it.cg.charKeys || []).length +
+          it.characters +
           " 角色 · " +
           it.exclusive +
           ' 专属</div></div><div class="ms-stats-rank-bar-wrap"><div class="ms-stats-rank-bar" style="width:' +
@@ -17612,7 +18070,7 @@ function renderStats() {
     }
   }
 
-  var charExclusive = {};
+  var charExclusive = Object.create(null);
   data.prompts.forEach(function (p) {
     if (p.character && p.character.trim()) {
       var n = p.character.trim();
@@ -17629,12 +18087,12 @@ function renderStats() {
     .slice(0, 4);
   if (topExclusive.length > 0 && topExclusive[0].count > 0) {
     var maxExc = topExclusive[0].count;
-    var charUsageForExc = {};
+    var charUsageForExc = Object.create(null);
     data.prompts.forEach(function (p) {
       if (p.usageByCharacter) {
         Object.keys(p.usageByCharacter).forEach(function (cn) {
           charUsageForExc[cn] =
-            (charUsageForExc[cn] || 0) + p.usageByCharacter[cn];
+            (charUsageForExc[cn] || 0) + stageUsageCount(p.usageByCharacter[cn]);
         });
       }
     });
@@ -17663,7 +18121,7 @@ function renderStats() {
         '<div class="ms-stats-rank-info"><div class="ms-stats-rank-name">' +
         esc(getCharDisplayName(c.name)) +
         '</div><div class="ms-stats-rank-meta">' +
-        (usedTotal > 0 ? "互动 " + usedTotal + " 次" : "尚未使用") +
+        (usedTotal > 0 ? "该角色使用 " + usedTotal + " 次" : "尚未使用") +
         '</div></div><div class="ms-stats-rank-bar-wrap"><div class="ms-stats-rank-bar" style="width:' +
         barW +
         '%;background:#b48cc8;"></div></div><span class="ms-stats-rank-count">' +
@@ -17769,7 +18227,7 @@ function renderStats() {
       _sgStats.length +
       " 个文件夹分区 · " +
       _sgTotal +
-      " 条剧场已按文件夹归类</div>";
+      " 条剧场在这些分组中（含未分类）</div>";
     }
   if (totalTags > 0 && totalPrompts > 0) {
     var tagStats = data.settings.definedTags
@@ -17844,7 +18302,7 @@ function renderStats() {
     funFacts.push("约 " + Math.round(totalChars / 500) + " 页 A4 纸");
   funFacts.push(
     '<i class="fa-solid fa-layer-group" style="margin-right:4px;color:var(--ms-accent);"></i>共有 <strong>' +
-      seriesNames.length +
+      seriesUsage.size +
       "</strong> 个系列",
   );
   if (unusedCount > 0)
@@ -18644,8 +19102,9 @@ function renderSettingsData() {
     return p.history && p.history.length > 0;
   }).length;
   var usedCount = data.prompts.filter(function (p) {
-    return p.usageCount > 0 || p.lastUsedAt;
+    return p.usageCount > 0 || p.lastUsedAt || Object.keys(p.usageByCharacter || {}).length > 0;
   }).length;
+  var hasUsageStats = usedCount > 0 || Object.keys(data.settings.dailyUsage || {}).length > 0;
 
   var html = "";
   html += _msSetHead(
@@ -18731,8 +19190,8 @@ function renderSettingsData() {
     icon: "fa-arrow-rotate-left",
     title: "重置使用统计",
     desc:
-      usedCount > 0
-        ? usedCount + " 条剧场的使用次数与最近使用时间将归零"
+      hasUsageStats
+        ? "清除剧场使用次数、最近使用、角色使用记录和热力图；保留打卡"
         : "当前没有需要重置的记录",
     danger: true,
   });
@@ -18781,23 +19240,25 @@ function renderSettingsData() {
     });
   });
   $body.on("click.ms", "[data-set-act='reset-usage']", function () {
-    if (usedCount === 0) {
+    if (!hasUsageStats) {
       toast("info", "没有需要重置的记录");
       return;
     }
     msConfirm(
       "确定重置所有使用统计吗？\n\n" +
         usedCount +
-        " 条剧场的使用次数和最近使用时间将归零\n此操作不可撤销",
+        " 条剧场的使用次数、最近使用时间、角色使用记录及热力图将清除。打卡记录保留。\n此操作不可撤销",
       { title: "重置使用统计", dangerous: true, okText: "重置" },
     ).then(function (ok) {
       if (!ok) return;
       data.prompts.forEach(function (p) {
         p.usageCount = 0;
         p.lastUsedAt = null;
+        p.usageByCharacter = Object.create(null);
       });
+      data.settings.dailyUsage = Object.create(null);
       saveData();
-      toast("success", "已重置（" + usedCount + " 条）");
+      toast("success", "已重置使用统计");
       renderSettingsData();
     });
   });
@@ -25504,12 +25965,8 @@ function renderLostChars() {
     if (!info) return;
     info.prompts.forEach(function (p) {
       p.character = targetKey;
-      if (p.usageByCharacter && p.usageByCharacter[lostKey] !== undefined) {
-        p.usageByCharacter[targetKey] =
-          (p.usageByCharacter[targetKey] || 0) + p.usageByCharacter[lostKey];
-        delete p.usageByCharacter[lostKey];
-      }
     });
+    data.prompts.forEach((p) => moveStageCharacterUsage(p, lostKey, targetKey));
     data.groups.forEach(function (g) {
       if (Array.isArray(g.charKeys)) {
         var i = g.charKeys.indexOf(lostKey);
@@ -25585,7 +26042,6 @@ function renderLostChars() {
     if (!info) return;
     info.prompts.forEach(function (p) {
       p.character = "";
-      p.usageByCharacter = {};
     });
     data.groups.forEach(function (g) {
       if (Array.isArray(g.charKeys)) {
@@ -28909,7 +29365,10 @@ async function init() {
 
   try {
     if (typeof eventOn === "function" && typeof tavern_events !== "undefined") {
+      if (tavern_events.MESSAGE_SENT) eventOn(tavern_events.MESSAGE_SENT, recordStageSentMessage);
       eventOn(tavern_events.CHAT_CHANGED, function () {
+        _inputAppendList = [];
+        _onGenerationCleanup?.();
         _avatarPathCache = {};
         _invalidateCharGroupCache();
         if (panelVisible) {
@@ -29033,16 +29492,7 @@ async function init() {
                 p.character = new_avatar;
                 changed = true;
               }
-              if (
-                p.usageByCharacter &&
-                p.usageByCharacter[old_avatar] !== undefined
-              ) {
-                p.usageByCharacter[new_avatar] =
-                  (p.usageByCharacter[new_avatar] || 0) +
-                  p.usageByCharacter[old_avatar];
-                delete p.usageByCharacter[old_avatar];
-                changed = true;
-              }
+              if (moveStageCharacterUsage(p, old_avatar, new_avatar)) changed = true;
             });
 
             data.groups.forEach(function (g) {
@@ -29141,14 +29591,12 @@ async function init() {
         tavern_events.GENERATION_AFTER_COMMANDS,
         async function (type, option, dry_run) {
           if (dry_run) return;
+          _stageInjectionUsage = null;
+          _currentStagePrompts = [];
 
-          if (_skipAllInjectForNextGeneration) {
-            _skipAllInjectForNextGeneration = false;
-            if (window._msInjectLockTimer) {
-              clearTimeout(window._msInjectLockTimer);
-              window._msInjectLockTimer = null;
-            }
-            _currentStagePrompts = [];
+          var draftSkipsInjection = skipInjectionForStageDraft(type, option);
+          if (_skipAllInjectForNextGeneration || draftSkipsInjection) {
+            _clearInjectLock();
             return;
           }
 
@@ -29189,11 +29637,7 @@ async function init() {
               if (rp) stagePrompts.push(rp);
             }
           }
-          _currentStagePrompts = [];
-          if (stagePrompts.length === 0) {
-            _currentStagePrompts = [];
-            return;
-          }
+          if (stagePrompts.length === 0) return;
 
           if (data.settings.stageInjectMode === "macro") {
             if (_macroInjectBusy) {
@@ -29204,7 +29648,6 @@ async function init() {
                   "检测到并发生成，本次已跳过小剧场宏注入，避免串台",
                 );
               }
-              _currentStagePrompts = [];
               return;
             }
             _macroInjectBusy = true;
@@ -29223,8 +29666,13 @@ async function init() {
 
           try {
             _currentStagePrompts = stagePrompts;
-            stagePrompts.forEach(markPromptUsed);
-            saveData();
+            _stageInjectionUsage = {
+              ids: stagePrompts.map((p) => p.id),
+              charKey: getCurrentCharKeySafe(),
+              signal: option?.signal,
+              texts: new Set(),
+              recorded: false,
+            };
             if (data.settings.stageInjectMode === "depth") {
               var allContent = substitudeMacros(
                 buildStageContent(stagePrompts),
@@ -29241,9 +29689,11 @@ async function init() {
                 ],
                 { once: true },
               );
+              rememberStageInjectionText(allContent);
               _macroInjectBusy = false;
             }
           } catch (err) {
+            _stageInjectionUsage = null;
             _currentStagePrompts = [];
             _macroInjectBusy = false;
             console.error("[小剧场] 注入失败", err);
@@ -29251,7 +29701,11 @@ async function init() {
         },
       );
 
+      if (tavern_events.GENERATE_AFTER_DATA) {
+        eventOn(tavern_events.GENERATE_AFTER_DATA, recordStageInjectionRequest);
+      }
       var _onGenerationCleanup = function () {
+        _stageInjectionUsage = null;
         _currentStagePrompts = [];
         _skipAllInjectForNextGeneration = false;
         _macroInjectBusy = false;
@@ -29267,13 +29721,11 @@ async function init() {
         updateInjectIndicator();
       };
       var _onGenerationEnded = function (message_id) {
-        var hadInjection = _currentStagePrompts.length > 0;
-        var wasSkipped = _skipAllInjectForNextGeneration;
+        var usedIds = _stageInjectionUsage?.recorded ? new Set(_stageInjectionUsage.ids) : null;
         _onGenerationCleanup();
         if (
           data.settings.clearStageAfterGeneration !== true ||
-          !hadInjection ||
-          wasSkipped
+          !usedIds
         ) {
           return;
         }
@@ -29298,7 +29750,9 @@ async function init() {
           Array.isArray(data.settings.stageSelectedIds) &&
           data.settings.stageSelectedIds.length > 0
         ) {
-          data.settings.stageSelectedIds = [];
+          var remainingIds = data.settings.stageSelectedIds.filter((id) => !usedIds.has(id));
+          if (remainingIds.length === data.settings.stageSelectedIds.length) return;
+          data.settings.stageSelectedIds = remainingIds;
           saveData();
           if (panelVisible) {
             try {
@@ -29320,9 +29774,9 @@ async function init() {
         if (_currentStagePrompts.length === 0) return "";
         if (data.settings.stageInjectMode !== "macro") return "";
         if (_currentStagePrompts.length === 1) {
-          return substitudeMacros(_currentStagePrompts[0].content || "");
+          return rememberStageInjectionText(substitudeMacros(_currentStagePrompts[0].content || ""));
         }
-        return substitudeMacros(buildStageContent(_currentStagePrompts));
+        return rememberStageInjectionText(substitudeMacros(buildStageContent(_currentStagePrompts)));
       });
       registerMacroLike(
         /\{\{stage_prompt\}\}/gi,
@@ -29330,7 +29784,7 @@ async function init() {
           if (!data.settings.stageInjectEnabled) return "";
           if (_currentStagePrompts.length === 0) return "";
           if (data.settings.stageInjectMode !== "macro") return "";
-          return substitudeMacros(buildStageContent(_currentStagePrompts));
+          return rememberStageInjectionText(substitudeMacros(buildStageContent(_currentStagePrompts)));
         },
       );
       registerMacroLike(/\{\{stage_title\}\}/gi, function (context, substring) {
@@ -34646,12 +35100,91 @@ function renderStageAiOrganizePreferenceFields(prefix, bodyExample, {
   preferencesExample = "例如：条目较多时按场景细分子文件夹；同系列标题采用「系列名｜场景」。",
   bodyHelp = "仅按此处要求改写正文。留空则保留原文。",
 } = {}) {
-  return `<div class="ms-field ms-bi-ai-notes"><label for="${prefix}-preferences">整理偏好（可选）</label>
-      <div class="ms-import-opt-desc" id="${prefix}-preferences-help">${esc(preferencesHelp)}</div>
-      <textarea id="${prefix}-preferences" class="ms-modal-textarea" rows="3" aria-describedby="${prefix}-preferences-help" placeholder="${escAttr(preferencesExample)}"></textarea></div>
-    <div class="ms-field ms-bi-ai-notes"><label for="${prefix}-notes">正文改写要求（可选）</label>
-      <div class="ms-import-opt-desc" id="${prefix}-notes-help">${esc(bodyHelp)}</div>
-      <textarea id="${prefix}-notes" class="ms-modal-textarea" rows="4" aria-describedby="${prefix}-notes-help" placeholder="${escAttr(bodyExample)}"></textarea></div>`;
+  const field = (kind, label, help, placeholder, rows) => {
+    const id = `${prefix}-${kind}`;
+    return `<div class="ms-field ms-bi-ai-notes">
+      <div class="ms-bi-ai-notes-head">
+        <label for="${id}">${label}<span>（可选）</span></label>
+        <div class="ms-bi-ai-notes-actions">
+          <button type="button" class="ms-md-btn ms-bi-ai-preset-trigger" data-ai-prompt-kind="${kind}" title="${label}提示词" aria-label="${label}提示词" aria-expanded="false" aria-controls="${id}-presets"><i class="fa-solid fa-bolt" aria-hidden="true"></i></button>
+          <button type="button" class="ms-md-btn ms-fs-edit-btn" data-fs-target="#${id}" data-fs-title="编辑${label}" title="全屏编辑" aria-label="全屏编辑${label}" aria-haspopup="dialog"><i class="fa-solid fa-up-right-and-down-left-from-center" aria-hidden="true"></i></button>
+        </div>
+      </div>
+      <div class="ms-import-opt-desc" id="${id}-help">${esc(help)}</div>
+      <div class="ms-bi-ai-prompt-input">
+        <div id="${id}-presets" class="ms-qp-popup ms-bi-ai-preset-popup" role="group" aria-label="${label}提示词" hidden>
+          <div class="ms-bi-ai-preset-chips"></div>
+          <button type="button" class="ms-qp-popup-manage" aria-haspopup="dialog"><i class="fa-solid fa-gear" aria-hidden="true"></i> 管理</button>
+        </div>
+        <textarea id="${id}" class="ms-modal-textarea" rows="${rows}" aria-describedby="${id}-help" placeholder="${escAttr(placeholder)}"></textarea>
+      </div>
+    </div>`;
+  };
+  return field("preferences", STAGE_AI_PROMPT_LABELS.preferences, preferencesHelp, preferencesExample, 3) +
+    field("notes", STAGE_AI_PROMPT_LABELS.notes, bodyHelp, bodyExample, 4);
+}
+
+function setStageAiPromptPopup($field, open) {
+  const $trigger = $field.find(".ms-bi-ai-preset-trigger");
+  $field.find(".ms-bi-ai-preset-popup").prop("hidden", !open);
+  $trigger.attr("aria-expanded", String(open));
+  return $trigger[0];
+}
+
+function dismissStageAiPromptPopup($modal) {
+  const $open = $modal.find(".ms-bi-ai-preset-popup:not([hidden])");
+  if (!$open.length) return false;
+  setStageAiPromptPopup($open.closest(".ms-bi-ai-notes"), false)?.focus({ preventScroll: true });
+  return true;
+}
+
+function bindStageAiOrganizeControls($modal, fitLayout) {
+  bindBatchStageAiTags($modal, fitLayout);
+  const refresh = ($field, kind) => $field.find(".ms-bi-ai-preset-chips").html(
+    renderQuickPhraseChips(getBatchAiPromptPresets(kind), { useTitles: true }),
+  );
+  $modal.on("click", ".ms-bi-ai-preset-trigger", function () {
+    const $field = $(this).closest(".ms-bi-ai-notes");
+    const open = this.getAttribute("aria-expanded") !== "true";
+    $modal.find(".ms-bi-ai-preset-popup:not([hidden])").each(function () {
+      setStageAiPromptPopup($(this).closest(".ms-bi-ai-notes"), false);
+    });
+    if (open) {
+      refresh($field, this.dataset.aiPromptKind);
+      setStageAiPromptPopup($field, true);
+    }
+    fitLayout?.();
+  });
+  $modal.on("click", ".ms-bi-ai-preset-popup .ms-qp-popup-manage", async function () {
+    const $field = $(this).closest(".ms-bi-ai-notes");
+    const kind = $field.find(".ms-bi-ai-preset-trigger")[0].dataset.aiPromptKind;
+    await openBatchAiPromptPresets(kind, $field.find("textarea").val());
+    if (this.isConnected) {
+      refresh($field, kind);
+      fitLayout?.();
+    }
+  });
+  $modal.on("click", ".ms-bi-ai-preset-popup .ms-qp-chip", async function () {
+    const $field = $(this).closest(".ms-bi-ai-notes");
+    const kind = $field.find(".ms-bi-ai-preset-trigger")[0].dataset.aiPromptKind;
+    const preset = getBatchAiPromptPresets(kind).find((entry) => entry.id === this.dataset.qpid);
+    if (!preset) return;
+    const $input = $field.find("textarea");
+    const draft = $input.val();
+    if (draft.trim() && draft !== preset.content) {
+      const field = STAGE_AI_PROMPT_LABELS[kind];
+      const ok = await msConfirm(`当前${field}已有内容，是否用「${preset.title}」替换？`, {
+        title: `替换${field}？`, okText: "替换并填入",
+      });
+      if (!ok) return;
+    }
+    const input = $input[0];
+    if (!input.isConnected || input.value !== draft) return;
+    if (draft !== preset.content) $input.val(preset.content).trigger("input").trigger("change");
+    setStageAiPromptPopup($field, false);
+    fitLayout?.();
+    input.focus({ preventScroll: true });
+  });
 }
 
 function readStageAiOrganizeInstructions($modal, prefix) {
@@ -34688,7 +35221,8 @@ function confirmBatchStageAi({recognize = false, offerPreview = false, batch, gr
       ${renderStageAiOrganizePreferenceFields("ms-batch-ai", "例如：去掉与剧场无关的编辑说明，保留剧情、角色设定和扮演指令。")}
       <div class="ms-import-opt-desc">同系列中内容不同但标题相同的条目，AI 可建议区分标题；改名先在预览中检查。</div>
       <div class="ms-import-opt-desc ms-bi-ai-error" id="ms-batch-recognize-error" role="alert"></div>`,
-    onShow: ($modal, _close, fitLayout) => bindBatchStageAiTags($modal, fitLayout),
+    onShow: ($modal, _close, fitLayout) => bindStageAiOrganizeControls($modal, fitLayout),
+    onEscape: dismissStageAiPromptPopup,
     buttons: [
       {text: offerPreview ? "直接预览" : "取消", value: null},
       {text: batch || offerPreview ? "开始整理" : recognize ? "开始识别" : "获取建议", primary: true, cls: "primary", action: ($modal) => {
@@ -36836,7 +37370,8 @@ function confirmStageLibraryOrganize(rows) {
       <div class="ms-import-opt-desc">发送已有标签后，AI可建议增删标签，但不会删除标签定义。</div>
       <div class="ms-import-opt-desc">同系列中同名但内容不同的条目，AI可建议区分标题，确认后才会生效。</div>
       <div class="ms-import-opt-desc ms-bi-ai-error" id="ms-lo-error" role="alert"></div>`,
-    onShow: ($modal, _close, fit) => bindBatchStageAiTags($modal, fit),
+    onShow: ($modal, _close, fit) => bindStageAiOrganizeControls($modal, fit),
+    onEscape: dismissStageAiPromptPopup,
     buttons: [{text: "取消", value: null}, {text: "开始整理", primary: true, cls: "primary", action: ($modal) => {
       const {preferences, tags: selectedTags} = readStageAiOrganizeOptions($modal, prefix, switches, tags);
       const authorization = {

@@ -355,7 +355,8 @@ function confirmStageLibraryOrganize(rows) {
       <div class="ms-import-opt-desc">发送已有标签后，AI可建议增删标签，但不会删除标签定义。</div>
       <div class="ms-import-opt-desc">同系列中同名但内容不同的条目，AI可建议区分标题，确认后才会生效。</div>
       <div class="ms-import-opt-desc ms-bi-ai-error" id="ms-lo-error" role="alert"></div>`,
-    onShow: ($modal, _close, fit) => bindBatchStageAiTags($modal, fit),
+    onShow: ($modal, _close, fit) => bindStageAiOrganizeControls($modal, fit),
+    onEscape: dismissStageAiPromptPopup,
     buttons: [{text: "取消", value: null}, {text: "开始整理", primary: true, cls: "primary", action: ($modal) => {
       const {preferences, tags: selectedTags} = readStageAiOrganizeOptions($modal, prefix, switches, tags);
       const authorization = {

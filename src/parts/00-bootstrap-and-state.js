@@ -2,7 +2,7 @@ const STORAGE_KEY = "miniStage_data";
 const PANEL_ID = "mini-stage-panel";
 const STYLE_ID = "mini-stage-styles";
 const SUBGROUP_NONE = "_nosub";
-const SCRIPT_VERSION = "3.9.0";
+const SCRIPT_VERSION = "3.9.1.8";
 /*! Paper Plane (Solid), Font Awesome Free 6.7.2, copyright 2024 Fonticons, Inc. (https://fontawesome.com).
  * CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Inline sizing and accessibility attributes added; path unchanged. */
 const STAGE_SEND_ICON =
@@ -522,8 +522,10 @@ function watchStageOverlayLayout(panel, overlay, layout, content) {
 }
 
 function getTopStageDialog(panel) {
-  const dialogs = panel.querySelectorAll(":scope > .ms-modal-overlay > .ms-modal");
-  return dialogs[dialogs.length - 1] || panel.querySelector(":scope > .ms-fs-editor-overlay");
+  // Both overlays share a stacking level; the last opened layer owns the keyboard.
+  const layers = panel.querySelectorAll(":scope > .ms-modal-overlay, :scope > .ms-fs-editor-overlay");
+  const top = layers[layers.length - 1];
+  return top?.matches(".ms-modal-overlay") ? top.firstElementChild : top || null;
 }
 
 function canFocusStageControl(el) {
@@ -738,7 +740,7 @@ function showModal(opts) {
       } else if (e.key === "Escape" || (closed && (e.key === "Enter" || e.key === "Tab"))) {
         e.preventDefault();
         e.stopImmediatePropagation();
-        if (e.key === "Escape" && !closed && !e.repeat)
+        if (e.key === "Escape" && !closed && !e.repeat && !opts.onEscape?.($overlay))
           close(opts.cancelValue !== undefined ? opts.cancelValue : null);
       } else if (e.key === "Enter") {
         if (e.repeat) {
@@ -897,9 +899,7 @@ function showFullscreenEditor(opts) {
     '<div class="ms-fs-content-wrap">' +
     '<textarea class="ms-fs-textarea" id="' +
     taId +
-    '">' +
-    esc(originalValue) +
-    "</textarea>" +
+    '"></textarea>' +
     "</div>" +
     '<div class="ms-fs-footer-bar">' +
     '<div class="ms-char-count">' +
@@ -911,8 +911,9 @@ function showFullscreenEditor(opts) {
     "</div>";
   $p.append(overlayHtml);
   var $overlay = $p.find(".ms-fs-editor-overlay");
+  $overlay.toggleClass("ms-fs-ai-prompt", $sourceTa.closest(".ms-bi-ai-notes").length > 0);
   const overlay = $overlay[0];
-  var $ta = $overlay.find("#" + taId);
+  var $ta = $overlay.find("#" + taId).val(originalValue);
   var ta = $ta[0];
   ta.focus({ preventScroll: true });
   ta.setSelectionRange(originalValue.length, originalValue.length);
@@ -967,6 +968,10 @@ function showFullscreenEditor(opts) {
       getTopStageDialog(el) !== overlay || e.isComposing || e.keyCode === 229) return;
     if (e.key === "Tab") {
       keepStageDialogTab(e, overlay);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) closeOverlay();
     } else if ((e.ctrlKey || e.metaKey) && e.key === "s" && overlay.contains(e.target)) {
       e.preventDefault();
       e.stopImmediatePropagation();
