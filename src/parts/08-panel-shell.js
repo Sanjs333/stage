@@ -672,7 +672,7 @@ function buildToolbar(opts) {
   if (opts.sort)
     html += `<button class="ms-tbtn" id="ms-btn-sort" title="排序"><i class="fa-solid fa-arrow-down-short-wide"></i></button>`;
   if (opts.seriesToggle)
-    html += `<button type="button" class="ms-tbtn" id="ms-btn-toggle-series" aria-controls="ms-body" hidden><i class="fa-solid fa-square-plus" aria-hidden="true"></i></button>`;
+    html += `<button type="button" class="ms-tbtn" id="ms-btn-toggle-series" aria-controls="ms-body" hidden><i class="fa-solid fa-expand" aria-hidden="true"></i></button>`;
   if (opts.random && !selectMode)
     html += `<button class="ms-tbtn" id="ms-btn-random" title="随机抽取"><i class="fa-solid fa-dice"></i></button>`;
   if (opts.reorder)
@@ -1103,8 +1103,8 @@ function updateStageSeriesToggle($p, toggleAll = false) {
   $button
     .attr({ title: label, "aria-label": label })
     .find("i")
-    .toggleClass("fa-square-minus", allOpen)
-    .toggleClass("fa-square-plus", !allOpen);
+    .toggleClass("fa-compress", allOpen)
+    .toggleClass("fa-expand", !allOpen);
 }
 
 function restoreStageSeriesFold($p) {

@@ -2,7 +2,7 @@ const STORAGE_KEY = "miniStage_data";
 const PANEL_ID = "mini-stage-panel";
 const STYLE_ID = "mini-stage-styles";
 const SUBGROUP_NONE = "_nosub";
-const SCRIPT_VERSION = "3.9.1.8";
+const SCRIPT_VERSION = "3.9.1.9";
 /*! Paper Plane (Solid), Font Awesome Free 6.7.2, copyright 2024 Fonticons, Inc. (https://fontawesome.com).
  * CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Inline sizing and accessibility attributes added; path unchanged. */
 const STAGE_SEND_ICON =
@@ -433,14 +433,22 @@ function fitStageFloatingOverlay(panel, outerHeight, isModal = false) {
   const box =
     style.boxSizing === "border-box"
       ? 0
-      : baseHeight - panel.clientHeight +
-        parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+      : baseHeight -
+        panel.clientHeight +
+        parseFloat(style.paddingTop) +
+        parseFloat(style.paddingBottom);
   if (isModal && (desired > baseHeight || baseHeight > limit)) {
     // Temporarily allow a modal to use more than the normal panel height setting.
-    panel.style.setProperty("--ms-overlay-panel-max-height", Math.max(0, limit - box) + "px");
+    panel.style.setProperty(
+      "--ms-overlay-panel-max-height",
+      Math.max(0, limit - box) + "px",
+    );
   }
   if (desired > baseHeight) {
-    panel.style.setProperty("--ms-overlay-panel-height", Math.max(0, desired - box) + "px");
+    panel.style.setProperty(
+      "--ms-overlay-panel-height",
+      Math.max(0, desired - box) + "px",
+    );
   }
   const rect = panel.getBoundingClientRect();
   const top = Math.max(
@@ -508,12 +516,19 @@ function watchStageOverlayLayout(panel, overlay, layout, content) {
   });
   update();
   resize.observe(panel);
-  changes.observe(panel, { childList: true, attributes: true, attributeFilter: ["class", "data-ms-kb"] });
+  changes.observe(panel, {
+    childList: true,
+    attributes: true,
+    attributeFilter: ["class", "data-ms-kb"],
+  });
   if (panel.parentNode) changes.observe(panel.parentNode, { childList: true });
   if (content) {
     changes.observe(content, {
-      subtree: true, childList: true, characterData: true,
-      attributes: true, attributeFilter: ["class", "style", "hidden", "open"],
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ["class", "style", "hidden", "open"],
     });
     content.addEventListener("load", schedule, true);
   }
@@ -523,21 +538,32 @@ function watchStageOverlayLayout(panel, overlay, layout, content) {
 
 function getTopStageDialog(panel) {
   // Both overlays share a stacking level; the last opened layer owns the keyboard.
-  const layers = panel.querySelectorAll(":scope > .ms-modal-overlay, :scope > .ms-fs-editor-overlay");
+  const layers = panel.querySelectorAll(
+    ":scope > .ms-modal-overlay, :scope > .ms-fs-editor-overlay",
+  );
   const top = layers[layers.length - 1];
-  return top?.matches(".ms-modal-overlay") ? top.firstElementChild : top || null;
+  return top?.matches(".ms-modal-overlay")
+    ? top.firstElementChild
+    : top || null;
 }
 
 function canFocusStageControl(el) {
-  return el instanceof HTMLElement && el.isConnected &&
-    !el.matches(":disabled") && !el.closest("[inert]") &&
-    el.getClientRects().length > 0 && getComputedStyle(el).visibility === "visible";
+  return (
+    el instanceof HTMLElement &&
+    el.isConnected &&
+    !el.matches(":disabled") &&
+    !el.closest("[inert]") &&
+    el.getClientRects().length > 0 &&
+    getComputedStyle(el).visibility === "visible"
+  );
 }
 
 function keepStageDialogTab(e, dialog) {
-  const items = Array.from(dialog.querySelectorAll(
-    "button, input:not([type=hidden]), select, textarea, a[href], summary, [tabindex], [contenteditable=true]",
-  )).filter((el) => el.tabIndex >= 0 && canFocusStageControl(el));
+  const items = Array.from(
+    dialog.querySelectorAll(
+      "button, input:not([type=hidden]), select, textarea, a[href], summary, [tabindex], [contenteditable=true]",
+    ),
+  ).filter((el) => el.tabIndex >= 0 && canFocusStageControl(el));
   const index = items.indexOf(document.activeElement);
   if (index < 0 || (e.shiftKey ? index === 0 : index === items.length - 1)) {
     e.preventDefault();
@@ -644,7 +670,8 @@ function showModal(opts) {
       '<div class="ms-modal-overlay' +
       (fitPanel ? " ms-fit-panel" : "") +
       '"><div class="ms-modal" role="dialog" aria-modal="true" tabindex="-1" aria-label="' +
-      escAttr(opts.title || "对话框") + '" style="' +
+      escAttr(opts.title || "对话框") +
+      '" style="' +
       (opts.modalStyle || "") +
       '">' +
       headerHtml +
@@ -663,15 +690,21 @@ function showModal(opts) {
     let fitModalLayout;
     if (fitPanel) {
       const body = dialog.querySelector(".ms-modal-body");
-      fitModalLayout = watchStageOverlayLayout(panel, overlay, () => {
-        if (!isTop()) return;
-        const scrollTop = body.scrollTop;
-        overlay.classList.add("ms-measuring");
-        const height = dialog.offsetHeight + 24 + panel.offsetHeight - panel.clientHeight;
-        overlay.classList.remove("ms-measuring");
-        fitStageFloatingOverlay(panel, height, true);
-        if (scrollTop) body.scrollTop = scrollTop;
-      }, dialog);
+      fitModalLayout = watchStageOverlayLayout(
+        panel,
+        overlay,
+        () => {
+          if (!isTop()) return;
+          const scrollTop = body.scrollTop;
+          overlay.classList.add("ms-measuring");
+          const height =
+            dialog.offsetHeight + 24 + panel.offsetHeight - panel.clientHeight;
+          overlay.classList.remove("ms-measuring");
+          fitStageFloatingOverlay(panel, height, true);
+          if (scrollTop) body.scrollTop = scrollTop;
+        },
+        dialog,
+      );
     }
     var closed = false;
     setTimeout(function () {
@@ -690,7 +723,12 @@ function showModal(opts) {
           $p.removeData("ms-modal-saved-pos");
           $p.removeClass("ms-modal-expand-mode");
           for (const prop of ["left", "top", "transform"]) {
-            if (savedPosForModal[prop]) panel.style.setProperty(prop, savedPosForModal[prop], "important");
+            if (savedPosForModal[prop])
+              panel.style.setProperty(
+                prop,
+                savedPosForModal[prop],
+                "important",
+              );
           }
           applyUICustomization();
           if (setupKeyboardAdapt.refresh) {
@@ -702,7 +740,12 @@ function showModal(opts) {
       }, 180);
     }
     $overlay.on("click", function (e) {
-      if (!closed && isTop() && e.target === this && opts.closeOnOverlay !== false) {
+      if (
+        !closed &&
+        isTop() &&
+        e.target === this &&
+        opts.closeOnOverlay !== false
+      ) {
         close(opts.cancelValue !== undefined ? opts.cancelValue : null);
       }
     });
@@ -733,14 +776,28 @@ function showModal(opts) {
       close(btn.value !== undefined ? btn.value : true);
     });
     var keyHandler = function (e) {
-      if (!overlay.isConnected || !panel.classList.contains("ms-visible") ||
-        !isTop() || e.isComposing || e.keyCode === 229) return;
+      if (
+        !overlay.isConnected ||
+        !panel.classList.contains("ms-visible") ||
+        !isTop() ||
+        e.isComposing ||
+        e.keyCode === 229
+      )
+        return;
       if (e.key === "Tab" && !closed) {
         keepStageDialogTab(e, dialog);
-      } else if (e.key === "Escape" || (closed && (e.key === "Enter" || e.key === "Tab"))) {
+      } else if (
+        e.key === "Escape" ||
+        (closed && (e.key === "Enter" || e.key === "Tab"))
+      ) {
         e.preventDefault();
         e.stopImmediatePropagation();
-        if (e.key === "Escape" && !closed && !e.repeat && !opts.onEscape?.($overlay))
+        if (
+          e.key === "Escape" &&
+          !closed &&
+          !e.repeat &&
+          !opts.onEscape?.($overlay)
+        )
           close(opts.cancelValue !== undefined ? opts.cancelValue : null);
       } else if (e.key === "Enter") {
         if (e.repeat) {
@@ -750,12 +807,20 @@ function showModal(opts) {
           e.preventDefault();
           e.stopImmediatePropagation();
           dialog.focus({ preventScroll: true });
-        } else if (opts.enterSubmitSelector && e.target.matches(opts.enterSubmitSelector) &&
-          !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        } else if (
+          opts.enterSubmitSelector &&
+          e.target.matches(opts.enterSubmitSelector) &&
+          !e.altKey &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          !e.shiftKey
+        ) {
           e.preventDefault();
           e.stopImmediatePropagation();
           const primaryIdx = buttons.findIndex((b) => b.primary);
-          const primary = dialog.querySelector(`[data-modal-btn="${primaryIdx}"]`);
+          const primary = dialog.querySelector(
+            `[data-modal-btn="${primaryIdx}"]`,
+          );
           if (canFocusStageControl(primary)) primary.click();
         }
       }
@@ -766,7 +831,8 @@ function showModal(opts) {
         if (closed || !overlay.isConnected) return;
         const active = document.activeElement;
         opts.onShow($overlay, close, fitModalLayout);
-        if (!isTop() && dialog.contains(document.activeElement)) restoreStageDialogFocus(panel, active);
+        if (!isTop() && dialog.contains(document.activeElement))
+          restoreStageDialogFocus(panel, active);
       }, 30);
     }
   });
@@ -887,7 +953,8 @@ function showFullscreenEditor(opts) {
   var stats = countStats(originalValue);
   var overlayHtml =
     '<div class="ms-fs-editor-overlay" role="dialog" aria-modal="true" tabindex="-1" aria-label="' +
-    escAttr(opts.title || "全屏编辑") + '">' +
+    escAttr(opts.title || "全屏编辑") +
+    '">' +
     '<div class="ms-fs-header-bar">' +
     '<i class="fa-solid fa-up-right-and-down-left-from-center" style="color:var(--ms-accent);font-size:13px;"></i>' +
     '<span class="ms-fs-title-text">' +
@@ -911,7 +978,10 @@ function showFullscreenEditor(opts) {
     "</div>";
   $p.append(overlayHtml);
   var $overlay = $p.find(".ms-fs-editor-overlay");
-  $overlay.toggleClass("ms-fs-ai-prompt", $sourceTa.closest(".ms-bi-ai-notes").length > 0);
+  $overlay.toggleClass(
+    "ms-fs-ai-prompt",
+    $sourceTa.closest(".ms-bi-ai-notes").length > 0,
+  );
   const overlay = $overlay[0];
   var $ta = $overlay.find("#" + taId).val(originalValue);
   var ta = $ta[0];
@@ -964,15 +1034,25 @@ function showFullscreenEditor(opts) {
   });
   $ta.on("input", updateCount);
   function handleEditorKey(e) {
-    if (!overlay.isConnected || !el.classList.contains("ms-visible") ||
-      getTopStageDialog(el) !== overlay || e.isComposing || e.keyCode === 229) return;
+    if (
+      !overlay.isConnected ||
+      !el.classList.contains("ms-visible") ||
+      getTopStageDialog(el) !== overlay ||
+      e.isComposing ||
+      e.keyCode === 229
+    )
+      return;
     if (e.key === "Tab") {
       keepStageDialogTab(e, overlay);
     } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopImmediatePropagation();
       if (!e.repeat) closeOverlay();
-    } else if ((e.ctrlKey || e.metaKey) && e.key === "s" && overlay.contains(e.target)) {
+    } else if (
+      (e.ctrlKey || e.metaKey) &&
+      e.key === "s" &&
+      overlay.contains(e.target)
+    ) {
       e.preventDefault();
       e.stopImmediatePropagation();
       $overlay.find("#ms-fs-save").trigger("click");
@@ -1941,7 +2021,9 @@ function applyUICustomization() {
     );
     el.style.setProperty(
       "max-height",
-      "var(--ms-overlay-panel-max-height, " + data.settings.uiPanelHeight + "vh)",
+      "var(--ms-overlay-panel-max-height, " +
+        data.settings.uiPanelHeight +
+        "vh)",
       "important",
     );
   } else {
