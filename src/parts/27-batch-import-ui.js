@@ -24,7 +24,7 @@ function newBatchStageSession() {
   return {
     mode: "paste", paste: "", files: [], rows: [], pendingJson: [], pendingText: [], errors: [],
     nextRowId: 1, newGroupName: "", targetGroupId: "", page: 0, filter: "all",
-    pendingCommit: null, busy: false, readProgress: null, aiAction: null,
+    pendingCommit: null, busy: false, readProgress: null, aiAction: null, aiRemaining: null,
   };
 }
 
@@ -558,10 +558,10 @@ function batchStageStopAi(s, key) {
 function renderBatchStagePendingText(s, busy) {
   const sources = s.pendingText;
   return `<section aria-labelledby="ms-bi-pending-text-title">
-    <div class="ms-imp-preview-title" id="ms-bi-pending-text-title">未识别到固定格式</div>
-    <div class="ms-import-opt-desc">可保留为一条草稿，也可以和本批其他文件一起交给 AI 识别。</div>
+    <div class="ms-imp-preview-title" id="ms-bi-pending-text-title">待识别文本</div>
+    <div class="ms-import-opt-desc">可保留为一条草稿，也可以交给 AI 识别。</div>
     ${sources.map((source, i) => `<div class="ms-bi-text-source">
-      <div class="ms-bi-text-source-name"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> ${esc(source.name)}</div>
+      <div class="ms-bi-text-source-name"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> ${esc(source.name)}${source.fragment ? ` <span class="ms-import-opt-desc">· 第 ${(source.lineOffset || 0) + 1} 行起</span>` : ""}</div>
       <div class="ms-form-btns ms-bi-text-actions">
         <button type="button" class="ms-tbtn" data-batch-text="${i}"${busy}><i class="fa-solid fa-file-circle-plus" aria-hidden="true"></i> 作为一条</button>
       </div>
@@ -602,6 +602,11 @@ function renderBatchStageReview(v) {
   const busy = s.busy || !!s.pendingCommit ? " disabled" : "";
   const localSuggestions = batchStageLocalSuggestions(s, count.selected);
   const suggestionsActive = s.aiAction === "suggestions";
+  const remainingActive = s.aiAction === "remaining";
+  const remaining = batchStageAiRemaining(s);
+  const pendingAi = remaining && (remaining.sources.length || remaining.rows.length);
+  const remainingText = pendingAi ? [remaining.sources.length && `${remaining.sources.length} 段文本`,
+    remaining.rows.length && `${remaining.rows.length} 条草稿`].filter(Boolean).join("、") : "";
   // Keep the retry control on screen while it is the only way to stop that request.
   const retryBusy = s.aiAction?.startsWith("retry:") ? " disabled" : "";
   const pager = pageCount > 1 ? `<div class="ms-form-row" style="align-items:center;justify-content:center;">
@@ -623,14 +628,17 @@ function renderBatchStageReview(v) {
         <button type="button" class="ms-tbtn" id="ms-batch-select-ready"${busy}>选中正常条目</button><button type="button" class="ms-tbtn" id="ms-batch-clear-select"${busy}>取消全选</button>
         <button type="button" class="ms-tbtn" id="ms-batch-move"${busy || (!count.selected.length ? " disabled" : "")}><i class="fa-solid fa-folder-open" aria-hidden="true"></i> 移动已选</button></div>` : ""}
     ${localSuggestions || s.pendingText.length || s.pendingJson.length || suggestionsActive ? _msSetRow({id: "ms-batch-request-suggestions", act: "batch-suggestions",
-      icon: suggestionsActive ? "fa-stop" : "fa-wand-magic-sparkles", title: suggestionsActive ? "停止整理" : "AI 整理这一批",
-      desc: s.pendingJson.length && !suggestionsActive ? "先确认如何处理尚未映射的 JSON，再开始整理" :
+      icon: suggestionsActive ? "fa-stop" : "fa-wand-magic-sparkles",
+      title: suggestionsActive ? "停止整理" : pendingAi ? "重新选择整理选项" : "AI 整理这一批",
+      desc: pendingAi && !suggestionsActive ? "按新选项开始一轮整理，将替换本轮待整理范围" :
+        s.pendingJson.length && !suggestionsActive ? "先确认如何处理尚未映射的 JSON，再开始整理" :
          s.pendingText.length ? `识别 ${s.pendingText.length} 份文本，可同时整理已映射或已识别的条目` : "整理本批已选条目，也可补标题",
       chevron: !suggestionsActive, focusable: suggestionsActive || !busy}) : ""}
+    ${pendingAi && !s.busy ? `<div class="ms-import-opt-desc">待整理：${remainingText}。可先导入已选条目，继续整理时不会重复发送已完成的内容。</div>` : ""}
     ${renderStageAiStatus(s.progress, {
-      streaming: s.aiStreaming, continuing: s.aiAction === "continue", textId: "ms-batch-stream-text",
+      streaming: s.aiStreaming, continuing: remainingActive && !s.aiStreaming, textId: "ms-batch-stream-text",
       response: s.busy ? null : s.aiFailureResponse,
-      action: renderStageAiContinueButton(s.aiContinuation, s.aiAction === "continue", busy),
+      action: renderBatchStageRemainingButton(pendingAi, remainingActive, busy),
     })}
     ${s.pendingCommit ? `<div><div class="ms-imp-preview-title">${s.busy ? "正在保存剧场库…" : "尚未确认保存成功"}</div>${s.busy ? "" : '<div class="ms-import-opt-desc">不会重复添加这些条目，可重试保存。</div><div class="ms-form-row ms-bi-option-actions"><button type="button" class="ms-tbtn primary" id="ms-batch-retry-save">重试保存</button></div>'}</div>` : ""}
   </div>
@@ -663,10 +671,8 @@ function renderBatchStageReview(v) {
     if (row) navigateTo({name: "batch-import-detail", session: s, rowId: row.id, sequential});
   });
   $b.on("click.ms", ".ms-ai-response-btn", () => showStageAiResponse(s.aiFailureResponse));
-  $b.on("click.ms", "[data-stage-ai-continue]", () => {
-    if (!batchStageStopAi(s, "continue") && !s.busy && !s.pendingCommit && !s.aiConfirmOpen) {
-      void s.aiContinuation?.();
-    }
+  $b.on("click.ms", "[data-batch-ai='remaining']", () => {
+    if (!batchStageStopAi(s, "remaining")) void continueBatchStageImport(s, refresh);
   });
   $b.on("click.ms", "#ms-batch-map", () => {
     if (s.busy || s.pendingCommit || s.aiConfirmOpen) return;
@@ -676,7 +682,9 @@ function renderBatchStageReview(v) {
     if (s.busy || s.pendingCommit || s.aiConfirmOpen) return;
     const source = s.pendingText[Number(this.dataset.batchText)];
     if (!source) return;
-    batchStageAddRows(s, [{title: "", content: source.text, review: "未分条，请查看原文"}], source.name);
+    batchStageAddRows(s, [{title: "", content: source.text, review: "未分条，请查看原文",
+      startLine: source.fragment ? (source.lineOffset || 0) + 1 : undefined}], source.name,
+      source.placement ? {placement: source.placement} : undefined);
     s.pendingText = s.pendingText.filter((x) => x !== source);
     refresh();
   });
@@ -830,12 +838,13 @@ function confirmBatchStageAi({recognize = false, offerPreview = false, batch, gr
   const allowTitle = recognize || choices.canSuggestTitles;
   const switches = [
     ...allowTitle ? [["new-title", "为缺少标题的条目起标题", "只补标题，不替换已有标题", true]] : [],
-    ["folders", "发送已有子文件夹", choices.folders.length ? `发送${groupLabel}下的文件夹名称，供 AI 匹配` : "当前归属没有可匹配的文件夹", choices.folders.length > 0],
+    ["folders", "发送已有子文件夹", choices.folders.length ? `发送${groupLabel}下的文件夹名称，供 AI 匹配` :
+      "当前没有可匹配的文件夹，可在继续整理时发送已保存的文件夹", choices.newFolderEligible],
     ["new-folder", "允许建议新文件夹", choices.newFolderEligible ? `在${groupLabel}下建议新文件夹，确认导入时才创建` : "仅能在已有或待创建的分组下建议", choices.newFolderEligible],
-    ["series", "建议已有系列", !choices.seriesEligible ? noEligibleSeries : choices.series.length ?
-      `发送${groupLabel}中可匹配的已有系列` : `${groupLabel}中暂无可推荐的已有系列`, choices.series.length > 0],
+    ["series", "发送已有系列", !choices.seriesEligible ? noEligibleSeries : choices.series.length ?
+      `发送${groupLabel}中可匹配的已有系列` : "当前没有可匹配的系列，可在继续整理时发送已保存的系列", choices.seriesEligible],
     ["new-series", "允许建议新系列", choices.seriesEligible ? "可与已有系列同时开启，没有合适的已有系列时按剧情或设定建议" : noEligibleSeries, choices.seriesEligible],
-    ["stream", "流式接收", "边生成边接收，结果完整后再更新预览", true],
+    ["stream", "流式接收", "显示接收进度，已通过校验的结果可先预览", true],
   ];
   const message = recognize ? "待识别的内容会发送给酒馆当前连接的API模型，由AI辅助整理。" :
     (offerPreview ? "已识别出剧场条目，可以直接预览。" : "") + "开始整理后，内容会发送给酒馆当前连接的API模型。";
@@ -857,6 +866,7 @@ function confirmBatchStageAi({recognize = false, offerPreview = false, batch, gr
       {text: batch || offerPreview ? "开始整理" : recognize ? "开始识别" : "获取建议", primary: true, cls: "primary", action: ($modal) => {
         const {preferences, sendTags, tags} = readStageAiOrganizeOptions($modal, prefix, switches, choices.tags);
         const chosen = {
+          sendFolders: preferences.folders === true, sendSeries: preferences.series === true,
           folders: preferences.folders ? choices.folders : [], series: preferences.series ? choices.series : [], tags,
           allowNewFolder: preferences["new-folder"] === true, allowNewSeries: preferences["new-series"] === true,
           allowNewTitle: preferences["new-title"] === true,
@@ -865,7 +875,7 @@ function confirmBatchStageAi({recognize = false, offerPreview = false, batch, gr
         const plan = makePlan(chosen, notes);
         if (!plan.issue) {
           rememberStageAiOrganizePreferences(preferences);
-          return {plan, ...chosen, stream: preferences.stream === true};
+          return {plan, ...chosen, notes, stream: preferences.stream === true};
         }
         const error = recognize ? "没有可识别的内容。未发送请求。" : sendTags && !chosen.tags.length ?
           "请选择要发送的标签，或开启其他整理选项。未发送请求。" : "请开启一项整理建议，或填写正文整理要求。未发送请求。";
@@ -876,10 +886,7 @@ function confirmBatchStageAi({recognize = false, offerPreview = false, batch, gr
   });
 }
 
-function batchStageAiFailureMessage(issue, requestError, continuation) {
-  if (issue === "truncated-response") return "AI 回复疑似截断，可以从最后一条完整记录续写。";
-  if (issue === "continuation-mismatch") return "这次续写没能接上，之前收到的内容未被替换。";
-  if (continuation) return "AI 请求中断，已保留收到的完整记录，可以续写。";
+function batchStageAiFailureMessage(issue, requestError) {
   if (issue === "request-failed" && stageAiConnectionReset(requestError)) {
     return "AI 请求连接中断（ECONNRESET）。请查看酒馆服务端日志，先用同一 API 在普通聊天里测试，再用少量条目试整理。如果多个 API 都中断，请检查酒馆共用的代理或网络出口。";
   }
@@ -891,10 +898,10 @@ function renderStageAiResponseButton(response) {
   return response ? '<button type="button" class="ms-tbtn ms-ai-response-btn" title="查看 AI 原始返回" aria-label="查看 AI 原始返回"><i class="fa-solid fa-file-code" aria-hidden="true"></i></button>' : "";
 }
 
-function renderStageAiContinueButton(available, active = false, disabled = "") {
-  if (active) return '<button type="button" class="ms-tbtn ms-ai-continue-btn ms-ai-stop-btn" data-stage-ai-continue data-batch-ai="continue"><i class="fa-solid fa-stop" aria-hidden="true"></i><span>停止续写</span></button>';
+function renderBatchStageRemainingButton(available, active, disabled) {
+  if (active) return '<button type="button" class="ms-tbtn ms-ai-continue-btn ms-ai-stop-btn" data-batch-ai="remaining"><i class="fa-solid fa-stop" aria-hidden="true"></i><span>停止整理</span></button>';
   if (!available) return "";
-  return `<button type="button" class="ms-tbtn ms-ai-continue-btn" data-stage-ai-continue data-batch-ai="continue" title="从最后一条完整记录续写；点击会再发一次 AI 请求"${disabled}><i class="fa-solid fa-play" aria-hidden="true"></i><span>续写</span></button>`;
+  return `<button type="button" class="ms-tbtn ms-ai-continue-btn" data-batch-ai="remaining" title="仅发送待整理的内容；点击会再发一次 AI 请求"${disabled}><i class="fa-solid fa-play" aria-hidden="true"></i><span>继续整理剩余</span></button>`;
 }
 
 function renderStageAiStatus(message, {streaming = false, continuing = false, response, action = "", textId} = {}) {
@@ -936,7 +943,7 @@ function showStageAiResponse(response) {
 }
 
 function batchStageAiStreamLabel(s) {
-  return s.aiAction === "continue" ? "续写接收中" : "流式接收中";
+  return s.aiAction === "remaining" ? "继续整理中" : "流式接收中";
 }
 
 function batchStageAiStreamProgress(s, signal) {
@@ -951,117 +958,123 @@ function batchStageAiStreamProgress(s, signal) {
   };
 }
 
-// A continuation uses exactly the source/row snapshot and options that were sent before.
-function batchStageAiImportGuard(s, sources, rows) {
-  const fields = ["title", "content", "groupId", "folderId", "newFolder", "series", "needsTitle", "confirmed", "skipped", "include", "review", "startLine", "endLine"];
-  const target = s.targetGroupId;
-  const drafts = [...new Set([...rows, ...sources.map((source) => source.replaces).filter(Boolean)])].map((row) => ({
-    row, fields: fields.map((key) => row[key]), tags: row.tagIds.slice(),
-  }));
-  const documents = sources.filter((source) => !source.replaces).map((source) => ({source, text: source.text}));
-  return () => {
-    const present = new Set(s.rows);
-    return s.targetGroupId === target && drafts.every((before) => present.has(before.row) &&
-      fields.every((key, i) => before.row[key] === before.fields[i]) &&
-      before.row.tagIds.length === before.tags.length && before.tags.every((id, i) => id === before.row.tagIds[i])) &&
-      documents.every(({source, text}) => s.pendingText.includes(source) && source.text === text);
+function batchStageAiDraftSnapshot(row) {
+  return {row, title: row.title, content: row.content, groupId: row.groupId};
+}
+
+function batchStageAiRemaining(s) {
+  const pending = s.aiRemaining;
+  if (!pending) return null;
+  const activeRows = new Set(s.rows);
+  const activeText = new Set(s.pendingText);
+  // A confirmed, removed or manually rewritten draft does not need another model pass.
+  return {sources: pending.sources.filter((source) => source.replaces ?
+    activeRows.has(source.replaces) && !source.replaces.confirmed && !source.replaces.skipped &&
+      !source.replaces.title.trim() && source.replaces.content === source.text &&
+      (source.replaces.groupId || "") === pending.groupId : activeText.has(source)),
+    rows: pending.rows.filter(({row, title, content, groupId}) => activeRows.has(row) &&
+      !row.confirmed && !row.skipped && row.title === title && row.content === content && row.groupId === groupId),
   };
 }
 
-function batchStageAiImportFailure(s, refresh, result, unchanged, rerun) {
-  const {issue, requestError, response, continuation} = result;
-  s.progress = batchStageAiFailureMessage(issue, requestError, continuation);
-  if (response) s.aiFailureResponse = response;
-  s.aiContinuation = continuation ? () => {
-    if (!batchStageImportViewIsCurrent(s, "batch-import-review") || s.busy || s.pendingCommit || s.aiConfirmOpen) return;
-    if (unchanged()) return rerun(continuation);
-    s.aiContinuation = null;
-    s.progress = "原文或待整理条目已变化，请重新开始整理。";
-    refresh();
-  } : null;
+function batchStageAiRoundInput(rows, groupId) {
+  return rows.map((row) => ({...row,
+    folderEligible: (row.groupId || "") === groupId && !row.folderId && !row.newFolder,
+    seriesEligible: (row.groupId || "") === groupId && !row.series,
+  }));
+}
+
+function continueBatchStageImport(s, refresh) {
+  if (s.busy || s.pendingCommit || s.aiConfirmOpen || !batchStageImportViewIsCurrent(s, "batch-import-review")) return;
+  const pending = s.aiRemaining;
+  if (!pending) return;
+  const {sources, rows: snapshots} = batchStageAiRemaining(s);
+  const rows = snapshots.map(({row}) => row);
+  if ((pending.targetGroupId !== null && s.targetGroupId !== pending.targetGroupId) || !(sources.length || rows.length)) {
+    s.aiRemaining = null;
+    s.progress = sources.length || rows.length ? "目标分组已变更，请重新选择整理选项。" : "没有需要继续整理的内容。";
+    return refresh();
+  }
+  const {groupId, selection: authorized} = pending;
+  const choices = batchStageAiChoices(groupId);
+  const tagIds = new Set(authorized.tags.map(({id}) => id));
+  const options = {...authorized,
+    folders: authorized.sendFolders ? choices.folders : [], series: authorized.sendSeries ? choices.series : [],
+    tags: choices.tags.filter(({id}) => tagIds.has(id)),
+    allowNewFolder: authorized.allowNewFolder && choices.newFolderEligible,
+    allowNewSeries: authorized.allowNewSeries && choices.seriesEligible,
+  };
+  const input = batchStageAiRoundInput(rows, groupId);
+  const plan = planBatchStageImport(sources, input, options);
+  if (plan.issue) {
+    s.aiRemaining = null;
+    s.progress = "待整理内容已不符合当前选项，未发送请求。";
+    return refresh();
+  }
+  return executeBatchStageSuggestions(s, refresh, {sources, rows, input, groupId, selection: {...options, plan}}, "remaining");
 }
 
 async function batchStageRecognizeSources(s, sources, refresh) {
   if (s.busy || s.pendingCommit || s.aiConfirmOpen || !sources.length) return;
   const retry = sources.length === 1 ? sources[0].replaces : null;
-  const action = retry ? `retry:${retry.id}` : sources.length > 1 ? "text:all" : `text:${s.pendingText.indexOf(sources[0])}`;
-  const groupId = (retry ? retry.groupId : s.targetGroupId) || "";
-  const groupName = batchStageDraftGroupName(s, {groupId});
+  if (!retry || retry.confirmed || retry.skipped || retry.title.trim()) return;
+  const groupId = retry.groupId || "";
+  sources = sources.map((source) => ({...source, lineOffset: Number.isInteger(retry.startLine) ? retry.startLine - 1 : 0}));
   let selection;
   s.aiConfirmOpen = true;
   try {
-    selection = await confirmBatchStageAi({recognize: true, groupName,
-      choices: batchStageAiChoices(groupId, {folder: !retry?.folderId && !retry?.newFolder, series: !retry?.series}),
-      makePlan: (options, notes) => planBatchStageRecognition(sources, {...options, notes}),
+    selection = await confirmBatchStageAi({recognize: true, groupName: batchStageDraftGroupName(s, {groupId}),
+      choices: batchStageAiChoices(groupId, {folder: !retry.folderId && !retry.newFolder, series: !retry.series}),
+      makePlan: (options, notes) => planBatchStageImport(sources, [], {...options, notes}),
     });
   } finally { s.aiConfirmOpen = false; }
-  if (!selection || s.busy || s.pendingCommit || !batchStageImportViewIsCurrent(s, "batch-import-review")) return;
-  const unchanged = batchStageAiImportGuard(s, sources, []);
-  return executeBatchStageRecognition(s, sources, refresh, {action, groupId, selection, unchanged});
-}
-
-async function executeBatchStageRecognition(s, sources, refresh, context, continuation) {
-  const {action, groupId, selection, unchanged} = context;
-  const stoppedStatus = continuation ? "已停止续写，之前收到的内容已保留。" : "已停止识别，原文未改动。";
-  const active = continuation ? "continue" : action;
-  const controller = new AbortController();
-  s.busy = true;
-  s.abort = controller;
-  s.aiAction = active;
-  s.aiStreaming = selection.stream;
-  if (!continuation) {
-    s.aiFailureResponse = null;
-    s.aiContinuation = null;
-  }
-  s.progress = s.aiStreaming ? `${batchStageAiStreamLabel(s)} · 等待首段数据…` : continuation ? "正在续写…" : "正在识别…";
-  refresh(active);
-  try {
-    const reply = await runBatchStageRecognition(selection.plan, {
-      signal: controller.signal, stream: selection.stream, onStream: batchStageAiStreamProgress(s, controller.signal), continuation,
-    });
-    if (controller.signal.aborted) {
-      s.progress = stoppedStatus;
-      return;
-    }
-    if (reply.issue) return batchStageAiImportFailure(s, refresh, reply, unchanged,
-      (token) => executeBatchStageRecognition(s, sources, refresh, context, token));
-    s.aiContinuation = null;
-    s.aiFailureResponse = null;
-    const {metadataIncomplete, rewriteIncomplete} = batchStageApplyRecognized(s, sources, reply.sources, groupId, selection);
-    s.progress = rewriteIncomplete ?
-      "部分正文未能按要求改写。" : metadataIncomplete ?
-      "部分整理建议未能应用，可在预览中手动修改。" : "识别结束，请检查预览和未能识别的段落。";
-  } catch (error) {
-    if (!controller.signal.aborted) toast("error", "AI 识别未完成：" + (error?.message || "未知错误"));
-    s.progress = controller.signal.aborted ? stoppedStatus : "识别中断，可以重试，或作为一条手动整理。";
-  } finally {
-    s.busy = false;
-    s.abort = null;
-    s.aiAction = null;
-    s.aiStreaming = false;
-    if (batchStageImportViewIsCurrent(s, "batch-import-review")) refresh(s.aiContinuation ? "continue" : controller.signal.aborted ? action : undefined);
-  }
+  if (!selection || s.busy || s.pendingCommit || !batchStageImportViewIsCurrent(s, "batch-import-review") ||
+      !s.rows.includes(retry) || retry.confirmed || retry.skipped || retry.title.trim() ||
+      retry.content !== sources[0].text || (retry.groupId || "") !== groupId) return;
+  return executeBatchStageSuggestions(s, refresh, {sources, rows: [], input: [], groupId, selection, targetGroupId: null}, `retry:${retry.id}`);
 }
 
 function batchStageApplyRecognized(s, sources, results, groupId, selection) {
   let metadataIncomplete = false;
   let rewriteIncomplete = false;
   let unrecognized = false;
+  let recognizedCount = 0;
+  const remaining = [];
   results.forEach((result, i) => {
     const source = sources[i];
-    const {rows} = result;
-    metadataIncomplete ||= !!result.metadataIncomplete;
-    unrecognized ||= !rows.length || rows.some((row) => !!row.review);
+    const {rows, remainingTexts, remainingStartLines} = result;
+    const count = result.recognizedCount ?? rows.filter(({review}) => !review || review === "missing-title").length;
+    metadataIncomplete ||= !!result.metadataIncomplete || rows.some((row) => row.metadataIncomplete);
+    unrecognized ||= rows.some((row) => !!row.review);
     rewriteIncomplete ||= !!result.rewriteIncomplete || rows.some((row) => row.rewriteIncomplete);
-    if (source.replaces) {
-      if (rows.some((row) => !row.review)) batchStageReplaceAiReview(s, source.replaces, rows, selection);
-    } else if (rows.length) {
-      batchStageAddRows(s, rows, source.name, {fromAi: true, placement: {groupId: groupId || null},
-        aiOptions: selection});
-      s.pendingText = s.pendingText.filter((x) => x !== source);
+    recognizedCount += count;
+    // If nothing could be recovered, retain the existing source (or retry draft) intact.
+    if (!rows.length && remainingTexts.length === 1 && remainingTexts[0] === source.text) {
+      remaining.push(source);
+      return;
     }
+    const fragments = remainingTexts.map((text, index) => ({...source, text, fragment: true,
+      lineOffset: (source.lineOffset || 0) + (remainingStartLines[index] || 1) - 1,
+      replaces: undefined, placement: source.placement || source.replaces}));
+    if (source.replaces && !count) return;
+    const offset = source.lineOffset || 0;
+    const withLines = rows.map((row) => ({...row,
+      startLine: row.startLine == null ? undefined : row.startLine + offset,
+      endLine: row.endLine == null ? undefined : row.endLine + offset,
+    }));
+    if (source.replaces) {
+      batchStageReplaceAiReview(s, source.replaces, withLines, selection);
+      s.pendingText.push(...fragments);
+    } else {
+      const placement = source.placement && (source.placement.groupId || "") === groupId ?
+        source.placement : {groupId: groupId || null};
+      batchStageAddRows(s, withLines, source.name, {fromAi: true, placement, aiOptions: selection});
+      const position = s.pendingText.indexOf(source);
+      if (position !== -1) s.pendingText.splice(position, 1, ...fragments);
+    }
+    remaining.push(...fragments);
   });
-  return {metadataIncomplete, rewriteIncomplete, unrecognized};
+  return {metadataIncomplete, rewriteIncomplete, unrecognized, recognizedCount, remaining};
 }
 
 function batchStageReplaceAiReview(s, oldRow, results, aiOptions) {
@@ -1069,11 +1082,7 @@ function batchStageReplaceAiReview(s, oldRow, results, aiOptions) {
   if (position < 0 || oldRow.confirmed || oldRow.title.trim()) return;
   s.rows.splice(position, 1);
   const previousLength = s.rows.length;
-  const lineOffset = Number.isInteger(oldRow.startLine) ? oldRow.startLine - 1 : 0;
-  batchStageAddRows(s, results.map((row) => ({...row,
-    startLine: row.startLine == null ? undefined : row.startLine + lineOffset,
-    endLine: row.endLine == null ? undefined : row.endLine + lineOffset,
-  })), oldRow.source, {fromAi: true, placement: oldRow, aiOptions});
+  batchStageAddRows(s, results, oldRow.source, {fromAi: true, placement: oldRow, aiOptions});
   const replacements = s.rows.splice(previousLength);
   s.rows.splice(position, 0, ...replacements);
   s.filter = "all";
@@ -1111,11 +1120,8 @@ async function batchStageSuggest(s, refresh, {offerPreview = false, wholeBatch =
   const local = batchStageLocalSuggestions(s, batchStageCounts(s).selected, !!sources.length);
   if (!local) return;
   const {rows, groupId, choices} = local;
-  const isInScope = (row) => (row.groupId || "") === groupId;
-  const input = rows.map((row) => ({...row,
-    folderEligible: isInScope(row) && !row.folderId && !row.newFolder,
-    seriesEligible: isInScope(row) && !row.series,
-  }));
+  const targetGroupId = s.targetGroupId;
+  const input = batchStageAiRoundInput(rows, groupId);
   let selection;
   s.aiConfirmOpen = true;
   try {
@@ -1125,38 +1131,37 @@ async function batchStageSuggest(s, refresh, {offerPreview = false, wholeBatch =
       makePlan: (options, notes) => planBatchStageImport(sources, input, {...options, notes})});
   } finally { s.aiConfirmOpen = false; }
   if (!selection || s.busy || s.pendingCommit || !batchStageImportViewIsCurrent(s, "batch-import-review")) return;
-  const unchanged = batchStageAiImportGuard(s, sources, rows);
-  return executeBatchStageSuggestions(s, refresh, {sources, rows, groupId, input, selection, unchanged});
+  if (s.targetGroupId !== targetGroupId || sources.some((source) => !s.pendingText.includes(source))) return;
+  return executeBatchStageSuggestions(s, refresh, {sources, rows, groupId, input, selection, targetGroupId});
 }
 
-async function executeBatchStageSuggestions(s, refresh, context, continuation) {
-  const {sources, rows, groupId, input, selection, unchanged} = context;
-  const stoppedStatus = continuation ? "已停止续写，之前收到的内容已保留。" : "已停止获取建议。";
+async function executeBatchStageSuggestions(s, refresh, context, action = "suggestions") {
+  const {sources, rows, groupId, input, selection} = context;
+  const targetGroupId = action === "remaining" ? s.aiRemaining.targetGroupId : context.targetGroupId;
+  const stoppedStatus = "已停止整理。本轮未更新预览。";
   const isInScope = (row) => (row.groupId || "") === groupId;
+  const {plan, ...authorization} = selection;
+  const round = {sources, rows: rows.map(batchStageAiDraftSnapshot), groupId, targetGroupId, selection: authorization};
+  s.aiRemaining = round;
   s.busy = true;
   const controller = new AbortController();
   s.abort = controller;
-  s.aiAction = continuation ? "continue" : "suggestions";
+  s.aiAction = action;
   s.aiStreaming = selection.stream;
-  if (!continuation) {
-    s.aiFailureResponse = null;
-    s.aiContinuation = null;
-  }
-  s.progress = s.aiStreaming ? `${batchStageAiStreamLabel(s)} · 等待首段数据…` : continuation ? "正在续写…" : sources.length ? "正在识别和整理…" : "正在获取整理建议…";
+  if (action !== "remaining") s.aiFailureResponse = null;
+  s.progress = s.aiStreaming ? `${batchStageAiStreamLabel(s)} · 等待首段数据…` : action === "remaining" ? "正在整理剩余内容…" :
+    sources.length ? "正在识别和整理…" : "正在获取整理建议…";
   refresh(s.aiAction);
   try {
-    const reply = await runBatchStageImport(selection.plan, {
-      signal: controller.signal, stream: selection.stream, onStream: batchStageAiStreamProgress(s, controller.signal), continuation,
+    const reply = await runBatchStageImport(plan, {
+      signal: controller.signal, stream: selection.stream, onStream: batchStageAiStreamProgress(s, controller.signal),
     });
-    if (controller.signal.aborted) {
+    if (controller.signal.aborted || reply.issue === "cancelled") {
       s.progress = stoppedStatus;
       return;
     }
-    if (reply.issue) return batchStageAiImportFailure(s, refresh, reply, unchanged,
-      (token) => executeBatchStageSuggestions(s, refresh, context, token));
-    s.aiContinuation = null;
-    s.aiFailureResponse = null;
-    const {suggestions, errors, sources: results} = reply;
+    const {suggestions, errors, sources: results, completedIndexes, remainingIndexes} = reply;
+    if (reply.response) s.aiFailureResponse = reply.response;
     const rewrittenRows = [];
     const resolveSeries = batchStageAiSeriesResolver(s, groupId, selection);
     for (const suggestion of suggestions) {
@@ -1179,17 +1184,26 @@ async function executeBatchStageSuggestions(s, refresh, context, continuation) {
         row.content = suggestion.content;
         rewrittenRows.push(row);
       }
-      if (!row.needsTitle && !suggestion.metadataIncomplete && !suggestion.rewriteIncomplete) row.metadataSuggested = true;
     }
+    for (const index of completedIndexes) if (rows[index] && !rows[index].needsTitle) rows[index].metadataSuggested = true;
     for (const row of rewrittenRows) {
       batchStageDetailRefreshDuplicate(s.rows, row);
       if (row.duplicate) row.include = false;
     }
     const recognized = batchStageApplyRecognized(s, sources, results, groupId, selection);
-    s.progress = recognized.rewriteIncomplete || suggestions.some((item) => item.rewriteIncomplete) ?
-      "部分正文未能按要求改写。" : errors.length || recognized.metadataIncomplete ?
-      "部分整理结果未能应用，可在预览中手动修改。" : recognized.unrecognized ?
-      "有未能识别的内容，请在预览中检查。" : "已应用整理结果，可在预览中继续修改。";
+    const missing = new Set(remainingIndexes);
+    const pending = {...round, sources: recognized.remaining, rows: round.rows.filter((_entry, index) => missing.has(index))};
+    s.aiRemaining = pending.sources.length || pending.rows.length ? pending : null;
+    const progressed = recognized.recognizedCount + completedIndexes.length;
+    if (!s.aiRemaining && !reply.issue && !errors.length && !reply.response) s.aiFailureResponse = null;
+    if (s.aiRemaining && progressed) s.progress = `本轮已完成 ${progressed} 条，结果已加入预览。`;
+    else if (!progressed && (reply.issue === "request-failed" || reply.issue === "invalid-response")) s.progress = batchStageAiFailureMessage(reply.issue, reply.requestError);
+    else if (s.aiRemaining) s.progress = "部分结果缺失或未通过校验。";
+    else if (recognized.rewriteIncomplete) s.progress = "部分正文未能按要求改写，原文已保留。";
+    else if (errors.length || recognized.metadataIncomplete) s.progress = "部分整理结果未通过校验，可在预览中检查。";
+    else if (reply.issue) s.progress = "已保留本轮通过校验的结果，请检查导入预览。";
+    else if (recognized.unrecognized) s.progress = "有未能识别的内容，请在预览中检查。";
+    else s.progress = "整理完成，请检查导入预览。";
   } catch (error) {
     if (!controller.signal.aborted) toast("error", "获取建议失败：" + (error?.message || "未知错误"));
     s.progress = controller.signal.aborted ? stoppedStatus : "未完成，可以重试或手动整理。";
@@ -1198,7 +1212,7 @@ async function executeBatchStageSuggestions(s, refresh, context, continuation) {
     s.abort = null;
     s.aiAction = null;
     s.aiStreaming = false;
-    if (batchStageImportViewIsCurrent(s, "batch-import-review")) refresh(s.aiContinuation ? "continue" : controller.signal.aborted ? "suggestions" : undefined);
+    if (batchStageImportViewIsCurrent(s, "batch-import-review")) refresh(s.aiRemaining ? "remaining" : action);
   }
 }
 
@@ -1234,6 +1248,14 @@ async function batchStageCommit(s, mode, refresh) {
   if (newGroup) {
     s.rows.forEach((r) => { if (r.groupId === "_new") r.groupId = newGroup.id; });
     if (s.targetGroupId === "_new") s.targetGroupId = newGroup.id;
+    if (s.aiRemaining) {
+      if (s.aiRemaining.groupId === "_new") s.aiRemaining.groupId = newGroup.id;
+      if (s.aiRemaining.targetGroupId === "_new") s.aiRemaining.targetGroupId = newGroup.id;
+      for (const snapshot of s.aiRemaining.rows) if (snapshot.groupId === "_new") snapshot.groupId = newGroup.id;
+    }
+    for (const source of s.pendingText) {
+      if (source.placement?.groupId === "_new") source.placement = {...source.placement, groupId: newGroup.id};
+    }
     s.newGroupName = "";
   }
   for (const row of s.rows) {

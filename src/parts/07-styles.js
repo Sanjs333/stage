@@ -467,6 +467,9 @@ function getCSS() {
 }
 .ms-ai-status-activity{font-variant-numeric:tabular-nums;}
 .ms-ai-status-actions{display:flex;flex:none;align-items:center;gap:5px;}
+.ms-bi-review-tools>.ms-ai-status{flex-wrap:wrap;row-gap:5px;}
+.ms-bi-review-tools>.ms-ai-status>.ms-ai-status-message{flex-basis:10em;}
+.ms-bi-review-tools>.ms-ai-status>.ms-ai-status-actions{margin-inline-start:auto;}
 .ms-ai-status-actions>.ms-tbtn{
   display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:28px;padding:3px 8px;margin:0;
   font-size:12px;line-height:1.2;white-space:nowrap;
