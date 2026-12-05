@@ -99,7 +99,6 @@ function getCSS() {
 .ms-card-info{flex:1;min-width:0;}
 .ms-card-locations{display:flex;flex-wrap:wrap;align-items:center;gap:2px 7px;font-size:10px;line-height:1.3;}
 .ms-card-location{display:inline-flex;align-items:center;gap:3px;min-width:0;max-width:100%;margin:0;padding:0;border:0;border-radius:2px;background:none;color:var(--SmartThemeQuoteColor,#999);font:inherit;}
-.ms-card-location[data-stage-location="prompt"]{color:var(--ms-accent);}
 .ms-card-location>i{flex:none;font-size:9px;}
 .ms-card-location-label{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
 .ms-card-title{font-size:13px;font-weight:500;color:var(--SmartThemeBodyColor,#ddd);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}

@@ -3,7 +3,7 @@
 
 (function () {
   "use strict";
-const SCRIPT_BUILD_ID = "8a3e8d1d0b2035d1a929daf452e3564af1d06f4488becd89fe8fa36ece2edd64";
+const SCRIPT_BUILD_ID = "c91b369298d91a7de613aba565063f96caa5bd94f32400eaf1ca0d3236fb8169";
 
 const STORAGE_KEY = "miniStage_data";
 const PANEL_ID = "mini-stage-panel";
@@ -7627,7 +7627,6 @@ function getCSS() {
 .ms-card-info{flex:1;min-width:0;}
 .ms-card-locations{display:flex;flex-wrap:wrap;align-items:center;gap:2px 7px;font-size:10px;line-height:1.3;}
 .ms-card-location{display:inline-flex;align-items:center;gap:3px;min-width:0;max-width:100%;margin:0;padding:0;border:0;border-radius:2px;background:none;color:var(--SmartThemeQuoteColor,#999);font:inherit;}
-.ms-card-location[data-stage-location="prompt"]{color:var(--ms-accent);}
 .ms-card-location>i{flex:none;font-size:9px;}
 .ms-card-location-label{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
 .ms-card-title{font-size:13px;font-weight:500;color:var(--SmartThemeBodyColor,#ddd);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
@@ -9500,14 +9499,13 @@ function injectFilterPanel($p) {
   bindFilterEvents($p);
 }
 function buildStageCardLocation(kind, label, icon, color) {
-  const exact = kind === "prompt";
   const content = icon + '<span class="ms-card-location-label">' +
-    (exact ? esc(label) : highlightText(label, searchQuery)) + '</span>';
+    highlightText(label, searchQuery) + '</span>';
   const style = color ? ' style="color:' + escAttr(color) + '"' : '';
   return selectMode
     ? '<span class="ms-card-location"' + style + '>' + content + '</span>'
     : '<button type="button" class="ms-card-location ms-location-link" data-stage-location="' + kind +
-      '" title="' + escAttr(exact ? "定位到此剧场" : "定位到 " + label) + '"' + style + '>' + content + '</button>';
+      '" title="' + escAttr("定位到 " + label) + '"' + style + '>' + content + '</button>';
 }
 
 function getPromptCardBlocks(list, showGroupLabel) {
@@ -9574,9 +9572,6 @@ function getPromptCardBlocks(list, showGroupLabel) {
       if (cardSeriesName) {
         _metaParts.push(buildStageCardLocation("series", cardSeriesName,
           '<i class="fa-solid fa-layer-group" aria-hidden="true"></i>', 'var(--ms-accent)'));
-      }
-      if (searchQuery && !selectMode) {
-        _metaParts.push(buildStageCardLocation("prompt", "定位", '<i class="fa-solid fa-location-crosshairs" aria-hidden="true"></i>'));
       }
       if (_metaParts.length > 0) {
         seriesAboveH = '<div class="ms-card-locations">' + _metaParts.join("") + "</div>";
