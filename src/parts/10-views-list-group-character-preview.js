@@ -553,7 +553,15 @@ function renderSubGroup(v) {
   $p.find("#ms-body").on(
     "click.ms",
     "[data-action='subgroup-back']",
-    navigateBack,
+    function () {
+      const parent = viewStack[viewStack.length - 2];
+      if (parent?.name === "group" && parent.groupId === v.groupId) navigateBack();
+      else navigateTo({
+        name: "group",
+        groupId: v.groupId,
+        _promptLocation: { kind: "group", folderId: v.subGroupId, charScope: v.charScope },
+      });
+    },
   );
   $p.find("#ms-body").on(
     "click.ms",
@@ -985,17 +993,14 @@ function renderCharacter(v) {
   );
 }
 
-function buildPvChip(iconCls, text, iconColor) {
-  var colorCss = iconColor ? ";color:" + iconColor : "";
-  return (
-    '<span class="ms-pv-chip"><i class="fa-solid ' +
-    iconCls +
-    '" style="font-size:9px' +
-    colorCss +
-    ';"></i><span class="ms-pv-chip-label">' +
-    esc(text) +
-    "</span></span>"
-  );
+function buildPvChip(iconCls, text, iconColor, location) {
+  const colorCss = iconColor ? ";color:" + iconColor : "";
+  const content = '<i class="fa-solid ' + iconCls + '" aria-hidden="true" style="font-size:9px' +
+    colorCss + ';"></i><span class="ms-pv-chip-label">' + esc(text) + '</span>';
+  return location
+    ? '<button type="button" class="ms-pv-chip ms-location-link" data-stage-location="' + location +
+      '" title="' + escAttr('定位到 ' + text) + '">' + content + '</button>'
+    : '<span class="ms-pv-chip">' + content + '</span>';
 }
 function renderPreview(v) {
   const $p = $("#" + PANEL_ID),
@@ -1017,15 +1022,16 @@ function renderPreview(v) {
     "fa-folder",
     groupL,
     g ? g.color : "var(--SmartThemeQuoteColor,#888)",
+    "group",
   );
   if (pr.subGroupId && g) {
     var _sgPv = getSubGroup(g.id, pr.subGroupId);
     if (_sgPv)
-      metaChips += buildPvChip("fa-folder-open", _sgPv.name, _sgPv.color);
+      metaChips += buildPvChip("fa-folder-open", _sgPv.name, _sgPv.color, "folder");
   }
   const seriesName = formatStageSeriesName(pr.series);
   if (seriesName)
-    metaChips += buildPvChip("fa-layer-group", seriesName, "var(--ms-accent)");
+    metaChips += buildPvChip("fa-layer-group", seriesName, "var(--ms-accent)", "series");
   if (pr.author) metaChips += buildPvChip("fa-user", pr.author);
   const starIcon = pr.starred ? "fa-solid" : "fa-regular",
     starLabel = pr.starred ? "取消收藏" : "收藏",
@@ -1040,7 +1046,10 @@ function renderPreview(v) {
   });
   const stats = countStats(pr.content);
   const historyCount = (pr.history || []).length;
-  $p.find("#ms-title").text(pr.title);
+  $p.find("#ms-title").html(
+    '<button type="button" class="ms-preview-title-link ms-location-link" title="' +
+    escAttr('定位到剧场：' + pr.title) + '">' + esc(pr.title) + '</button>',
+  ).find("button").on("click", () => openStagePromptLocation(pr.id, "prompt"));
   const navPosH =
     siblingIds.length > 1
       ? `<span style="font-size:10px;color:var(--SmartThemeQuoteColor,#666);flex-shrink:0;white-space:nowrap;">${currentIdx + 1}/${siblingIds.length}</span>`
@@ -1108,6 +1117,9 @@ function renderPreview(v) {
     )
     .show();
   bindAllEvents();
+  $p.find("#ms-toolbar").on("click.ms", "[data-stage-location]", function () {
+    openStagePromptLocation(pr.id, this.dataset.stageLocation);
+  });
   $p.find("#ms-body").on("click.ms", "[data-action='star']", () => {
     toggleStar(pr.id);
     renderPreview(v);

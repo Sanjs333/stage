@@ -66,6 +66,8 @@ function navigateTo(view, reset) {
     var $scrollBody = $("#" + PANEL_ID + " #ms-body");
     if ($scrollBody.length) {
       currentView()._savedScrollTop = $scrollBody.scrollTop();
+      currentView()._savedPagedCount =
+        _pagedCtx?.rendered ?? $scrollBody.children(".ms-card, .ms-series-group").length;
     }
     var _openSeries = [];
     $("#" + PANEL_ID + " .ms-series-body.open").each(function () {
@@ -198,6 +200,26 @@ function navigateBack() {
   shiftKeyActive = false;
   shiftAnchor = -1;
   renderView();
+}
+
+function openStagePromptLocation(promptId, kind) {
+  const prompt = getPrompt(promptId);
+  if (!prompt) return;
+  const group = prompt.groupId ? getGroup(prompt.groupId) : null;
+  const folderId = isSubGroupEnabled(group)
+    ? getSubGroup(group.id, prompt.subGroupId)?.id || SUBGROUP_NONE
+    : null;
+  const subGroupId = kind === "group" ? null : folderId;
+  // Match the folder's normal route from a character-partitioned group.
+  const charScope = folderId && getPromptsInGroup(group.id).some((p) => p.character && isLocalCharKey(p.character))
+    ? prompt.character || "_general"
+    : null;
+  navigateTo({
+    name: subGroupId ? "subgroup" : "group",
+    groupId: group?.id || "_ungrouped",
+    ...(subGroupId ? { subGroupId, charScope } : {}),
+    _promptLocation: { promptId, kind, folderId, charScope },
+  });
 }
 
 function countStats(text) {

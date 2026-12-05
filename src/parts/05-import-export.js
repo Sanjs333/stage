@@ -1330,20 +1330,23 @@ function _applyPagedRender(blockHtmls, options) {
   if (!Array.isArray(blockHtmls) || blockHtmls.length <= firstBatch + 20) {
     return blockHtmls.join("");
   }
+  const extra = Math.max(0, (options.throughIndex ?? -1) + 1 - firstBatch);
+  const rendered = firstBatch + Math.ceil(extra / batchSize) * batchSize;
+  if (rendered >= blockHtmls.length) return blockHtmls.join("");
   _pagedCtx = {
     blocks: blockHtmls,
-    rendered: firstBatch,
+    rendered,
     batchSize: batchSize,
     seriesBlocks: options.seriesBlocks,
     _lastLoad: 0,
   };
   return (
-    blockHtmls.slice(0, firstBatch).join("") +
-    _buildPagedAnchor(firstBatch, blockHtmls.length)
+    blockHtmls.slice(0, rendered).join("") +
+    _buildPagedAnchor(rendered, blockHtmls.length)
   );
 }
 
-function _loadMorePagedBlocks($body) {
+function _loadMorePagedBlocks($body, throughCount) {
   if (!_pagedCtx) return;
   var ctx = _pagedCtx;
   var $anchor = $body.find("#ms-paged-anchor");
@@ -1353,15 +1356,16 @@ function _loadMorePagedBlocks($body) {
   }
   var bodyEl = $body[0];
   if (!bodyEl) return;
-  var distToBottom =
-    bodyEl.scrollHeight - bodyEl.scrollTop - bodyEl.clientHeight;
-  if (distToBottom > 400) return;
-  var now = Date.now();
-  if (ctx._lastLoad && now - ctx._lastLoad < 80) return;
-  ctx._lastLoad = now;
-  var end = Math.min(ctx.rendered + ctx.batchSize, ctx.blocks.length);
-  var addHtml = "";
-  for (var i = ctx.rendered; i < end; i++) addHtml += ctx.blocks[i];
+  if (throughCount == null) {
+    const distToBottom = bodyEl.scrollHeight - bodyEl.scrollTop - bodyEl.clientHeight;
+    if (distToBottom > 400) return;
+    const now = Date.now();
+    if (ctx._lastLoad && now - ctx._lastLoad < 80) return;
+    ctx._lastLoad = now;
+  }
+  const end = Math.min(throughCount ?? ctx.rendered + ctx.batchSize, ctx.blocks.length);
+  if (end <= ctx.rendered) return;
+  const addHtml = ctx.blocks.slice(ctx.rendered, end).join("");
   $anchor.before(addHtml);
   ctx.rendered = end;
   if (ctx.rendered >= ctx.blocks.length) {

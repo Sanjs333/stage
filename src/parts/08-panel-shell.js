@@ -102,6 +102,7 @@ function renderView() {
   if ($p.find("#ms-footer").css("display") === "block")
     $p.find("#ms-footer").css("display", "flex");
   var $scrollBody = $p.find("#ms-body");
+  if (v._savedPagedCount) _loadMorePagedBlocks($scrollBody, v._savedPagedCount);
   var hasSeriesToggle = $p.find("#ms-btn-toggle-series").length > 0;
   if (v._expandedSeries && v._expandedSeries.length) {
     v._expandedSeries.forEach(function (sid) {
@@ -129,6 +130,11 @@ function renderView() {
   } else {
     $scrollBody.scrollTop(0);
   }
+  if (v._promptLocation) {
+    const location = v._promptLocation;
+    delete v._promptLocation;
+    revealStagePromptLocation($p, v, location);
+  }
   updateInjectIndicator();
   setTimeout(function () {
     $p.find("#ms-body").trigger("scroll");
@@ -152,6 +158,35 @@ function renderView() {
       delete v._lastViewedId;
     }, 50);
   }
+}
+
+function revealStagePromptLocation($p, v, { promptId, kind, folderId, charScope }) {
+  const body = $p.find("#ms-body")[0];
+  const card = promptId
+    ? body.querySelector('.ms-card[data-pid="' + CSS.escape(promptId) + '"]')
+    : null;
+  let target = card;
+  if (!target && kind === "group" && folderId) {
+    const folders = [...body.querySelectorAll('[data-sg-nav="' + CSS.escape(folderId) + '"]')];
+    target = folders.find((el) => el.dataset.sgScope === (charScope || "")) || folders[0];
+  }
+  if (!target) return;
+
+  // Reveal the exact occurrence, even when a name is shared by different folders or characters.
+  for (let parent = target.parentElement; parent && parent !== body; parent = parent.parentElement) {
+    if (!parent.classList.contains("ms-series-body")) continue;
+    setStageSeriesFold(parent, true);
+    const header = parent.previousElementSibling;
+    if (header?.hasAttribute("data-series-id")) {
+      (v._seriesFold ??= new Map()).set(getStageSeriesFoldKey(parent), true);
+      if (kind === "series" && target === card) target = header;
+    }
+  }
+  updateStageSeriesToggle($p);
+  target.classList.add("ms-just-viewed");
+  const zoom = body.currentCSSZoom || parseFloat(getComputedStyle($p[0]).zoom) || 1;
+  const top = (target.getBoundingClientRect().top - body.getBoundingClientRect().top) / zoom;
+  body.scrollTop += top - body.clientTop - body.clientHeight * 0.2;
 }
 
 function refreshKeepingState() {
@@ -895,6 +930,17 @@ function injectFilterPanel($p) {
   $body.prepend($fp);
   bindFilterEvents($p);
 }
+function buildStageCardLocation(kind, label, icon, color) {
+  const exact = kind === "prompt";
+  const content = icon + '<span class="ms-card-location-label">' +
+    (exact ? esc(label) : highlightText(label, searchQuery)) + '</span>';
+  const style = color ? ' style="color:' + escAttr(color) + '"' : '';
+  return selectMode
+    ? '<span class="ms-card-location"' + style + '>' + content + '</span>'
+    : '<button type="button" class="ms-card-location ms-location-link" data-stage-location="' + kind +
+      '" title="' + escAttr(exact ? "定位到此剧场" : "定位到 " + label) + '"' + style + '>' + content + '</button>';
+}
+
 function getPromptCardBlocks(list, showGroupLabel) {
   if (list.length === 0) return [];
   var blocks = [];
@@ -928,14 +974,7 @@ function getPromptCardBlocks(list, showGroupLabel) {
         } else {
           gIconH = '<i class="fa-solid fa-folder" style="font-size:9px;"></i>';
         }
-        _metaParts.push(
-          '<span style="color:' +
-            g.color +
-            ';display:inline-flex;align-items:center;gap:3px;">' +
-            gIconH +
-            (searchQuery ? highlightText(g.name, searchQuery) : esc(g.name)) +
-            "</span>",
-        );
+        _metaParts.push(buildStageCardLocation("group", g.name, gIconH, g.color));
         if (isIPG && p.character && isLocalCharKey(p.character)) {
           var charDn = getCharDisplayName(p.character);
           var charAp = getCharAvatarPathSafe(p.character);
@@ -951,37 +990,27 @@ function getPromptCardBlocks(list, showGroupLabel) {
               "</span>",
           );
         }
+      } else if (searchQuery) {
+        _metaParts.push(buildStageCardLocation("group", "未分组", '<i class="fa-solid fa-folder" aria-hidden="true"></i>'));
       }
 
       if (p.subGroupId && g) {
         var _sgForCard = getSubGroup(g.id, p.subGroupId);
         if (_sgForCard) {
-          _metaParts.push(
-            '<span style="color:' +
-              _sgForCard.color +
-              ';display:inline-flex;align-items:center;gap:3px;"><i class="fa-solid fa-folder-open" style="font-size:9px;"></i>' +
-              esc(_sgForCard.name) +
-              "</span>",
-          );
+          _metaParts.push(buildStageCardLocation("folder", _sgForCard.name,
+            '<i class="fa-solid fa-folder-open" aria-hidden="true"></i>', _sgForCard.color));
         }
       }
       const cardSeriesName = formatStageSeriesName(p.series);
       if (cardSeriesName) {
-        _metaParts.push(
-          '<span style="color:var(--ms-accent);opacity:0.8;display:inline-flex;align-items:center;gap:2px;"><i class="fa-solid fa-layer-group" style="font-size:9px;"></i>' +
-            (searchQuery
-              ? highlightText(cardSeriesName, searchQuery)
-              : esc(cardSeriesName)) +
-            "</span>",
-        );
+        _metaParts.push(buildStageCardLocation("series", cardSeriesName,
+          '<i class="fa-solid fa-layer-group" aria-hidden="true"></i>', 'var(--ms-accent)'));
+      }
+      if (searchQuery && !selectMode) {
+        _metaParts.push(buildStageCardLocation("prompt", "定位", '<i class="fa-solid fa-location-crosshairs" aria-hidden="true"></i>'));
       }
       if (_metaParts.length > 0) {
-        seriesAboveH =
-          '<div style="font-size:10px;display:flex;align-items:center;gap:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3;">' +
-          _metaParts.join(
-            '<span style="color:var(--SmartThemeQuoteColor,#555);margin:0 2px;">\u00b7</span>',
-          ) +
-          "</div>";
+        seriesAboveH = '<div class="ms-card-locations">' + _metaParts.join("") + "</div>";
       }
     }
     const titleH = searchQuery
@@ -1121,17 +1150,21 @@ function restoreStageSeriesFold($p) {
 
 function renderPagedGroupBodyWithSeries(list) {
   const seriesBlocks = [];
-  return _applyPagedRender(getGroupBodySeriesBlocks(list, seriesBlocks), {
+  const location = currentView()._promptLocation;
+  const target = location ? {id: location.promptId, blockIndex: -1} : null;
+  return _applyPagedRender(getGroupBodySeriesBlocks(list, seriesBlocks, target), {
     seriesBlocks,
+    throughIndex: target?.blockIndex,
   });
 }
 
-function getGroupBodySeriesBlocks(list, seriesBlocks) {
+function getGroupBodySeriesBlocks(list, seriesBlocks, target) {
   if (searchQuery) return getPromptCardBlocks(list, true);
   var rendered = new Set();
   var blocks = [];
   list.forEach(function (p) {
     if (rendered.has(p.id)) return;
+    if (p.id === target?.id) target.blockIndex = blocks.length;
     if (p.series && p.series.trim()) {
       var seriesName = p.series.trim();
       var seriesItems = list.filter(function (q) {
@@ -1143,6 +1176,7 @@ function getGroupBodySeriesBlocks(list, seriesBlocks) {
         );
       });
       if (seriesItems.length > 1) {
+        if (target && seriesItems.some((item) => item.id === target.id)) target.blockIndex = blocks.length;
         var sid =
           "ms-series-" +
           simpleHash(

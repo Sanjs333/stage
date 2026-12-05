@@ -3,7 +3,7 @@
 
 (function () {
   "use strict";
-const SCRIPT_BUILD_ID = "9318eced99ec5c1be35c1cf4c571e4499523450721ff6ab72b06e8add3317b91";
+const SCRIPT_BUILD_ID = "8a3e8d1d0b2035d1a929daf452e3564af1d06f4488becd89fe8fa36ece2edd64";
 
 const STORAGE_KEY = "miniStage_data";
 const PANEL_ID = "mini-stage-panel";
@@ -7169,20 +7169,23 @@ function _applyPagedRender(blockHtmls, options) {
   if (!Array.isArray(blockHtmls) || blockHtmls.length <= firstBatch + 20) {
     return blockHtmls.join("");
   }
+  const extra = Math.max(0, (options.throughIndex ?? -1) + 1 - firstBatch);
+  const rendered = firstBatch + Math.ceil(extra / batchSize) * batchSize;
+  if (rendered >= blockHtmls.length) return blockHtmls.join("");
   _pagedCtx = {
     blocks: blockHtmls,
-    rendered: firstBatch,
+    rendered,
     batchSize: batchSize,
     seriesBlocks: options.seriesBlocks,
     _lastLoad: 0,
   };
   return (
-    blockHtmls.slice(0, firstBatch).join("") +
-    _buildPagedAnchor(firstBatch, blockHtmls.length)
+    blockHtmls.slice(0, rendered).join("") +
+    _buildPagedAnchor(rendered, blockHtmls.length)
   );
 }
 
-function _loadMorePagedBlocks($body) {
+function _loadMorePagedBlocks($body, throughCount) {
   if (!_pagedCtx) return;
   var ctx = _pagedCtx;
   var $anchor = $body.find("#ms-paged-anchor");
@@ -7192,15 +7195,16 @@ function _loadMorePagedBlocks($body) {
   }
   var bodyEl = $body[0];
   if (!bodyEl) return;
-  var distToBottom =
-    bodyEl.scrollHeight - bodyEl.scrollTop - bodyEl.clientHeight;
-  if (distToBottom > 400) return;
-  var now = Date.now();
-  if (ctx._lastLoad && now - ctx._lastLoad < 80) return;
-  ctx._lastLoad = now;
-  var end = Math.min(ctx.rendered + ctx.batchSize, ctx.blocks.length);
-  var addHtml = "";
-  for (var i = ctx.rendered; i < end; i++) addHtml += ctx.blocks[i];
+  if (throughCount == null) {
+    const distToBottom = bodyEl.scrollHeight - bodyEl.scrollTop - bodyEl.clientHeight;
+    if (distToBottom > 400) return;
+    const now = Date.now();
+    if (ctx._lastLoad && now - ctx._lastLoad < 80) return;
+    ctx._lastLoad = now;
+  }
+  const end = Math.min(throughCount ?? ctx.rendered + ctx.batchSize, ctx.blocks.length);
+  if (end <= ctx.rendered) return;
+  const addHtml = ctx.blocks.slice(ctx.rendered, end).join("");
   $anchor.before(addHtml);
   ctx.rendered = end;
   if (ctx.rendered >= ctx.blocks.length) {
@@ -7361,6 +7365,8 @@ function navigateTo(view, reset) {
     var $scrollBody = $("#" + PANEL_ID + " #ms-body");
     if ($scrollBody.length) {
       currentView()._savedScrollTop = $scrollBody.scrollTop();
+      currentView()._savedPagedCount =
+        _pagedCtx?.rendered ?? $scrollBody.children(".ms-card, .ms-series-group").length;
     }
     var _openSeries = [];
     $("#" + PANEL_ID + " .ms-series-body.open").each(function () {
@@ -7495,6 +7501,26 @@ function navigateBack() {
   renderView();
 }
 
+function openStagePromptLocation(promptId, kind) {
+  const prompt = getPrompt(promptId);
+  if (!prompt) return;
+  const group = prompt.groupId ? getGroup(prompt.groupId) : null;
+  const folderId = isSubGroupEnabled(group)
+    ? getSubGroup(group.id, prompt.subGroupId)?.id || SUBGROUP_NONE
+    : null;
+  const subGroupId = kind === "group" ? null : folderId;
+  // Match the folder's normal route from a character-partitioned group.
+  const charScope = folderId && getPromptsInGroup(group.id).some((p) => p.character && isLocalCharKey(p.character))
+    ? prompt.character || "_general"
+    : null;
+  navigateTo({
+    name: subGroupId ? "subgroup" : "group",
+    groupId: group?.id || "_ungrouped",
+    ...(subGroupId ? { subGroupId, charScope } : {}),
+    _promptLocation: { promptId, kind, folderId, charScope },
+  });
+}
+
 function countStats(text) {
   if (!text) return { chars: 0, lines: 0 };
   return { chars: text.length, lines: text.split("\n").length };
@@ -7517,6 +7543,10 @@ function getCSS() {
 .ms-title-wrap{flex:1;min-width:0;display:flex;align-items:center;gap:4px;}
 .ms-header .ms-title{font-weight:600;font-size:14px;min-width:0;max-width:60%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto;}
 .ms-header .ms-count{font-size:11px;color:var(--SmartThemeQuoteColor,#888);flex-shrink:0;}
+.ms-location-link{cursor:pointer;}
+.ms-location-link:hover{text-decoration:underline;text-underline-offset:2px;}
+.ms-location-link:focus-visible{outline:2px solid var(--ms-accent);outline-offset:-1px;}
+.ms-preview-title-link{display:block;max-width:100%;padding:0;border:0;border-radius:3px;background:none;color:inherit;font:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-decoration:underline;text-underline-offset:2px;}
 .ms-title-info{display:none;width:22px;height:22px;border:none;background:transparent;color:var(--SmartThemeQuoteColor,#777);cursor:pointer;border-radius:6px;padding:0;align-items:center;justify-content:center;font-size:12px;flex-shrink:0;transition:background 0.15s,color 0.15s;}
 .ms-title-info:hover,.ms-title-info.open{background:rgba(var(--ms-accent-rgb),0.12);color:var(--ms-accent);}
 .ms-title-note-inline{display:none;min-width:0;max-width:45%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px;line-height:1;color:var(--SmartThemeQuoteColor,#999);opacity:0.92;}
@@ -7578,7 +7608,7 @@ function getCSS() {
 .ms-nav-sel-badge{font-size:9px;color:var(--ms-accent);flex-shrink:0;margin-left:4px;}
 .ms-card{display:flex;flex-wrap:wrap;align-items:center;padding:8px 14px;gap:6px;transition:background 0.12s;cursor:pointer;border-bottom:1px solid rgba(255,255,255,0.03);position:relative;}
 .ms-card:hover{background:rgba(255,255,255,0.04);}
-.ms-reorder-item.ms-just-viewed,.ms-card.ms-just-viewed{animation:ms-flash-highlight 1.5s ease-out;}
+:is(.ms-reorder-item,.ms-card,.ms-sg-entry,.ms-series-header).ms-just-viewed{animation:ms-flash-highlight 1.5s ease-out;}
 .ms-card.ms-stage-injecting{box-shadow:inset 3px 0 0 0 var(--ms-accent);background:rgba(var(--ms-accent-rgb),0.06);}
 .ms-nav-item.ms-stage-injecting{box-shadow:inset 3px 0 0 0 var(--ms-accent);background:rgba(var(--ms-accent-rgb),0.06);}
 .ms-series-group.ms-stage-injecting>.ms-series-header{box-shadow:inset 3px 0 0 0 var(--ms-accent);background:rgba(var(--ms-accent-rgb),0.06);}
@@ -7595,6 +7625,11 @@ function getCSS() {
 .ms-card-star:hover .fa-star{opacity:0.6;}
 .ms-card-pin{flex-shrink:0;width:16px;text-align:center;font-size:10px;color:var(--ms-accent);opacity:0.7;}
 .ms-card-info{flex:1;min-width:0;}
+.ms-card-locations{display:flex;flex-wrap:wrap;align-items:center;gap:2px 7px;font-size:10px;line-height:1.3;}
+.ms-card-location{display:inline-flex;align-items:center;gap:3px;min-width:0;max-width:100%;margin:0;padding:0;border:0;border-radius:2px;background:none;color:var(--SmartThemeQuoteColor,#999);font:inherit;}
+.ms-card-location[data-stage-location="prompt"]{color:var(--ms-accent);}
+.ms-card-location>i{flex:none;font-size:9px;}
+.ms-card-location-label{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
 .ms-card-title{font-size:13px;font-weight:500;color:var(--SmartThemeBodyColor,#ddd);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .ms-card-meta{font-size:10px;color:var(--SmartThemeQuoteColor,#666);margin-top:2px;display:flex;gap:4px;align-items:center;flex-wrap:wrap;}
 .ms-card-preview{font-size:11px;color:var(--SmartThemeQuoteColor,#777);overflow:hidden;text-overflow:ellipsis;margin-top:2px;white-space:nowrap;}
@@ -7675,6 +7710,10 @@ function getCSS() {
 .ms-pv-meta{flex:1;display:flex;flex-wrap:wrap;gap:4px;align-items:center;min-width:0;}
 .ms-pv-chip{display:inline-flex;align-items:center;gap:3px;padding:2px 8px;border-radius:10px;font-size:10px;color:var(--SmartThemeQuoteColor,#999);background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.06);white-space:nowrap;}
 .ms-pv-chip i{font-size:9px;flex-shrink:0;}
+.ms-pv-meta .ms-pv-chip{max-width:100%;min-width:0;box-sizing:border-box;}
+.ms-pv-meta .ms-pv-chip-label{overflow:hidden;text-overflow:ellipsis;}
+button.ms-pv-chip{margin:0;font-family:inherit;line-height:inherit;}
+button.ms-pv-chip:hover{background:rgba(var(--ms-accent-rgb),0.12);border-color:var(--ms-accent);}
 .ms-preview-actions{display:flex;gap:4px;padding:8px 14px;border-bottom:1px solid var(--SmartThemeBorderColor,#333);flex-wrap:wrap;}
 #${PANEL_ID} #ms-toolbar:has(>.ms-pv-meta){padding-bottom:3px;}
 #${PANEL_ID} #ms-toolbar:has(>.ms-pv-meta)+#ms-body>.ms-preview-actions{gap:2px;padding-top:2px;}
@@ -8632,6 +8671,7 @@ function renderView() {
   if ($p.find("#ms-footer").css("display") === "block")
     $p.find("#ms-footer").css("display", "flex");
   var $scrollBody = $p.find("#ms-body");
+  if (v._savedPagedCount) _loadMorePagedBlocks($scrollBody, v._savedPagedCount);
   var hasSeriesToggle = $p.find("#ms-btn-toggle-series").length > 0;
   if (v._expandedSeries && v._expandedSeries.length) {
     v._expandedSeries.forEach(function (sid) {
@@ -8659,6 +8699,11 @@ function renderView() {
   } else {
     $scrollBody.scrollTop(0);
   }
+  if (v._promptLocation) {
+    const location = v._promptLocation;
+    delete v._promptLocation;
+    revealStagePromptLocation($p, v, location);
+  }
   updateInjectIndicator();
   setTimeout(function () {
     $p.find("#ms-body").trigger("scroll");
@@ -8682,6 +8727,35 @@ function renderView() {
       delete v._lastViewedId;
     }, 50);
   }
+}
+
+function revealStagePromptLocation($p, v, { promptId, kind, folderId, charScope }) {
+  const body = $p.find("#ms-body")[0];
+  const card = promptId
+    ? body.querySelector('.ms-card[data-pid="' + CSS.escape(promptId) + '"]')
+    : null;
+  let target = card;
+  if (!target && kind === "group" && folderId) {
+    const folders = [...body.querySelectorAll('[data-sg-nav="' + CSS.escape(folderId) + '"]')];
+    target = folders.find((el) => el.dataset.sgScope === (charScope || "")) || folders[0];
+  }
+  if (!target) return;
+
+  // Reveal the exact occurrence, even when a name is shared by different folders or characters.
+  for (let parent = target.parentElement; parent && parent !== body; parent = parent.parentElement) {
+    if (!parent.classList.contains("ms-series-body")) continue;
+    setStageSeriesFold(parent, true);
+    const header = parent.previousElementSibling;
+    if (header?.hasAttribute("data-series-id")) {
+      (v._seriesFold ??= new Map()).set(getStageSeriesFoldKey(parent), true);
+      if (kind === "series" && target === card) target = header;
+    }
+  }
+  updateStageSeriesToggle($p);
+  target.classList.add("ms-just-viewed");
+  const zoom = body.currentCSSZoom || parseFloat(getComputedStyle($p[0]).zoom) || 1;
+  const top = (target.getBoundingClientRect().top - body.getBoundingClientRect().top) / zoom;
+  body.scrollTop += top - body.clientTop - body.clientHeight * 0.2;
 }
 
 function refreshKeepingState() {
@@ -9425,6 +9499,17 @@ function injectFilterPanel($p) {
   $body.prepend($fp);
   bindFilterEvents($p);
 }
+function buildStageCardLocation(kind, label, icon, color) {
+  const exact = kind === "prompt";
+  const content = icon + '<span class="ms-card-location-label">' +
+    (exact ? esc(label) : highlightText(label, searchQuery)) + '</span>';
+  const style = color ? ' style="color:' + escAttr(color) + '"' : '';
+  return selectMode
+    ? '<span class="ms-card-location"' + style + '>' + content + '</span>'
+    : '<button type="button" class="ms-card-location ms-location-link" data-stage-location="' + kind +
+      '" title="' + escAttr(exact ? "定位到此剧场" : "定位到 " + label) + '"' + style + '>' + content + '</button>';
+}
+
 function getPromptCardBlocks(list, showGroupLabel) {
   if (list.length === 0) return [];
   var blocks = [];
@@ -9458,14 +9543,7 @@ function getPromptCardBlocks(list, showGroupLabel) {
         } else {
           gIconH = '<i class="fa-solid fa-folder" style="font-size:9px;"></i>';
         }
-        _metaParts.push(
-          '<span style="color:' +
-            g.color +
-            ';display:inline-flex;align-items:center;gap:3px;">' +
-            gIconH +
-            (searchQuery ? highlightText(g.name, searchQuery) : esc(g.name)) +
-            "</span>",
-        );
+        _metaParts.push(buildStageCardLocation("group", g.name, gIconH, g.color));
         if (isIPG && p.character && isLocalCharKey(p.character)) {
           var charDn = getCharDisplayName(p.character);
           var charAp = getCharAvatarPathSafe(p.character);
@@ -9481,37 +9559,27 @@ function getPromptCardBlocks(list, showGroupLabel) {
               "</span>",
           );
         }
+      } else if (searchQuery) {
+        _metaParts.push(buildStageCardLocation("group", "未分组", '<i class="fa-solid fa-folder" aria-hidden="true"></i>'));
       }
 
       if (p.subGroupId && g) {
         var _sgForCard = getSubGroup(g.id, p.subGroupId);
         if (_sgForCard) {
-          _metaParts.push(
-            '<span style="color:' +
-              _sgForCard.color +
-              ';display:inline-flex;align-items:center;gap:3px;"><i class="fa-solid fa-folder-open" style="font-size:9px;"></i>' +
-              esc(_sgForCard.name) +
-              "</span>",
-          );
+          _metaParts.push(buildStageCardLocation("folder", _sgForCard.name,
+            '<i class="fa-solid fa-folder-open" aria-hidden="true"></i>', _sgForCard.color));
         }
       }
       const cardSeriesName = formatStageSeriesName(p.series);
       if (cardSeriesName) {
-        _metaParts.push(
-          '<span style="color:var(--ms-accent);opacity:0.8;display:inline-flex;align-items:center;gap:2px;"><i class="fa-solid fa-layer-group" style="font-size:9px;"></i>' +
-            (searchQuery
-              ? highlightText(cardSeriesName, searchQuery)
-              : esc(cardSeriesName)) +
-            "</span>",
-        );
+        _metaParts.push(buildStageCardLocation("series", cardSeriesName,
+          '<i class="fa-solid fa-layer-group" aria-hidden="true"></i>', 'var(--ms-accent)'));
+      }
+      if (searchQuery && !selectMode) {
+        _metaParts.push(buildStageCardLocation("prompt", "定位", '<i class="fa-solid fa-location-crosshairs" aria-hidden="true"></i>'));
       }
       if (_metaParts.length > 0) {
-        seriesAboveH =
-          '<div style="font-size:10px;display:flex;align-items:center;gap:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3;">' +
-          _metaParts.join(
-            '<span style="color:var(--SmartThemeQuoteColor,#555);margin:0 2px;">\u00b7</span>',
-          ) +
-          "</div>";
+        seriesAboveH = '<div class="ms-card-locations">' + _metaParts.join("") + "</div>";
       }
     }
     const titleH = searchQuery
@@ -9651,17 +9719,21 @@ function restoreStageSeriesFold($p) {
 
 function renderPagedGroupBodyWithSeries(list) {
   const seriesBlocks = [];
-  return _applyPagedRender(getGroupBodySeriesBlocks(list, seriesBlocks), {
+  const location = currentView()._promptLocation;
+  const target = location ? {id: location.promptId, blockIndex: -1} : null;
+  return _applyPagedRender(getGroupBodySeriesBlocks(list, seriesBlocks, target), {
     seriesBlocks,
+    throughIndex: target?.blockIndex,
   });
 }
 
-function getGroupBodySeriesBlocks(list, seriesBlocks) {
+function getGroupBodySeriesBlocks(list, seriesBlocks, target) {
   if (searchQuery) return getPromptCardBlocks(list, true);
   var rendered = new Set();
   var blocks = [];
   list.forEach(function (p) {
     if (rendered.has(p.id)) return;
+    if (p.id === target?.id) target.blockIndex = blocks.length;
     if (p.series && p.series.trim()) {
       var seriesName = p.series.trim();
       var seriesItems = list.filter(function (q) {
@@ -9673,6 +9745,7 @@ function getGroupBodySeriesBlocks(list, seriesBlocks) {
         );
       });
       if (seriesItems.length > 1) {
+        if (target && seriesItems.some((item) => item.id === target.id)) target.blockIndex = blocks.length;
         var sid =
           "ms-series-" +
           simpleHash(
@@ -11247,11 +11320,16 @@ function bindAllEvents() {
       renderView();
     });
   });
+  $body.on("click.ms", "button.ms-card-location", function (e) {
+    e.stopPropagation();
+    const card = this.closest(".ms-card[data-pid]");
+    if (!selectMode && card) openStagePromptLocation(card.dataset.pid, this.dataset.stageLocation);
+  });
   $body.on("contextmenu.ms", ".ms-card[data-pid]", function (e) {
     e.preventDefault();
   });
   $body.on("pointerdown.ms", ".ms-card[data-pid]", function (e) {
-    if ($(e.target).closest(".ms-card-star,.ms-card-qbtn").length) return;
+    if ($(e.target).closest(".ms-card-star,.ms-card-qbtn,button.ms-card-location").length) return;
     if (selectMode && rangeSelectMode) {
       const lpPid = $(this).data("pid");
       var $lpEl = $(this);
@@ -12453,7 +12531,15 @@ function renderSubGroup(v) {
   $p.find("#ms-body").on(
     "click.ms",
     "[data-action='subgroup-back']",
-    navigateBack,
+    function () {
+      const parent = viewStack[viewStack.length - 2];
+      if (parent?.name === "group" && parent.groupId === v.groupId) navigateBack();
+      else navigateTo({
+        name: "group",
+        groupId: v.groupId,
+        _promptLocation: { kind: "group", folderId: v.subGroupId, charScope: v.charScope },
+      });
+    },
   );
   $p.find("#ms-body").on(
     "click.ms",
@@ -12885,17 +12971,14 @@ function renderCharacter(v) {
   );
 }
 
-function buildPvChip(iconCls, text, iconColor) {
-  var colorCss = iconColor ? ";color:" + iconColor : "";
-  return (
-    '<span class="ms-pv-chip"><i class="fa-solid ' +
-    iconCls +
-    '" style="font-size:9px' +
-    colorCss +
-    ';"></i><span class="ms-pv-chip-label">' +
-    esc(text) +
-    "</span></span>"
-  );
+function buildPvChip(iconCls, text, iconColor, location) {
+  const colorCss = iconColor ? ";color:" + iconColor : "";
+  const content = '<i class="fa-solid ' + iconCls + '" aria-hidden="true" style="font-size:9px' +
+    colorCss + ';"></i><span class="ms-pv-chip-label">' + esc(text) + '</span>';
+  return location
+    ? '<button type="button" class="ms-pv-chip ms-location-link" data-stage-location="' + location +
+      '" title="' + escAttr('定位到 ' + text) + '">' + content + '</button>'
+    : '<span class="ms-pv-chip">' + content + '</span>';
 }
 function renderPreview(v) {
   const $p = $("#" + PANEL_ID),
@@ -12917,15 +13000,16 @@ function renderPreview(v) {
     "fa-folder",
     groupL,
     g ? g.color : "var(--SmartThemeQuoteColor,#888)",
+    "group",
   );
   if (pr.subGroupId && g) {
     var _sgPv = getSubGroup(g.id, pr.subGroupId);
     if (_sgPv)
-      metaChips += buildPvChip("fa-folder-open", _sgPv.name, _sgPv.color);
+      metaChips += buildPvChip("fa-folder-open", _sgPv.name, _sgPv.color, "folder");
   }
   const seriesName = formatStageSeriesName(pr.series);
   if (seriesName)
-    metaChips += buildPvChip("fa-layer-group", seriesName, "var(--ms-accent)");
+    metaChips += buildPvChip("fa-layer-group", seriesName, "var(--ms-accent)", "series");
   if (pr.author) metaChips += buildPvChip("fa-user", pr.author);
   const starIcon = pr.starred ? "fa-solid" : "fa-regular",
     starLabel = pr.starred ? "取消收藏" : "收藏",
@@ -12940,7 +13024,10 @@ function renderPreview(v) {
   });
   const stats = countStats(pr.content);
   const historyCount = (pr.history || []).length;
-  $p.find("#ms-title").text(pr.title);
+  $p.find("#ms-title").html(
+    '<button type="button" class="ms-preview-title-link ms-location-link" title="' +
+    escAttr('定位到剧场：' + pr.title) + '">' + esc(pr.title) + '</button>',
+  ).find("button").on("click", () => openStagePromptLocation(pr.id, "prompt"));
   const navPosH =
     siblingIds.length > 1
       ? `<span style="font-size:10px;color:var(--SmartThemeQuoteColor,#666);flex-shrink:0;white-space:nowrap;">${currentIdx + 1}/${siblingIds.length}</span>`
@@ -13008,6 +13095,9 @@ function renderPreview(v) {
     )
     .show();
   bindAllEvents();
+  $p.find("#ms-toolbar").on("click.ms", "[data-stage-location]", function () {
+    openStagePromptLocation(pr.id, this.dataset.stageLocation);
+  });
   $p.find("#ms-body").on("click.ms", "[data-action='star']", () => {
     toggleStar(pr.id);
     renderPreview(v);

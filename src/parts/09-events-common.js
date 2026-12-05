@@ -272,11 +272,16 @@ function bindAllEvents() {
       renderView();
     });
   });
+  $body.on("click.ms", "button.ms-card-location", function (e) {
+    e.stopPropagation();
+    const card = this.closest(".ms-card[data-pid]");
+    if (!selectMode && card) openStagePromptLocation(card.dataset.pid, this.dataset.stageLocation);
+  });
   $body.on("contextmenu.ms", ".ms-card[data-pid]", function (e) {
     e.preventDefault();
   });
   $body.on("pointerdown.ms", ".ms-card[data-pid]", function (e) {
-    if ($(e.target).closest(".ms-card-star,.ms-card-qbtn").length) return;
+    if ($(e.target).closest(".ms-card-star,.ms-card-qbtn,button.ms-card-location").length) return;
     if (selectMode && rangeSelectMode) {
       const lpPid = $(this).data("pid");
       var $lpEl = $(this);
