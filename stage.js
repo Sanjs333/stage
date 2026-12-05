@@ -3,13 +3,13 @@
 
 (function () {
   "use strict";
-const SCRIPT_BUILD_ID = "073fdd754ffd0d2afa876029aa7394bfa8df3d353c4dc03efe71e0f6acf70e13";
+const SCRIPT_BUILD_ID = "9318eced99ec5c1be35c1cf4c571e4499523450721ff6ab72b06e8add3317b91";
 
 const STORAGE_KEY = "miniStage_data";
 const PANEL_ID = "mini-stage-panel";
 const STYLE_ID = "mini-stage-styles";
 const SUBGROUP_NONE = "_nosub";
-const SCRIPT_VERSION = "3.9.2";
+const SCRIPT_VERSION = "3.9.2.2";
 /*! Paper Plane (Solid), Font Awesome Free 6.7.2, copyright 2024 Fonticons, Inc. (https://fontawesome.com).
  * CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Inline sizing and accessibility attributes added; path unchanged. */
 const STAGE_SEND_ICON =
@@ -7676,6 +7676,8 @@ function getCSS() {
 .ms-pv-chip{display:inline-flex;align-items:center;gap:3px;padding:2px 8px;border-radius:10px;font-size:10px;color:var(--SmartThemeQuoteColor,#999);background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.06);white-space:nowrap;}
 .ms-pv-chip i{font-size:9px;flex-shrink:0;}
 .ms-preview-actions{display:flex;gap:4px;padding:8px 14px;border-bottom:1px solid var(--SmartThemeBorderColor,#333);flex-wrap:wrap;}
+#${PANEL_ID} #ms-toolbar:has(>.ms-pv-meta){padding-bottom:3px;}
+#${PANEL_ID} #ms-toolbar:has(>.ms-pv-meta)+#ms-body>.ms-preview-actions{gap:2px;padding-top:2px;}
 .ms-pa{padding:5px 12px;border:1px solid var(--SmartThemeBorderColor,#444);background:transparent;color:var(--SmartThemeBodyColor,#aaa);border-radius:8px;cursor:pointer;font-size:12px;font-family:inherit;transition:background 0.15s;display:flex;align-items:center;gap:5px;}
 .ms-pa:hover{background:rgba(255,255,255,0.06);}
 .ms-pa.starred{color:var(--ms-accent);}
@@ -7738,7 +7740,10 @@ function getCSS() {
 .ms-btn.danger{color:var(--ms-danger);border-color:var(--ms-danger);}
 .ms-btn.danger:hover{background:rgba(var(--ms-danger-rgb),0.12);}
 .ms-tag-row{display:flex;flex-wrap:wrap;gap:5px;align-items:center;flex-shrink:0;}
-#${PANEL_ID} #ms-edit-tags{--ms-page-list-limit:120px;}
+#${PANEL_ID} #ms-edit-tags{--ms-edit-tag-height:22px;--ms-edit-tag-row-gap:5px;row-gap:var(--ms-edit-tag-row-gap);max-height:calc(4 * var(--ms-edit-tag-height) + 3 * var(--ms-edit-tag-row-gap));overflow-y:auto;align-content:flex-start;overscroll-behavior-y:contain;scrollbar-width:thin;}
+#ms-edit-tags>.ms-tag-toggle{box-sizing:border-box;min-width:0;max-width:100%;height:var(--ms-edit-tag-height);line-height:14px;white-space:nowrap;}
+#ms-edit-tags .ms-edit-tag-name{min-width:0;overflow:hidden;text-overflow:ellipsis;}
+#ms-edit-tags .ms-tag-toggle>:not(.ms-edit-tag-name){flex-shrink:0;line-height:12px;}
 .ms-tag-toggle{display:inline-flex;align-items:center;gap:3px;padding:3px 8px;border-radius:12px;font-size:11px;cursor:pointer;border:1px solid var(--SmartThemeBorderColor,#444);color:var(--SmartThemeQuoteColor,#888);background:transparent;transition:all 0.15s;user-select:none;}
 .ms-tag-toggle:hover{border-color:var(--SmartThemeQuoteColor,#666);}
 .ms-tag-toggle.active{color:#fff;border-color:transparent;}
@@ -7801,15 +7806,14 @@ function getCSS() {
 .ms-qp-body.open{display:block;}
 .ms-qp-insert{margin-top:6px;padding:4px 10px;border:1px solid var(--SmartThemeBorderColor,#444);background:transparent;color:var(--SmartThemeBodyColor,#aaa);border-radius:6px;cursor:pointer;font-size:11px;font-family:inherit;}
 .ms-qp-insert:hover{background:rgba(255,255,255,0.06);}
-.ms-qp-popup{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;background:rgba(255,255,255,0.02);border:1px solid var(--SmartThemeBorderColor,#444);border-top:none;align-items:center;flex-shrink:0;max-height:120px;overflow-y:auto;}
+.ms-qp-popup{--ms-qp-chip-height:22px;--ms-qp-row-gap:3px;display:flex;gap:4px;padding:3px 6px;background:rgba(255,255,255,0.02);border:1px solid var(--SmartThemeBorderColor,#444);border-top:none;align-items:flex-start;flex-shrink:0;}
+.ms-qp-chip-list{display:flex;flex:1;min-width:0;flex-wrap:wrap;align-items:center;align-content:flex-start;gap:var(--ms-qp-row-gap) 4px;padding:0 2px;max-height:calc(2 * var(--ms-qp-chip-height) + var(--ms-qp-row-gap));overflow-y:auto;overscroll-behavior-y:contain;scrollbar-width:thin;}
 .ms-qp-popup-empty{font-size:12px;color:var(--SmartThemeQuoteColor,#666);font-style:italic;}
-.ms-qp-popup::-webkit-scrollbar{width:4px;}
-.ms-qp-popup::-webkit-scrollbar-thumb{background:var(--SmartThemeBorderColor,#444);border-radius:4px;}
-@media(max-width:768px){.ms-qp-chip{padding:3px 8px;font-size:11px;max-width:140px;}}
-.ms-qp-chip{padding:4px 10px;border:1px solid var(--SmartThemeBorderColor,#444);background:rgba(255,255,255,0.04);color:var(--SmartThemeBodyColor,#ccc);border-radius:6px;cursor:pointer;font-size:12px;font-family:inherit;transition:background 0.15s,border-color 0.15s,color 0.15s;white-space:nowrap;max-width:200px;overflow:hidden;text-overflow:ellipsis;}
+.ms-qp-chip{box-sizing:border-box;height:var(--ms-qp-chip-height);margin:0;padding:0 7px;border:1px solid var(--SmartThemeBorderColor,#444);background:rgba(255,255,255,0.04);color:var(--SmartThemeBodyColor,#ccc);border-radius:6px;cursor:pointer;font-size:11px;line-height:16px;font-family:inherit;transition:background 0.15s,border-color 0.15s,color 0.15s;white-space:nowrap;min-width:0;max-width:min(200px,100%);overflow:hidden;text-overflow:ellipsis;}
+@media(max-width:768px){.ms-qp-chip{max-width:min(140px,100%);}}
 .ms-qp-chip:hover{background:rgba(var(--ms-accent-rgb),0.12);border-color:var(--ms-accent);color:var(--ms-accent);}
 .ms-qp-chip:active{transform:scale(0.95);}
-.ms-qp-popup-manage{font-size:11px;color:var(--SmartThemeQuoteColor,#777);cursor:pointer;margin-left:auto;white-space:nowrap;text-decoration:none;transition:color 0.15s;}
+.ms-qp-popup-manage{display:inline-flex;flex:none;align-items:center;min-height:var(--ms-qp-chip-height);font-size:11px;color:var(--SmartThemeQuoteColor,#777);cursor:pointer;margin-left:auto;white-space:nowrap;text-decoration:none;transition:color 0.15s;}
 .ms-qp-popup-manage:hover{color:var(--SmartThemeBodyColor,#ccc);}
 /* AI prompt presets reuse the quick-phrase disclosure rows inside a dialog. */
 .ms-toolbar.ms-ai-preset-toolbar{padding:4px 0 5px;justify-content:flex-end;}
@@ -8007,11 +8011,10 @@ function getCSS() {
 .ms-bi-ai-notes-head .ms-md-btn[aria-expanded="true"]{color:var(--ms-accent);}
 .ms-bi-ai-notes-head .ms-md-btn:focus-visible{outline:2px solid var(--ms-accent);outline-offset:1px;}
 .ms-bi-ai-prompt-input{display:flex;flex-direction:column;min-width:0;}
-.ms-bi-ai-preset-popup.ms-qp-popup{flex-wrap:nowrap;align-items:flex-start;max-height:none;padding:2px 0 6px;overflow:visible;background:transparent;border:0;}
+.ms-bi-ai-preset-popup.ms-qp-popup{padding:2px 0 4px;background:transparent;border:0;}
 .ms-bi-ai-preset-popup[hidden]{display:none;}
-.ms-bi-ai-preset-chips{display:flex;align-items:center;flex:1;min-width:0;min-height:26px;max-height:104px;overflow:auto;scrollbar-width:thin;flex-wrap:wrap;gap:5px;padding:1px 2px;}
-.ms-bi-ai-preset-chips .ms-qp-chip{max-width:min(200px,100%);background:transparent;}
-.ms-bi-ai-preset-popup .ms-qp-popup-manage{background:transparent;border:0;border-radius:4px;font-family:inherit;min-height:28px;padding:2px 5px;flex:none;}
+.ms-bi-ai-preset-chips .ms-qp-chip:not(:hover){background:transparent;}
+.ms-bi-ai-preset-popup .ms-qp-popup-manage{background:transparent;border:0;border-radius:4px;font-family:inherit;gap:3px;padding:0 5px;}
 .ms-bi-ai-preset-popup :is(.ms-qp-chip,.ms-qp-popup-manage):focus-visible{outline:2px solid var(--ms-accent);outline-offset:-1px;}
 /* Leave room for all six rows plus padding and border on short viewports. */
 .ms-bi-ai-notes .ms-modal-textarea{margin-top:0;min-height:50px;max-height:max(30dvh,calc(6lh + 20px));}
@@ -14582,7 +14585,7 @@ function renderEdit(v, draftMode = null) {
     var bgStyle = a ? "background:" + t.color + ";" : "";
     var dashStyle = isChild ? "border-style:dashed;" : "";
 
-    var inner = esc(t.name);
+    var inner = `<span class="ms-edit-tag-name" title="${escAttr(t.name)}">${esc(t.name)}</span>`;
     if (hasChildren) {
       inner +=
         ' <span class="ms-edit-tag-expand" data-toggle-edit-mapping="' +
@@ -14731,7 +14734,7 @@ function renderEdit(v, draftMode = null) {
       <div class="ms-form-row"><div class="ms-field" style="flex:1;"><label>标题</label><input type="text" id="ms-edit-title" placeholder="小剧场名字" value="${esc(title)}"></div><div class="ms-field" style="flex:1;"><label>系列 <span style="font-weight:350;opacity:0.5;">(同系列自动聚合)</span></label><input type="hidden" id="ms-edit-series" value="${escAttr(series)}"><div class="ms-gp-trigger" id="ms-edit-series-trigger" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" title="点击选择或新建系列"></div></div></div>
       <div class="ms-form-row ms-row-nowrap"><div class="ms-field" style="flex:1.35;"><label>分组 / 文件夹</label><input type="hidden" id="ms-edit-group" value="${escAttr(groupId || "")}"><div class="ms-gp-trigger" id="ms-edit-group-trigger" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" title="点击选择分组或文件夹"></div></div><div class="ms-field ms-field-author" style="flex:1;"><label>作者</label><input type="text" id="ms-edit-author" placeholder="署名" value="${esc(author)}"></div></div>
       <div class="ms-field"><label>绑定角色 <span style="font-weight:350;opacity:0.5;">(可选，绑定后会出现在角色专属页)</span></label><div id="ms-edit-char-wrap" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"></div></div>
-      <div class="ms-field"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><label style="margin:0;">标签</label><div id="ms-edit-tags-tabs" style="display:flex;gap:4px;">${buildTagsTabsHTML()}</div></div><div class="ms-tag-row ms-page-list" id="ms-edit-tags">${buildTagsUI()}</div></div>
+      <div class="ms-field"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><label style="margin:0;">标签</label><div id="ms-edit-tags-tabs" style="display:flex;gap:4px;">${buildTagsTabsHTML()}</div></div><div class="ms-tag-row" id="ms-edit-tags">${buildTagsUI()}</div></div>
       <div class="ms-field ms-content-field">
         <label>内容</label>
         <div class="ms-md-toolbar">
@@ -15216,6 +15219,12 @@ function renderEdit(v, draftMode = null) {
       $p.find("[data-md='shift']").removeClass("active");
     }
   });
+  function keepEditContentFocus(e) {
+    const ta = getTa();
+    // Block pointer focus on these buttons without cancelling clicks or touch scrolling.
+    if (ta && ta.ownerDocument.activeElement === ta && e.button === 0) e.preventDefault();
+  }
+  $editForm.on("pointerdown.ms", "[data-md=quick-phrases]", keepEditContentFocus);
   $editForm.on("mousedown.ms", ".ms-md-btn", function (e) {
     const md = $(this).data("md");
     if (md !== "shift") {
@@ -15327,13 +15336,15 @@ function renderEdit(v, draftMode = null) {
         return;
       }
       $(this).addClass("active");
-      var popupHtml = '<div id="ms-qp-popup" class="ms-qp-popup">';
-      popupHtml += renderQuickPhraseChips(data.quickPhrases);
+      var popupHtml = '<div id="ms-qp-popup" class="ms-qp-popup"><div class="ms-qp-chip-list">';
+      popupHtml += renderQuickPhraseChips(data.quickPhrases) + "</div>";
       if (!draftMode) popupHtml +=
         '<a class="ms-qp-popup-manage" id="ms-qp-goto-manage"><i class="fa-solid fa-gear" style="margin-right:3px;"></i>管理</a>';
       popupHtml += "</div>";
       $p.find(".ms-md-toolbar").after(popupHtml);
-      $p.find("#ms-qp-popup").on("click", ".ms-qp-chip", function (ev) {
+      const $chipsPopup = $p.find("#ms-qp-popup");
+      $chipsPopup.on("pointerdown mousedown", ".ms-qp-chip", keepEditContentFocus);
+      $chipsPopup.on("click", ".ms-qp-chip", function (ev) {
         ev.preventDefault();
         ev.stopPropagation();
         var qpId = $(this).data("qpid");
@@ -15341,7 +15352,7 @@ function renderEdit(v, draftMode = null) {
           return q.id === qpId;
         });
         if (qp && ta) {
-          ta.focus();
+          ta.focus({ preventScroll: true });
           insertAtCursor(ta, qp.content);
           um.capture();
           var s3 = countStats(ta.value);
@@ -35205,7 +35216,7 @@ function renderStageAiOrganizePreferenceFields(prefix, bodyExample, {
       <div class="ms-import-opt-desc" id="${id}-help">${esc(help)}</div>
       <div class="ms-bi-ai-prompt-input">
         <div id="${id}-presets" class="ms-qp-popup ms-bi-ai-preset-popup" role="group" aria-label="${label}提示词" hidden>
-          <div class="ms-bi-ai-preset-chips"></div>
+          <div class="ms-qp-chip-list ms-bi-ai-preset-chips"></div>
           <button type="button" class="ms-qp-popup-manage" aria-haspopup="dialog"><i class="fa-solid fa-gear" aria-hidden="true"></i> 管理</button>
         </div>
         <textarea id="${id}" class="ms-modal-textarea" rows="${rows}" aria-describedby="${id}-help" placeholder="${escAttr(placeholder)}"></textarea>
@@ -37172,7 +37183,7 @@ function makeStageLibraryScope(target = {}) {
     if (row.folderIndex != null && branches[row.groupIndex].folders?.size) expanded.add(row.folderIndex);
   }
   return {
-    selected, rows, branches, expanded,
+    selected, rows, branches, expanded, entryRow: byId.get(target.promptId),
     groups: [...groups.values(), ungrouped].filter((group) => group.rows.length), query: "",
   };
 }
@@ -37217,8 +37228,8 @@ function renderStageLibraryScope($body, scope, { busy = false, onChange = () => 
     return leafRows.get(index);
   }
 
-  function promptMarkup(rows, offset, showPath) {
-    return rows.slice(offset, offset + pageSize).map((row, index) => {
+  function promptMarkup(rows, offset, showPath, end = offset + pageSize) {
+    return rows.slice(offset, end).map((row, index) => {
       const inSeries = !showPath && !!row.seriesLabel;
       const heading = inSeries && rows[offset + index - 1]?.series !== row.series
         ? `<div class="ms-ls-series"><i class="fa-solid fa-layer-group" aria-hidden="true"></i><span class="ms-ls-name" title="${escAttr(row.seriesLabel)}">${esc(row.seriesLabel)}</span></div>` : "";
@@ -37232,8 +37243,11 @@ function renderStageLibraryScope($body, scope, { busy = false, onChange = () => 
 
   function listMarkup(key) {
     const rows = listRows(key);
-    return promptMarkup(rows, 0, key === "search") + (rows.length > pageSize
-      ? `<button type="button" class="ms-tbtn" data-stage-library-more="${key}" data-offset="${pageSize}">显示更多</button>` : "");
+    // In the preview's branch, render through the selected row's page before locating it.
+    const entryIndex = key !== "search" && scope.entryRow ? rows.indexOf(scope.entryRow) : -1;
+    const end = pageSize * Math.max(1, Math.ceil((entryIndex + 1) / pageSize));
+    return promptMarkup(rows, 0, key === "search", end) + (rows.length > end
+      ? `<button type="button" class="ms-tbtn" data-stage-library-more="${key}" data-offset="${end}">显示更多</button>` : "");
   }
 
   function branchContents(branch) {
@@ -37376,7 +37390,18 @@ function isStageLibraryOrganizable(prompt) {
 function openStageLibraryOrganize(target = {}) {
   if (!data.prompts.some(isStageLibraryOrganizable)) return toast("info", "暂无可整理的剧场");
   if (target.promptId && !isStageLibraryOrganizable(getPrompt(target.promptId))) return;
-  navigateTo({name: "library-organize", scope: makeStageLibraryScope(target), phase: "scope", page: 0, results: []});
+  const scope = makeStageLibraryScope(target);
+  const view = {name: "library-organize", scope, phase: "scope", page: 0, results: []};
+  navigateTo(view);
+  // Navigate first: renderView restores the panel's scroll after rendering the scope.
+  if (!scope.entryRow || currentView() !== view) return;
+  const $panel = $("#" + PANEL_ID);
+  const body = $panel.find("#ms-body")[0];
+  const label = body?.querySelector(`[data-stage-library-prompt="${scope.entryRow.index}"]`)?.closest(".ms-ls-prompt");
+  if (!label) return;
+  const zoom = body.currentCSSZoom || parseFloat(getComputedStyle($panel[0]).zoom) || 1;
+  const top = (label.getBoundingClientRect().top - body.getBoundingClientRect().top) / zoom;
+  body.scrollTop += top - body.clientTop - body.clientHeight * 0.25;
 }
 
 function guardStageLibraryOrganizeBack(v) {

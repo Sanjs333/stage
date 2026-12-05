@@ -67,7 +67,7 @@ function makeStageLibraryScope(target = {}) {
     if (row.folderIndex != null && branches[row.groupIndex].folders?.size) expanded.add(row.folderIndex);
   }
   return {
-    selected, rows, branches, expanded,
+    selected, rows, branches, expanded, entryRow: byId.get(target.promptId),
     groups: [...groups.values(), ungrouped].filter((group) => group.rows.length), query: "",
   };
 }
@@ -112,8 +112,8 @@ function renderStageLibraryScope($body, scope, { busy = false, onChange = () => 
     return leafRows.get(index);
   }
 
-  function promptMarkup(rows, offset, showPath) {
-    return rows.slice(offset, offset + pageSize).map((row, index) => {
+  function promptMarkup(rows, offset, showPath, end = offset + pageSize) {
+    return rows.slice(offset, end).map((row, index) => {
       const inSeries = !showPath && !!row.seriesLabel;
       const heading = inSeries && rows[offset + index - 1]?.series !== row.series
         ? `<div class="ms-ls-series"><i class="fa-solid fa-layer-group" aria-hidden="true"></i><span class="ms-ls-name" title="${escAttr(row.seriesLabel)}">${esc(row.seriesLabel)}</span></div>` : "";
@@ -127,8 +127,11 @@ function renderStageLibraryScope($body, scope, { busy = false, onChange = () => 
 
   function listMarkup(key) {
     const rows = listRows(key);
-    return promptMarkup(rows, 0, key === "search") + (rows.length > pageSize
-      ? `<button type="button" class="ms-tbtn" data-stage-library-more="${key}" data-offset="${pageSize}">显示更多</button>` : "");
+    // In the preview's branch, render through the selected row's page before locating it.
+    const entryIndex = key !== "search" && scope.entryRow ? rows.indexOf(scope.entryRow) : -1;
+    const end = pageSize * Math.max(1, Math.ceil((entryIndex + 1) / pageSize));
+    return promptMarkup(rows, 0, key === "search", end) + (rows.length > end
+      ? `<button type="button" class="ms-tbtn" data-stage-library-more="${key}" data-offset="${end}">显示更多</button>` : "");
   }
 
   function branchContents(branch) {
@@ -271,7 +274,18 @@ function isStageLibraryOrganizable(prompt) {
 function openStageLibraryOrganize(target = {}) {
   if (!data.prompts.some(isStageLibraryOrganizable)) return toast("info", "暂无可整理的剧场");
   if (target.promptId && !isStageLibraryOrganizable(getPrompt(target.promptId))) return;
-  navigateTo({name: "library-organize", scope: makeStageLibraryScope(target), phase: "scope", page: 0, results: []});
+  const scope = makeStageLibraryScope(target);
+  const view = {name: "library-organize", scope, phase: "scope", page: 0, results: []};
+  navigateTo(view);
+  // Navigate first: renderView restores the panel's scroll after rendering the scope.
+  if (!scope.entryRow || currentView() !== view) return;
+  const $panel = $("#" + PANEL_ID);
+  const body = $panel.find("#ms-body")[0];
+  const label = body?.querySelector(`[data-stage-library-prompt="${scope.entryRow.index}"]`)?.closest(".ms-ls-prompt");
+  if (!label) return;
+  const zoom = body.currentCSSZoom || parseFloat(getComputedStyle($panel[0]).zoom) || 1;
+  const top = (label.getBoundingClientRect().top - body.getBoundingClientRect().top) / zoom;
+  body.scrollTop += top - body.clientTop - body.clientHeight * 0.25;
 }
 
 function guardStageLibraryOrganizeBack(v) {

@@ -1182,7 +1182,7 @@ function renderEdit(v, draftMode = null) {
     var bgStyle = a ? "background:" + t.color + ";" : "";
     var dashStyle = isChild ? "border-style:dashed;" : "";
 
-    var inner = esc(t.name);
+    var inner = `<span class="ms-edit-tag-name" title="${escAttr(t.name)}">${esc(t.name)}</span>`;
     if (hasChildren) {
       inner +=
         ' <span class="ms-edit-tag-expand" data-toggle-edit-mapping="' +
@@ -1331,7 +1331,7 @@ function renderEdit(v, draftMode = null) {
       <div class="ms-form-row"><div class="ms-field" style="flex:1;"><label>标题</label><input type="text" id="ms-edit-title" placeholder="小剧场名字" value="${esc(title)}"></div><div class="ms-field" style="flex:1;"><label>系列 <span style="font-weight:350;opacity:0.5;">(同系列自动聚合)</span></label><input type="hidden" id="ms-edit-series" value="${escAttr(series)}"><div class="ms-gp-trigger" id="ms-edit-series-trigger" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" title="点击选择或新建系列"></div></div></div>
       <div class="ms-form-row ms-row-nowrap"><div class="ms-field" style="flex:1.35;"><label>分组 / 文件夹</label><input type="hidden" id="ms-edit-group" value="${escAttr(groupId || "")}"><div class="ms-gp-trigger" id="ms-edit-group-trigger" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" title="点击选择分组或文件夹"></div></div><div class="ms-field ms-field-author" style="flex:1;"><label>作者</label><input type="text" id="ms-edit-author" placeholder="署名" value="${esc(author)}"></div></div>
       <div class="ms-field"><label>绑定角色 <span style="font-weight:350;opacity:0.5;">(可选，绑定后会出现在角色专属页)</span></label><div id="ms-edit-char-wrap" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"></div></div>
-      <div class="ms-field"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><label style="margin:0;">标签</label><div id="ms-edit-tags-tabs" style="display:flex;gap:4px;">${buildTagsTabsHTML()}</div></div><div class="ms-tag-row ms-page-list" id="ms-edit-tags">${buildTagsUI()}</div></div>
+      <div class="ms-field"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><label style="margin:0;">标签</label><div id="ms-edit-tags-tabs" style="display:flex;gap:4px;">${buildTagsTabsHTML()}</div></div><div class="ms-tag-row" id="ms-edit-tags">${buildTagsUI()}</div></div>
       <div class="ms-field ms-content-field">
         <label>内容</label>
         <div class="ms-md-toolbar">
@@ -1816,6 +1816,12 @@ function renderEdit(v, draftMode = null) {
       $p.find("[data-md='shift']").removeClass("active");
     }
   });
+  function keepEditContentFocus(e) {
+    const ta = getTa();
+    // Block pointer focus on these buttons without cancelling clicks or touch scrolling.
+    if (ta && ta.ownerDocument.activeElement === ta && e.button === 0) e.preventDefault();
+  }
+  $editForm.on("pointerdown.ms", "[data-md=quick-phrases]", keepEditContentFocus);
   $editForm.on("mousedown.ms", ".ms-md-btn", function (e) {
     const md = $(this).data("md");
     if (md !== "shift") {
@@ -1927,13 +1933,15 @@ function renderEdit(v, draftMode = null) {
         return;
       }
       $(this).addClass("active");
-      var popupHtml = '<div id="ms-qp-popup" class="ms-qp-popup">';
-      popupHtml += renderQuickPhraseChips(data.quickPhrases);
+      var popupHtml = '<div id="ms-qp-popup" class="ms-qp-popup"><div class="ms-qp-chip-list">';
+      popupHtml += renderQuickPhraseChips(data.quickPhrases) + "</div>";
       if (!draftMode) popupHtml +=
         '<a class="ms-qp-popup-manage" id="ms-qp-goto-manage"><i class="fa-solid fa-gear" style="margin-right:3px;"></i>管理</a>';
       popupHtml += "</div>";
       $p.find(".ms-md-toolbar").after(popupHtml);
-      $p.find("#ms-qp-popup").on("click", ".ms-qp-chip", function (ev) {
+      const $chipsPopup = $p.find("#ms-qp-popup");
+      $chipsPopup.on("pointerdown mousedown", ".ms-qp-chip", keepEditContentFocus);
+      $chipsPopup.on("click", ".ms-qp-chip", function (ev) {
         ev.preventDefault();
         ev.stopPropagation();
         var qpId = $(this).data("qpid");
@@ -1941,7 +1949,7 @@ function renderEdit(v, draftMode = null) {
           return q.id === qpId;
         });
         if (qp && ta) {
-          ta.focus();
+          ta.focus({ preventScroll: true });
           insertAtCursor(ta, qp.content);
           um.capture();
           var s3 = countStats(ta.value);

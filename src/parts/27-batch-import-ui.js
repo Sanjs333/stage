@@ -982,7 +982,7 @@ function renderStageAiOrganizePreferenceFields(prefix, bodyExample, {
       <div class="ms-import-opt-desc" id="${id}-help">${esc(help)}</div>
       <div class="ms-bi-ai-prompt-input">
         <div id="${id}-presets" class="ms-qp-popup ms-bi-ai-preset-popup" role="group" aria-label="${label}提示词" hidden>
-          <div class="ms-bi-ai-preset-chips"></div>
+          <div class="ms-qp-chip-list ms-bi-ai-preset-chips"></div>
           <button type="button" class="ms-qp-popup-manage" aria-haspopup="dialog"><i class="fa-solid fa-gear" aria-hidden="true"></i> 管理</button>
         </div>
         <textarea id="${id}" class="ms-modal-textarea" rows="${rows}" aria-describedby="${id}-help" placeholder="${escAttr(placeholder)}"></textarea>
