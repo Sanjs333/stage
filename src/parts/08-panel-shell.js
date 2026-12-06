@@ -1365,6 +1365,7 @@ function openDropdown($p, html, position) {
 }
 
 function showSortDropdown($p) {
+  $p.find("#ms-body").stop(true).scrollTop(0).trigger("scroll");
   const modes = [
     ["custom", "自定义顺序"],
     ["created-desc", "最新创建"],
@@ -1391,6 +1392,8 @@ function showSortDropdown($p) {
     saveData();
     closeActiveDropdown();
     renderBodyOnly();
+    currentView()._savedScrollTop = 0;
+    $p.find("#ms-body").stop(true).scrollTop(0).trigger("scroll");
   });
 }
 

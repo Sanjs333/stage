@@ -3,7 +3,7 @@
 
 (function () {
   "use strict";
-const SCRIPT_BUILD_ID = "c91b369298d91a7de613aba565063f96caa5bd94f32400eaf1ca0d3236fb8169";
+const SCRIPT_BUILD_ID = "25adcad391dc6554d10265c77a9f1bce30cc396309e38fd038516a7bfc8c82c6";
 
 const STORAGE_KEY = "miniStage_data";
 const PANEL_ID = "mini-stage-panel";
@@ -9933,6 +9933,7 @@ function openDropdown($p, html, position) {
 }
 
 function showSortDropdown($p) {
+  $p.find("#ms-body").stop(true).scrollTop(0).trigger("scroll");
   const modes = [
     ["custom", "自定义顺序"],
     ["created-desc", "最新创建"],
@@ -9959,6 +9960,8 @@ function showSortDropdown($p) {
     saveData();
     closeActiveDropdown();
     renderBodyOnly();
+    currentView()._savedScrollTop = 0;
+    $p.find("#ms-body").stop(true).scrollTop(0).trigger("scroll");
   });
 }
 
