@@ -125,6 +125,8 @@ function bindAllEvents() {
       $fp.remove();
     } else {
       injectFilterPanel($p);
+      currentView()._savedScrollTop = 0;
+      $body.stop(true).scrollTop(0).trigger("scroll");
     }
   });
   $body.on("pointerdown.ms", ".ms-nav-item[data-nav='group']", function (e) {

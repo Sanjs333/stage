@@ -754,6 +754,10 @@ button.ms-pv-chip:hover{background:rgba(var(--ms-accent-rgb),0.12);border-color:
 #${PANEL_ID}.ms-collapsed .ms-scroll-dock{display:none;}
 @media(max-width:768px){
   #${PANEL_ID}{width:92vw!important;left:50%!important;transform:translateX(-50%)!important;}
+  #${PANEL_ID} #ms-toolbar:has(>.ms-pv-meta)+#ms-body>.ms-preview-actions{gap:4px;padding:2px 10px 8px;}
+  #${PANEL_ID} #ms-toolbar:has(>.ms-pv-meta)+#ms-body>.ms-preview-actions>.ms-pa{flex:1 0 auto;justify-content:center;box-sizing:border-box;min-height:32px;padding:5px;font-size:11px;gap:3px;white-space:nowrap;}
+  #${PANEL_ID} #ms-toolbar:has(>.ms-pv-meta)+#ms-body>.ms-preview-actions>.ms-pa[data-action="bind-char"]{flex-basis:88px;min-width:0;max-width:112px;}
+  #${PANEL_ID} .ms-preview-actions>.ms-pa>.ms-pa-label{min-width:0;overflow:hidden;text-overflow:ellipsis;}
   .ms-modal-overlay .ms-modal{min-width:0!important;max-width:94%!important;}
   .ms-batch-bar .ms-batch-btn .ms-btn-label{display:none!important;}
   .ms-batch-bar .ms-batch-count{font-size:11px;}
