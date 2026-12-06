@@ -287,7 +287,7 @@ function renderGroup(v) {
         ? buildBatchFooter(true)
         : `<span>${_gCntText}${isIP ? " · IP 分组" : ""}</span><div class="ms-footer-btns">${buildLibraryOrganizeFooterAction()}${
             !isU
-              ? '<a data-action="group-settings"><i class="fa-solid fa-gear"></i> 分组设置</a><a data-action="manage-groups" title="分组管理"><i class="fa-solid fa-folder-open"></i> 分组管理</a>'
+              ? '<a data-action="manage-groups" title="分组管理"><i class="fa-solid fa-folder-open"></i> 分组管理</a><a data-action="group-settings"><i class="fa-solid fa-gear"></i> 分组设置</a>'
               : ""
           }</div>`,
     )
@@ -515,11 +515,11 @@ function renderSubGroup(v) {
     .html(
       selectMode
         ? buildBatchFooter(true)
-        : `<span>${_sgCntText}</span><div class="ms-footer-btns">${buildLibraryOrganizeFooterAction()}${
+        : `<span>${_sgCntText}</span><div class="ms-footer-btns">${buildLibraryOrganizeFooterAction()}<a data-action="group-subgroups" title="管理文件夹"><i class="fa-solid fa-folder-open"></i> 管理文件夹</a>${
             sg
               ? '<a data-action="subgroup-settings"><i class="fa-solid fa-gear"></i> 文件夹设置</a>'
               : ""
-          }<a data-action="group-subgroups" title="管理文件夹"><i class="fa-solid fa-folder-open"></i> 管理文件夹</a></div>`,
+          }</div>`,
     )
     .show();
   bindAllEvents();

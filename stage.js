@@ -3,7 +3,7 @@
 
 (function () {
   "use strict";
-const SCRIPT_BUILD_ID = "cc9d6f5d78f0380402d02bd64d35c4fa653257fd2b52fb3373ec90bab2162f4a";
+const SCRIPT_BUILD_ID = "01d3de8d99aec0a8075b4fdf23f5751611b5ef34c47b570559ffafa082154dd3";
 
 const STORAGE_KEY = "miniStage_data";
 const PANEL_ID = "mini-stage-panel";
@@ -8939,12 +8939,13 @@ function buildBatchFooter(includeOrganize = false) {
       <span class="ms-batch-count"><i class="fa-solid fa-list-check"></i> ${selectedIds.size}</span>
       <button class="ms-batch-btn" data-batch="selectall"><i class="${selIcon}" style="color:${selColor};"></i><span class="ms-btn-label">${selLabel}</span></button>
       <button class="ms-batch-btn" data-batch="move"><i class="fa-solid fa-folder-open"></i><span class="ms-btn-label"> 移动</span></button>
-      <button class="ms-batch-btn" data-batch="tag"><i class="fa-solid fa-tags"></i><span class="ms-btn-label"> 标签</span></button>
-      <button class="ms-batch-btn" data-batch="author"><i class="fa-solid fa-user-pen"></i><span class="ms-btn-label"> 作者</span></button>
       <button class="ms-batch-btn" data-batch="series"><i class="fa-solid fa-layer-group"></i><span class="ms-btn-label"> 系列</span></button>
       <button class="ms-batch-btn" data-batch="character"><i class="fa-solid fa-user-tag"></i><span class="ms-btn-label"> 角色</span></button>
+      <button class="ms-batch-btn" data-batch="tag"><i class="fa-solid fa-tags"></i><span class="ms-btn-label"> 标签</span></button>
+      <button class="ms-batch-btn" data-batch="author"><i class="fa-solid fa-user-pen"></i><span class="ms-btn-label"> 作者</span></button>
+      ${organize}
       <button class="ms-batch-btn" data-batch="export"><i class="fa-solid fa-file-export"></i><span class="ms-btn-label"> 导出</span></button>
-      ${organize}<button class="ms-batch-btn danger" data-batch="delete"><i class="fa-solid fa-trash"></i><span class="ms-btn-label"> 删除</span></button>
+      <button class="ms-batch-btn danger" data-batch="delete"><i class="fa-solid fa-trash"></i><span class="ms-btn-label"> 删除</span></button>
     </div>`;
 }
 
@@ -12262,7 +12263,7 @@ function renderGroup(v) {
         ? buildBatchFooter(true)
         : `<span>${_gCntText}${isIP ? " · IP 分组" : ""}</span><div class="ms-footer-btns">${buildLibraryOrganizeFooterAction()}${
             !isU
-              ? '<a data-action="group-settings"><i class="fa-solid fa-gear"></i> 分组设置</a><a data-action="manage-groups" title="分组管理"><i class="fa-solid fa-folder-open"></i> 分组管理</a>'
+              ? '<a data-action="manage-groups" title="分组管理"><i class="fa-solid fa-folder-open"></i> 分组管理</a><a data-action="group-settings"><i class="fa-solid fa-gear"></i> 分组设置</a>'
               : ""
           }</div>`,
     )
@@ -12490,11 +12491,11 @@ function renderSubGroup(v) {
     .html(
       selectMode
         ? buildBatchFooter(true)
-        : `<span>${_sgCntText}</span><div class="ms-footer-btns">${buildLibraryOrganizeFooterAction()}${
+        : `<span>${_sgCntText}</span><div class="ms-footer-btns">${buildLibraryOrganizeFooterAction()}<a data-action="group-subgroups" title="管理文件夹"><i class="fa-solid fa-folder-open"></i> 管理文件夹</a>${
             sg
               ? '<a data-action="subgroup-settings"><i class="fa-solid fa-gear"></i> 文件夹设置</a>'
               : ""
-          }<a data-action="group-subgroups" title="管理文件夹"><i class="fa-solid fa-folder-open"></i> 管理文件夹</a></div>`,
+          }</div>`,
     )
     .show();
   bindAllEvents();
@@ -13546,7 +13547,12 @@ function positionStageGroupPicker($p, $trig) {
   const edge = 6;
   const gap = 5;
   let box = anchor();
-  pop.style.width = Math.max(0, Math.min(box.width, panel.clientWidth - 2 * edge)) + "px";
+  if (pop.classList.contains("ms-bi-group-popup")) {
+    pop.style.width = Math.max(0, Math.min(box.width, panel.clientWidth - 2 * edge)) + "px";
+  } else {
+    // Use the shared picker width, as the series picker does on both desktop and mobile.
+    pop.style.removeProperty("width");
+  }
   list.style.removeProperty("max-height");
   if (pop.classList.contains("ms-bi-group-popup")) {
     fitStageFloatingOverlay(panel, box.bottom + gap + pop.offsetHeight + edge + panel.offsetHeight - panel.clientHeight);

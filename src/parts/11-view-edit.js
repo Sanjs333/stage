@@ -56,7 +56,12 @@ function positionStageGroupPicker($p, $trig) {
   const edge = 6;
   const gap = 5;
   let box = anchor();
-  pop.style.width = Math.max(0, Math.min(box.width, panel.clientWidth - 2 * edge)) + "px";
+  if (pop.classList.contains("ms-bi-group-popup")) {
+    pop.style.width = Math.max(0, Math.min(box.width, panel.clientWidth - 2 * edge)) + "px";
+  } else {
+    // Use the shared picker width, as the series picker does on both desktop and mobile.
+    pop.style.removeProperty("width");
+  }
   list.style.removeProperty("max-height");
   if (pop.classList.contains("ms-bi-group-popup")) {
     fitStageFloatingOverlay(panel, box.bottom + gap + pop.offsetHeight + edge + panel.offsetHeight - panel.clientHeight);

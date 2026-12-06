@@ -371,12 +371,13 @@ function buildBatchFooter(includeOrganize = false) {
       <span class="ms-batch-count"><i class="fa-solid fa-list-check"></i> ${selectedIds.size}</span>
       <button class="ms-batch-btn" data-batch="selectall"><i class="${selIcon}" style="color:${selColor};"></i><span class="ms-btn-label">${selLabel}</span></button>
       <button class="ms-batch-btn" data-batch="move"><i class="fa-solid fa-folder-open"></i><span class="ms-btn-label"> 移动</span></button>
-      <button class="ms-batch-btn" data-batch="tag"><i class="fa-solid fa-tags"></i><span class="ms-btn-label"> 标签</span></button>
-      <button class="ms-batch-btn" data-batch="author"><i class="fa-solid fa-user-pen"></i><span class="ms-btn-label"> 作者</span></button>
       <button class="ms-batch-btn" data-batch="series"><i class="fa-solid fa-layer-group"></i><span class="ms-btn-label"> 系列</span></button>
       <button class="ms-batch-btn" data-batch="character"><i class="fa-solid fa-user-tag"></i><span class="ms-btn-label"> 角色</span></button>
+      <button class="ms-batch-btn" data-batch="tag"><i class="fa-solid fa-tags"></i><span class="ms-btn-label"> 标签</span></button>
+      <button class="ms-batch-btn" data-batch="author"><i class="fa-solid fa-user-pen"></i><span class="ms-btn-label"> 作者</span></button>
+      ${organize}
       <button class="ms-batch-btn" data-batch="export"><i class="fa-solid fa-file-export"></i><span class="ms-btn-label"> 导出</span></button>
-      ${organize}<button class="ms-batch-btn danger" data-batch="delete"><i class="fa-solid fa-trash"></i><span class="ms-btn-label"> 删除</span></button>
+      <button class="ms-batch-btn danger" data-batch="delete"><i class="fa-solid fa-trash"></i><span class="ms-btn-label"> 删除</span></button>
     </div>`;
 }
 
