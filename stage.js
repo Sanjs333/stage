@@ -3,7 +3,7 @@
 
 (function () {
   "use strict";
-const SCRIPT_BUILD_ID = "10f65f6d82d6de09dfbb51917d2cab1a2aa7a7b87b8fb7617e43f8f5f7be0ac9";
+const SCRIPT_BUILD_ID = "cc9d6f5d78f0380402d02bd64d35c4fa653257fd2b52fb3373ec90bab2162f4a";
 
 const STORAGE_KEY = "miniStage_data";
 const PANEL_ID = "mini-stage-panel";
@@ -8282,10 +8282,6 @@ button.ms-pv-chip:hover{background:rgba(var(--ms-accent-rgb),0.12);border-color:
 #${PANEL_ID}.ms-collapsed .ms-scroll-dock{display:none;}
 @media(max-width:768px){
   #${PANEL_ID}{width:92vw!important;left:50%!important;transform:translateX(-50%)!important;}
-  #${PANEL_ID} #ms-toolbar:has(>.ms-pv-meta)+#ms-body>.ms-preview-actions{gap:4px;padding:2px 10px 8px;}
-  #${PANEL_ID} #ms-toolbar:has(>.ms-pv-meta)+#ms-body>.ms-preview-actions>.ms-pa{flex:1 0 auto;justify-content:center;box-sizing:border-box;min-height:32px;padding:5px;font-size:11px;gap:3px;white-space:nowrap;}
-  #${PANEL_ID} #ms-toolbar:has(>.ms-pv-meta)+#ms-body>.ms-preview-actions>.ms-pa[data-action="bind-char"]{flex-basis:88px;min-width:0;max-width:112px;}
-  #${PANEL_ID} .ms-preview-actions>.ms-pa>.ms-pa-label{min-width:0;overflow:hidden;text-overflow:ellipsis;}
   .ms-modal-overlay .ms-modal{min-width:0!important;max-width:94%!important;}
   .ms-batch-bar .ms-batch-btn .ms-btn-label{display:none!important;}
   .ms-batch-bar .ms-batch-count{font-size:11px;}
@@ -13063,7 +13059,7 @@ function renderPreview(v) {
                   : '<i class="fa-solid fa-user-check"></i>';
               })()
             : '<i class="fa-solid fa-user-plus"></i>'
-        } <span class="ms-pa-label">${pr.character ? "已绑定: " + esc(truncate(getCharDisplayName(pr.character), 10)) : "绑定角色"}</span></button>
+        } ${pr.character ? "已绑定: " + esc(truncate(getCharDisplayName(pr.character), 10)) : "绑定角色"}</button>
         ${isStageLibraryOrganizable(pr) ? '<button type="button" class="ms-pa" data-action="library-organize" title="AI 整理此条目"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> AI 整理</button>' : ""}
         <button class="ms-pa" data-action="export-single"><i class="fa-solid fa-file-export"></i> 导出</button>
         ${historyCount > 0 ? `<button class="ms-pa" data-action="history"><i class="fa-solid fa-clock-rotate-left"></i> 历史 (${historyCount})</button>` : ""}<button class="ms-pa danger" data-action="delete"><i class="fa-solid fa-trash"></i> 删除</button>

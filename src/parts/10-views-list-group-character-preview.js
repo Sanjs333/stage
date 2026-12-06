@@ -1084,7 +1084,7 @@ function renderPreview(v) {
                   : '<i class="fa-solid fa-user-check"></i>';
               })()
             : '<i class="fa-solid fa-user-plus"></i>'
-        } <span class="ms-pa-label">${pr.character ? "已绑定: " + esc(truncate(getCharDisplayName(pr.character), 10)) : "绑定角色"}</span></button>
+        } ${pr.character ? "已绑定: " + esc(truncate(getCharDisplayName(pr.character), 10)) : "绑定角色"}</button>
         ${isStageLibraryOrganizable(pr) ? '<button type="button" class="ms-pa" data-action="library-organize" title="AI 整理此条目"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> AI 整理</button>' : ""}
         <button class="ms-pa" data-action="export-single"><i class="fa-solid fa-file-export"></i> 导出</button>
         ${historyCount > 0 ? `<button class="ms-pa" data-action="history"><i class="fa-solid fa-clock-rotate-left"></i> 历史 (${historyCount})</button>` : ""}<button class="ms-pa danger" data-action="delete"><i class="fa-solid fa-trash"></i> 删除</button>
