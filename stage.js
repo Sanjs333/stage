@@ -3,7 +3,7 @@
 
 (function () {
   "use strict";
-const SCRIPT_BUILD_ID = "428357739318cc38f3656bde2cefadae7456b88b216f504733c7b3b3ee32a631";
+const SCRIPT_BUILD_ID = "9975f86756a9151821f25996fe82739aa28c22478bfc7949c1de613d932c1032";
 
 const STORAGE_KEY = "miniStage_data";
 const PANEL_ID = "mini-stage-panel";
@@ -15326,6 +15326,8 @@ function renderEdit(v, draftMode = null) {
     if (ta && ta.ownerDocument.activeElement === ta && e.button === 0) e.preventDefault();
   }
   $editForm.on("pointerdown.ms", "[data-md=quick-phrases]", keepEditContentFocus);
+  // Keep selection/keyboard dismissal from moving Save between pointer-down and click.
+  $editForm.on("pointerdown.ms mousedown.ms", "#ms-edit-save", keepEditContentFocus);
   $editForm.on("mousedown.ms", ".ms-md-btn", function (e) {
     const md = $(this).data("md");
     if (md !== "shift") {
@@ -15823,13 +15825,13 @@ function renderEdit(v, draftMode = null) {
       getTa()?.focus();
     }
   });
-  $p.find("#ms-edit-content").on("scroll.ms-edit-st", function () {
+  $p.find("#ms-edit-content").on("scroll.ms-edit-st input.ms-edit-st", function () {
     var $btnTop = $p.find("#ms-edit-scroll-top");
     var $btnBottom = $p.find("#ms-edit-scroll-bottom");
-    if (this.scrollTop > 150) $btnTop.addClass("visible");
+    if (!this.hidden && this.scrollTop > 150) $btnTop.addClass("visible");
     else $btnTop.removeClass("visible");
     var distToBottom = this.scrollHeight - this.scrollTop - this.clientHeight;
-    if (distToBottom > 150) $btnBottom.addClass("visible");
+    if (!this.hidden && distToBottom > 150) $btnBottom.addClass("visible");
     else $btnBottom.removeClass("visible");
   });
   $editForm.on(
@@ -15973,6 +15975,10 @@ function renderEdit(v, draftMode = null) {
       $focusBtn.find("i").attr("class", "fa-solid fa-compress");
     }
   }
+  // Measure after the form and any restored content have finished laying out.
+  requestAnimationFrame(function () {
+    if ($editForm[0].isConnected) $editForm.find("#ms-edit-content").trigger("scroll.ms-edit-st");
+  });
 }
 
   function renderQuickPhraseChips(phrases, { useTitles = false } = {}) {
