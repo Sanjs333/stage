@@ -781,7 +781,7 @@ function getVisiblePromptIds() {
 function autoCollapsePanel() {
   const $panel = $("#" + PANEL_ID);
   if ($panel.length && !$panel.hasClass("ms-collapsed")) {
-    exitPanelFullscreen($panel);
+    exitPanelFullscreen($panel, false);
     setPanelCollapsed($panel, true);
     saveData();
   }

@@ -1259,7 +1259,7 @@ function hidePanel() {
   editDirty = false;
   exitFocusMode();
   const $p = $("#" + PANEL_ID);
-  exitPanelFullscreen($p);
+  exitPanelFullscreen($p, false);
   if ($p.length) clearPanelSoftKeyboardClamp($p[0]);
   $p.removeClass("ms-visible");
   panelVisible = false;

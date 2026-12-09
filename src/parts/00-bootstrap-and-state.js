@@ -60,6 +60,7 @@ let data = {
   prompts: [],
   settings: {
     collapsed: false,
+    panelFullscreen: false,
     panelPos: null,
     sortMode: "created-desc",
     defaultAuthor: "",

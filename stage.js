@@ -3,7 +3,7 @@
 
 (function () {
   "use strict";
-const SCRIPT_BUILD_ID = "01d3de8d99aec0a8075b4fdf23f5751611b5ef34c47b570559ffafa082154dd3";
+const SCRIPT_BUILD_ID = "5a8f2764c264f11b5ab59dada1881dbcd73aad3a5edaf2340887696f6d8704fe";
 
 const STORAGE_KEY = "miniStage_data";
 const PANEL_ID = "mini-stage-panel";
@@ -67,6 +67,7 @@ let data = {
   prompts: [],
   settings: {
     collapsed: false,
+    panelFullscreen: false,
     panelPos: null,
     sortMode: "created-desc",
     defaultAuthor: "",
@@ -2326,6 +2327,8 @@ function loadData(stored) {
         data.settings.clearStageAfterGeneration = false;
       if (data.settings.panelWasVisible === undefined)
         data.settings.panelWasVisible = false;
+      if (data.settings.panelFullscreen === undefined)
+        data.settings.panelFullscreen = false;
       if (data.settings.defaultStagePrefix === undefined)
         data.settings.defaultStagePrefix =
           "<stage>\n在正文最后输出剧场内容，使用以下html折叠包裹\n<details>\n<summary>小剧场 {{random::1::2::3::4::5::6::7::8::9::10}} | {{stage_title}}</summary>\n在此处输出剧场内容，不重复剧场标题\n</details>\n\n【输出格式规则】\n- <details> 块裸输出为 HTML，外层不加代码块包裹\n- <details> 块之间不添加任何额外标记\n- 块内内容按以下规则处理：\n  - 纯文字：直接输出，不加任何包裹\n  - 网页代码（HTML/CSS/JS）：上下用 ``` 包裹\n\n以下是需要输出的剧场内容：\n{{stage}}\n\n</stage>";
@@ -5228,7 +5231,7 @@ function getVisiblePromptIds() {
 function autoCollapsePanel() {
   const $panel = $("#" + PANEL_ID);
   if ($panel.length && !$panel.hasClass("ms-collapsed")) {
-    exitPanelFullscreen($panel);
+    exitPanelFullscreen($panel, false);
     setPanelCollapsed($panel, true);
     saveData();
   }
@@ -7636,6 +7639,10 @@ function getCSS() {
 .ms-card-quick{display:flex;gap:2px;flex-shrink:0;}
 .ms-card-qbtn{width:24px;height:24px;border:none;background:transparent;color:var(--SmartThemeQuoteColor,#666);cursor:pointer;display:flex;align-items:center;justify-content:center;border-radius:6px;font-size:10px;transition:background 0.12s,color 0.12s;padding:0;}
 .ms-card-qbtn:hover{background:rgba(255,255,255,0.08);color:var(--SmartThemeBodyColor,#ccc);}
+/* Match the input icon's FA theme rules, then let the inline plane inherit its size and color. */
+#${PANEL_ID} .ms-card-qbtn>.ms-card-send-icon{display:inline-flex;align-items:center;justify-content:center;}
+#${PANEL_ID} .ms-card-send-icon::before{display:none!important;}
+#${PANEL_ID} .ms-card-send-icon>.ms-send-icon{width:1em!important;height:1em!important;flex:none;font-size:inherit!important;color:inherit!important;fill:currentColor!important;}
 .ms-card-tags-row{width:100%;display:flex;justify-content:flex-end;align-items:center;gap:4px;flex-wrap:wrap;padding-left:38px;margin-top:-2px;}
 .ms-card-ts{font-size:9px;color:var(--SmartThemeQuoteColor,#666);opacity:0.7;display:inline-flex;align-items:center;gap:2px;margin-left:auto;white-space:nowrap;}
 .ms-card-ts i{font-size:8px;}
@@ -9637,7 +9644,7 @@ function getPromptCardBlocks(list, showGroupLabel) {
       if (_bottomRowH) cardHtml += _bottomRowH;
       cardHtml += `</div>`;
     } else {
-      cardHtml += `<div class="ms-card${isStageTarget ? " ms-stage-injecting" : ""}" data-pid="${p.id}"><span class="ms-card-star ${starCls}" data-pid="${p.id}"><i class="${starIcon} fa-star"></i></span>${pinH}<div class="ms-card-info">${seriesAboveH}<div class="ms-card-title">${titleH}</div><div class="ms-card-preview${searchQuery ? " ms-has-search" : ""}">${prevH}</div></div><div class="ms-card-quick"><button class="ms-card-qbtn" data-qaction="send" data-pid="${p.id}" title="填入输入框"><i class="fa-solid fa-right-to-bracket"></i></button><button class="ms-card-qbtn" data-qaction="send-gen" data-pid="${p.id}" title="发送并生成">${STAGE_SEND_ICON}</button></div><i class="fa-solid fa-angle-right" style="color:var(--SmartThemeQuoteColor,#555);font-size:10px;flex-shrink:0;"></i>`;
+      cardHtml += `<div class="ms-card${isStageTarget ? " ms-stage-injecting" : ""}" data-pid="${p.id}"><span class="ms-card-star ${starCls}" data-pid="${p.id}"><i class="${starIcon} fa-star"></i></span>${pinH}<div class="ms-card-info">${seriesAboveH}<div class="ms-card-title">${titleH}</div><div class="ms-card-preview${searchQuery ? " ms-has-search" : ""}">${prevH}</div></div><div class="ms-card-quick"><button class="ms-card-qbtn" data-qaction="send" data-pid="${p.id}" title="填入输入框"><i class="fa-solid fa-right-to-bracket"></i></button><button class="ms-card-qbtn" data-qaction="send-gen" data-pid="${p.id}" title="发送并生成"><i class="fa-solid fa-right-to-bracket ms-card-send-icon" aria-hidden="true">${STAGE_SEND_ICON}</i></button></div><i class="fa-solid fa-angle-right" style="color:var(--SmartThemeQuoteColor,#555);font-size:10px;flex-shrink:0;"></i>`;
       if (_bottomRowH) cardHtml += _bottomRowH;
       cardHtml += `</div>`;
     }
@@ -27279,7 +27286,7 @@ function setPanelCollapsed($p, collapsed) {
 
 function toggleCollapse() {
   const $p = $("#" + PANEL_ID);
-  exitPanelFullscreen($p);
+  exitPanelFullscreen($p, false);
   if (data.settings.collapseMode === "ball") {
     setPanelCollapsed($p, false);
     exitFocusMode();
@@ -27293,6 +27300,9 @@ function toggleCollapse() {
     return;
   }
   setPanelCollapsed($p, !$p.hasClass("ms-collapsed"));
+  if (!$p.hasClass("ms-collapsed") && data.settings.panelFullscreen) {
+    enterPanelFullscreen($p);
+  }
   saveData();
 }
 
@@ -27349,6 +27359,13 @@ function togglePanelFullscreen() {
     exitPanelFullscreen($p);
     return;
   }
+  enterPanelFullscreen($p);
+  data.settings.panelFullscreen = true;
+  saveData();
+}
+
+function enterPanelFullscreen($p) {
+  if ($p.hasClass("ms-panel-fullscreen")) return;
   exitFocusMode();
   const el = $p[0];
   clearPanelSoftKeyboardClamp(el);
@@ -27363,7 +27380,6 @@ function togglePanelFullscreen() {
   $p.data("ms-panel-fullscreen-pos", saved);
   if ($p.hasClass("ms-collapsed")) {
     setPanelCollapsed($p, false);
-    saveData();
   }
   $p.addClass("ms-panel-fullscreen");
   updatePanelFullscreenButton($p, true);
@@ -27372,8 +27388,13 @@ function togglePanelFullscreen() {
   if (setupKeyboardAdapt.refresh) setupKeyboardAdapt.refresh();
 }
 
-function exitPanelFullscreen($p) {
+// Closing/minimizing temporarily leaves fullscreen without changing the saved preference.
+function exitPanelFullscreen($p, remember = true) {
   if (!$p.hasClass("ms-panel-fullscreen")) return;
+  if (remember) {
+    data.settings.panelFullscreen = false;
+    saveData();
+  }
   exitFocusMode();
   $p.removeClass("ms-panel-fullscreen");
   panelFullscreenBounds.forEach(function (prop) {
@@ -27654,6 +27675,7 @@ function showPanel() {
             "fa-solid fa-window-minimize",
           );
           saveData();
+          if (data.settings.panelFullscreen) enterPanelFullscreen($p);
         }
         while (
           viewStack.length > 1 &&
@@ -27815,6 +27837,9 @@ function showPanel() {
   if (opening) $p[0].style.visibility = "hidden";
   $p.addClass("ms-visible");
   panelVisible = true;
+  if (opening && data.settings.panelFullscreen && !$p.hasClass("ms-collapsed")) {
+    enterPanelFullscreen($p);
+  }
   const panelRect = $p[0].getBoundingClientRect();
   const pTop = panelRect.top,
     pLeft = panelRect.left;
@@ -29137,7 +29162,7 @@ function hidePanel() {
   editDirty = false;
   exitFocusMode();
   const $p = $("#" + PANEL_ID);
-  exitPanelFullscreen($p);
+  exitPanelFullscreen($p, false);
   if ($p.length) clearPanelSoftKeyboardClamp($p[0]);
   $p.removeClass("ms-visible");
   panelVisible = false;

@@ -108,6 +108,10 @@ function getCSS() {
 .ms-card-quick{display:flex;gap:2px;flex-shrink:0;}
 .ms-card-qbtn{width:24px;height:24px;border:none;background:transparent;color:var(--SmartThemeQuoteColor,#666);cursor:pointer;display:flex;align-items:center;justify-content:center;border-radius:6px;font-size:10px;transition:background 0.12s,color 0.12s;padding:0;}
 .ms-card-qbtn:hover{background:rgba(255,255,255,0.08);color:var(--SmartThemeBodyColor,#ccc);}
+/* Match the input icon's FA theme rules, then let the inline plane inherit its size and color. */
+#${PANEL_ID} .ms-card-qbtn>.ms-card-send-icon{display:inline-flex;align-items:center;justify-content:center;}
+#${PANEL_ID} .ms-card-send-icon::before{display:none!important;}
+#${PANEL_ID} .ms-card-send-icon>.ms-send-icon{width:1em!important;height:1em!important;flex:none;font-size:inherit!important;color:inherit!important;fill:currentColor!important;}
 .ms-card-tags-row{width:100%;display:flex;justify-content:flex-end;align-items:center;gap:4px;flex-wrap:wrap;padding-left:38px;margin-top:-2px;}
 .ms-card-ts{font-size:9px;color:var(--SmartThemeQuoteColor,#666);opacity:0.7;display:inline-flex;align-items:center;gap:2px;margin-left:auto;white-space:nowrap;}
 .ms-card-ts i{font-size:8px;}

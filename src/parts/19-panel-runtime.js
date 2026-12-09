@@ -9,7 +9,7 @@ function setPanelCollapsed($p, collapsed) {
 
 function toggleCollapse() {
   const $p = $("#" + PANEL_ID);
-  exitPanelFullscreen($p);
+  exitPanelFullscreen($p, false);
   if (data.settings.collapseMode === "ball") {
     setPanelCollapsed($p, false);
     exitFocusMode();
@@ -23,6 +23,9 @@ function toggleCollapse() {
     return;
   }
   setPanelCollapsed($p, !$p.hasClass("ms-collapsed"));
+  if (!$p.hasClass("ms-collapsed") && data.settings.panelFullscreen) {
+    enterPanelFullscreen($p);
+  }
   saveData();
 }
 
@@ -79,6 +82,13 @@ function togglePanelFullscreen() {
     exitPanelFullscreen($p);
     return;
   }
+  enterPanelFullscreen($p);
+  data.settings.panelFullscreen = true;
+  saveData();
+}
+
+function enterPanelFullscreen($p) {
+  if ($p.hasClass("ms-panel-fullscreen")) return;
   exitFocusMode();
   const el = $p[0];
   clearPanelSoftKeyboardClamp(el);
@@ -93,7 +103,6 @@ function togglePanelFullscreen() {
   $p.data("ms-panel-fullscreen-pos", saved);
   if ($p.hasClass("ms-collapsed")) {
     setPanelCollapsed($p, false);
-    saveData();
   }
   $p.addClass("ms-panel-fullscreen");
   updatePanelFullscreenButton($p, true);
@@ -102,8 +111,13 @@ function togglePanelFullscreen() {
   if (setupKeyboardAdapt.refresh) setupKeyboardAdapt.refresh();
 }
 
-function exitPanelFullscreen($p) {
+// Closing/minimizing temporarily leaves fullscreen without changing the saved preference.
+function exitPanelFullscreen($p, remember = true) {
   if (!$p.hasClass("ms-panel-fullscreen")) return;
+  if (remember) {
+    data.settings.panelFullscreen = false;
+    saveData();
+  }
   exitFocusMode();
   $p.removeClass("ms-panel-fullscreen");
   panelFullscreenBounds.forEach(function (prop) {
@@ -384,6 +398,7 @@ function showPanel() {
             "fa-solid fa-window-minimize",
           );
           saveData();
+          if (data.settings.panelFullscreen) enterPanelFullscreen($p);
         }
         while (
           viewStack.length > 1 &&
@@ -545,6 +560,9 @@ function showPanel() {
   if (opening) $p[0].style.visibility = "hidden";
   $p.addClass("ms-visible");
   panelVisible = true;
+  if (opening && data.settings.panelFullscreen && !$p.hasClass("ms-collapsed")) {
+    enterPanelFullscreen($p);
+  }
   const panelRect = $p[0].getBoundingClientRect();
   const pTop = panelRect.top,
     pLeft = panelRect.left;
