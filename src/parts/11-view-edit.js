@@ -2333,6 +2333,11 @@ function renderEdit(v, draftMode = null) {
     if (distToBottom > 150) $btnBottom.addClass("visible");
     else $btnBottom.removeClass("visible");
   });
+  $editForm.on(
+    "pointerdown.ms mousedown.ms",
+    "#ms-edit-scroll-top, #ms-edit-scroll-bottom",
+    keepEditContentFocus,
+  );
   $p.find("#ms-edit-scroll-top").on("click.ms", function (e) {
     e.preventDefault();
     e.stopPropagation();
