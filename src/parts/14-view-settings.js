@@ -1008,10 +1008,6 @@ function renderSettingsTransfer() {
   });
 }
 
-const STAGE_SCRIPT_RELEASE_URL = "https://sanjs333.github.io/stage/stage.js";
-const STAGE_SCRIPT_IMPORT = "import('" + STAGE_SCRIPT_RELEASE_URL + "?t=' + Date.now());";
-
-// Older bundles or custom builders may not include the generated fingerprint.
 const STAGE_SCRIPT_CURRENT_BUILD = typeof SCRIPT_BUILD_ID === "string" ? SCRIPT_BUILD_ID : "";
 
 function compareStageScriptVersions(a, b) {
@@ -1024,28 +1020,6 @@ function compareStageScriptVersions(a, b) {
   return 0;
 }
 
-async function fetchStageReleaseInfo() {
-  const response = await msFetch(
-    STAGE_SCRIPT_RELEASE_URL + "?t=" + Date.now(),
-    { cache: "no-store", credentials: "omit" },
-    15000,
-  );
-  if (!response.ok) throw new Error("HTTP " + response.status);
-  const source = await response.text();
-  const version = source.match(/^const SCRIPT_VERSION = "(\d{1,9}(?:\.\d{1,9})*)";\r?$/m)?.[1];
-  if (!version) throw new Error("未读到有效的脚本版本号");
-  const build = source.match(/^const SCRIPT_BUILD_ID = "([0-9a-f]{64})";\r?$/m)?.[1] || "";
-  return {version, build};
-}
-
-function getStageScriptUpdateKind(online) {
-  const order = compareStageScriptVersions(online.version, SCRIPT_VERSION);
-  if (order > 0) return "upgrade";
-  if (order < 0) return "older";
-  if (!online.build || !STAGE_SCRIPT_CURRENT_BUILD) return "unverified";
-  return online.build === STAGE_SCRIPT_CURRENT_BUILD ? "same" : "different-build";
-}
-
 async function copyStageScriptImport() {
   try {
     await copyToClipboard(STAGE_SCRIPT_IMPORT);
@@ -1053,7 +1027,7 @@ async function copyStageScriptImport() {
   } catch (e) {
     await showModal({
       title: "脚本加载代码",
-      body: '<div class="ms-modal-message">请手动复制下方代码，替换酒馆助手里小剧场的旧 import：</div><code style="display:block;user-select:text;overflow-wrap:anywhere;">' + esc(STAGE_SCRIPT_IMPORT) + "</code>",
+      body: '<div class="ms-modal-message">请复制全部代码，替换酒馆助手里小剧场的旧 import。</div><textarea readonly style="width:100%;height:35vh;">' + esc(STAGE_SCRIPT_IMPORT) + "</textarea>",
       buttons: [{ text: "关闭", value: null }],
     });
   }
@@ -1072,18 +1046,30 @@ function renderSettingsAbout() {
   });
 
   html += _msSetHead("更新");
+  if (isStageLocal()) {
+    html += _msSetRow({
+      icon: "fa-cloud-arrow-down", title: "自动更新", sw: "ms-stage-auto-update",
+      on: data.settings.stageAutoUpdate !== false,
+      desc: "优先使用酒馆里的副本，后台下载新版，下次启动时生效",
+    });
+  } else if (findStageImport()) {
+    html += _msSetRow({
+      act: "install-local", icon: "fa-download", title: "一键升级到本地启动",
+      desc: "备份并替换当前加载代码，以后可以从酒馆直接启动",
+    });
+  }
   html += _msSetRow({
     act: "check-update",
     id: "ms-update-script",
     icon: "fa-arrows-rotate",
     title: "检查脚本更新",
-    desc: "对比版本号和构建指纹",
+    desc: isStageLocal() ? "检查并下载新版" : "检查线上是否有新版本",
   });
   html += _msSetRow({
     act: "copy-script-import",
     icon: "fa-code",
-    title: "复制脚本加载代码",
-    desc: "替换酒馆助手里的旧 import，避免浏览器继续使用缓存的脚本",
+    title: "复制本地启动器",
+    desc: "手动安装时，替换酒馆助手中小剧场的旧 import",
   });
   html += _msSetRow({
     act: "changelog",
@@ -1124,6 +1110,11 @@ function renderSettingsAbout() {
     }
   });
   $body.on("click.ms", "[data-set-act='copy-script-import']", copyStageScriptImport);
+  $body.on("click.ms", "[data-set-act='install-local']", offerStageMigration);
+  $body.on("change.ms", "#ms-stage-auto-update", function () {
+    data.settings.stageAutoUpdate = this.checked;
+    saveData();
+  });
   $body.on("click.ms", "[data-set-act='check-update']", async function () {
     const $row = $(this);
     const $title = $row.find(".ms-set-title");
@@ -1132,40 +1123,15 @@ function renderSettingsAbout() {
     $row.data("ms-busy", true);
     $title.html('<i class="fa-solid fa-spinner fa-spin" style="margin-right:6px;"></i>正在检查脚本更新...');
     try {
-      const online = await fetchStageReleaseInfo();
-      const kind = getStageScriptUpdateKind(online);
-      if (kind !== "upgrade" && kind !== "different-build") {
-        const message = kind === "same" ? "当前脚本已是线上最新构建（v" + SCRIPT_VERSION + "）"
-          : kind === "older" ? "线上版本 v" + online.version + "，低于当前版本"
-          : "版本号一致（v" + SCRIPT_VERSION + "），缺少构建指纹，无法确认内容是否相同";
-        $desc.text(message);
-        toast("info", message);
-        return;
-      }
-      const title = kind === "upgrade" ? "发现新版本 v" + online.version : "发现同版本的不同构建";
-      const details = kind === "upgrade"
-        ? "当前 v" + esc(SCRIPT_VERSION) + "，线上 v" + esc(online.version) + "。"
-        : "版本号仍是 v" + esc(SCRIPT_VERSION) + "，但脚本内容不同。<br>当前构建 " +
-          esc(STAGE_SCRIPT_CURRENT_BUILD.slice(0, 12)) + "，线上构建 " + esc(online.build.slice(0, 12)) + "。";
-      $desc.text(title);
-      $title.text("检查脚本更新");
-      const action = await showModal({
-        title,
-        body: '<div class="ms-modal-message">' + details + '<br>刷新酒馆会按现有加载代码重新加载脚本。如果还在用旧的固定地址 import，可先复制新版加载代码。</div>',
-        buttons: [
-          { text: "稍后", value: null },
-          { text: "复制加载代码", value: "copy" },
-          { text: "刷新酒馆", cls: "primary", primary: true, value: "reload" },
-        ],
-      });
-      if (action === "copy") await copyStageScriptImport();
-      if (action === "reload") {
-        if (!await flushSave()) {
-          toast("warning", "还有改动未保存，未刷新酒馆。请先保存或导出备份。");
-          return;
-        }
-        (stageStorageHost() || window).location.reload();
-      }
+      const online = await checkStageUpdate();
+      const ready = isStageLocal() && stagePendingRelease;
+      const newer = online.serial > STAGE_RELEASE.serial && compareStageScriptVersions(online.version, SCRIPT_VERSION) >= 0;
+      const message = ready ? "新版已下载，刷新后生效"
+        : newer ? "发现新版，请升级到本地启动器或刷新旧入口"
+        : online.build === SCRIPT_BUILD_ID ? "与本次查询到的版本一致" : "线路返回了较旧的版本，已保留当前版本";
+      $desc.text(message);
+      if (ready?.noticeId && ready.noticeId !== data.settings.lastStageNotice) await askStageRefresh(ready);
+      else toast("info", message, 4000);
     } catch (e) {
       if (_msShuttingDown) return;
       const message = e.name === "AbortError" ? "请求超时，请重试" : e.message;
@@ -1176,38 +1142,7 @@ function renderSettingsAbout() {
       $title.text("检查脚本更新");
     }
   });
-  $body.on("click.ms", "[data-set-act='changelog']", async function () {
-    var $row = $(this);
-    var $title = $row.find(".ms-set-title");
-    if ($row.data("ms-busy")) return;
-    $row.data("ms-busy", true);
-    $title.html('<i class="fa-solid fa-spinner fa-spin" style="margin-right:6px;"></i>加载中...');
-    try {
-      var content = await fetchRemoteGuide(GUIDE_REMOTE_URLS.changelog);
-      if (!content) {
-        toast("error", "更新日志加载失败，请检查网络");
-      } else {
-        showModal({
-          title: "小剧场 更新日志",
-          iconType: "info",
-          icon: "fa-clipboard-list",
-          modalStyle:
-            "min-width:400px;max-width:94vw;width:600px;max-height:80vh;",
-          body:
-            '<div class="ms-preview-content" style="padding:0;">' +
-            renderMd(content) +
-            "</div>",
-          buttons: [
-            { text: "关闭", cls: "primary", primary: true, value: true },
-          ],
-        });
-      }
-    } catch (e) {
-      toast("error", "加载失败: " + e.message);
-    }
-    $row.data("ms-busy", false);
-    $title.text("查看更新日志");
-  });
+  $body.on("click.ms", "[data-set-act='changelog']", () => showStageChangelog());
   $body.on("click.ms", "[data-set-act='regen-guide']", function () {
     msConfirm(
       "将重置「使用指南」分组下的 5 个内置文档（预览示例、使用说明、注入功能指南、订阅功能指南、角色绑定指南），并立即从云端拉取最新内容，确定吗？",

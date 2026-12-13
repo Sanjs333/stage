@@ -76,6 +76,7 @@ async function init() {
   ensurePanelStyles();
   addMenuButton();
   addScriptButton();
+  startStageUpdates();
   if (data.settings.panelWasVisible) {
     window.requestAnimationFrame(function () {
       if (panelVisible || !data.settings.panelWasVisible) return;

@@ -3,13 +3,176 @@
 
 (function () {
   "use strict";
-const SCRIPT_BUILD_ID = "9975f86756a9151821f25996fe82739aa28c22478bfc7949c1de613d932c1032";
+const SCRIPT_BUILD_ID = "92ab62614ebe862d60aad433161eeb7b8cf9b35279c98d366cc4df335ae78bb3";
+
+const STAGE_RELEASE = {"serial":1797150891952,"version":"3.9.3","notice":"**小剧场 v3.9.3 更新日志**\n\n- 新增本地启动功能，首次安装后即可从酒馆本地加载，降低对外部网络的依赖。\n- 新增后台自动更新功能，支持自动下载新版本及手动检查更新。\n- 优化脚本下载机制，支持备用线路及更新失败时自动回退。\n- 优化更新通知机制，支持离线查看当前版本日志。\n\n**升级说明**\n\n原有用户可根据弹窗提示一键升级至本地启动模式，无需重新导入脚本。","noticeId":"5e89c51f1d2b6fc3cbddc1883d4bca7ed5add9a88f99c6a959aca9c513a078f0"};
+const STAGE_SCRIPT_IMPORT = "function miniStagePackages() {\n  const roots = [\"https://sanjs333.github.io/stage/\", \"https://cdn.jsdelivr.net/gh/Sanjs333/stage@main/\"];\n  const key = \"miniStage_installed\";\n  const file = slot => \"mini-stage-app-\" + slot + \".json\";\n  const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, \"0\")).join(\"\");\n\n  async function digest(text) {\n    const bytes = new TextEncoder().encode(text);\n    if (globalThis.crypto?.subtle) return hex(new Uint8Array(await crypto.subtle.digest(\"SHA-256\", bytes)));\n    const state = new Uint32Array(8), k = new Uint32Array(64);\n    for (let p = 2, i = 0; i < 64; p++) {\n      let prime = true;\n      for (let j = 2; j * j <= p; j++) if (p % j === 0) prime = false;\n      if (!prime) continue;\n      if (i < 8) state[i] = Math.sqrt(p) * 0x100000000;\n      k[i++] = Math.cbrt(p) * 0x100000000;\n    }\n    const padded = new Uint8Array(Math.ceil((bytes.length + 9) / 64) * 64);\n    padded.set(bytes);\n    padded[bytes.length] = 128;\n    const view = new DataView(padded.buffer);\n    view.setUint32(padded.length - 4, bytes.length * 8);\n    const w = new Uint32Array(64);\n    const rot = (x, n) => (x >>> n) | (x << (32 - n));\n    for (let offset = 0; offset < padded.length; offset += 64) {\n      for (let i = 0; i < 16; i++) w[i] = view.getUint32(offset + i * 4);\n      for (let i = 16; i < 64; i++) {\n        const x = w[i - 15], y = w[i - 2];\n        w[i] = w[i - 16] + (rot(x, 7) ^ rot(x, 18) ^ (x >>> 3)) + w[i - 7] + (rot(y, 17) ^ rot(y, 19) ^ (y >>> 10));\n      }\n      let [a,b,c,d,e,f,g,h] = state;\n      for (let i = 0; i < 64; i++) {\n        const t = h + (rot(e, 6) ^ rot(e, 11) ^ rot(e, 25)) + ((e & f) ^ (~e & g)) + k[i] + w[i];\n        const u = (rot(a, 2) ^ rot(a, 13) ^ rot(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));\n        h = g; g = f; f = e; e = (d + t) | 0; d = c; c = b; b = a; a = (t + u) | 0;\n      }\n      [a,b,c,d,e,f,g,h].forEach((v,i) => state[i] += v);\n    }\n    return Array.from(state, x => x.toString(16).padStart(8, \"0\")).join(\"\");\n  }\n\n  function runtime() {\n    for (const host of [window.parent, window]) {\n      const st = host.SillyTavern || globalThis.SillyTavern;\n      for (const api of [st?.getContext?.(), st]) {\n        if (api?.extensionSettings && api.getRequestHeaders && api.saveSettingsDebounced) {\n          return { host, api, settings: api.extensionSettings };\n        }\n      }\n    }\n    throw Error(\"尚未连接酒馆，请稍后刷新\");\n  }\n  async function request(url, body) {\n    const { host, api } = runtime();\n    const remote = url.startsWith(\"https://\");\n    const controller = new AbortController();\n    const timer = setTimeout(() => controller.abort(), remote ? 12000 : 20000);\n    try {\n      const response = await host.fetch(url, {\n        signal: controller.signal, cache: \"no-store\", credentials: remote ? \"omit\" : \"same-origin\",\n        redirect: \"error\", referrerPolicy: \"no-referrer\",\n        ...(body && { method: \"POST\", headers: api.getRequestHeaders(), body: JSON.stringify(body) }),\n      });\n      if (!response.ok) throw Error(\"HTTP \" + response.status);\n      return await response.text();\n    } finally { clearTimeout(timer); }\n  }\n  async function saveFile(name, value) {\n    const json = JSON.stringify(value);\n    const bytes = new TextEncoder().encode(json);\n    const chunks = [];\n    for (let i = 0; i < bytes.length; i += 8192) chunks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));\n    await request(\"/api/files/upload\", { name, data: btoa(chunks.join(\"\")) });\n    if (await request(\"/user/files/\" + name) !== json) throw Error(\"酒馆文件写入校验失败\");\n  }\n\n  function valid(info) {\n    return Number.isSafeInteger(info?.serial) && info.serial > 0 && /^\\d+(?:\\.\\d+)*$/.test(info.version) && /^[a-f0-9]{64}$/.test(info.build);\n  }\n  async function verify(source, expected) {\n    const line = /^const SCRIPT_BUILD_ID = \"([a-f0-9]{64})\";\\n/m;\n    const build = source.match(line)?.[1];\n    const release = JSON.parse(source.match(/^const STAGE_RELEASE = (.+);$/m)?.[1] || \"null\");\n    const info = { ...release, build };\n    if (!valid(info) || (expected && (build !== expected.build || info.serial !== expected.serial || info.version !== expected.version)) ||\n        !source.startsWith(\"// Auto-generated from src/parts\") || !source.endsWith(\"\\n})();\\n\") ||\n        await digest(source.replace(line, \"\")) !== build) throw Error(\"小剧场构建校验失败\");\n    return { ...info, source };\n  }\n  async function fromSites(read) {\n    for (const root of roots) {\n      try { return await read(root); }\n      catch { continue; }\n    }\n    throw Error(\"两条线路都未取得可用版本，请稍后重试\");\n  }\n  function latest() {\n    return fromSites(async root => {\n      const info = JSON.parse(await request(root + \"src/parts/stage-release.json?t=\" + Date.now()));\n      if (!valid(info)) throw Error(\"版本清单无效\");\n      return info;\n    });\n  }\n  function download(expected, minimum = 0) {\n    return fromSites(async root => {\n      const source = await request(root + \"stage.js?t=\" + Date.now());\n      const pkg = await verify(source.replace(/\\r\\n/g, \"\\n\"), expected);\n      if (pkg.serial < minimum) throw Error(\"线路上的脚本版本过旧\");\n      return pkg;\n    });\n  }\n  function state() { return runtime().settings[key] || {}; }\n  async function persist(api) {\n    const event = (api.eventTypes || api.event_types)?.SETTINGS_UPDATED;\n    const events = api.eventSource;\n    if (!event || !events?.on || !events?.removeListener) return api.saveSettingsDebounced();\n    let timer, done;\n    const saved = new Promise((resolve, reject) => {\n      done = resolve;\n      timer = setTimeout(() => reject(Error(\"酒馆未确认保存设置，请稍后重试\")), 20000);\n      events.on(event, done);\n    });\n    try {\n      api.saveSettingsDebounced();\n      await saved;\n    } finally {\n      clearTimeout(timer);\n      events.removeListener(event, done);\n    }\n  }\n  async function local(info) {\n    if (!valid(info) || ![0, 1].includes(info.slot)) throw Error(\"无本地副本\");\n    const record = JSON.parse(await request(\"/user/files/\" + file(info.slot)));\n    return verify(record.source, info);\n  }\n  async function install(pkg, runningBuild) {\n    const { host, api, settings } = runtime();\n    const commit = async () => {\n      const { current, previous } = state();\n      if (current && (current.serial > pkg.serial || (current.serial === pkg.serial && current.build !== pkg.build))) {\n        throw Error(\"已保存更新的版本，未覆盖\");\n      }\n      const keep = previous && previous.build === runningBuild ? previous : current;\n      const slot = keep?.slot === 0 ? 1 : 0;\n      await saveFile(file(slot), { source: pkg.source });\n      if (state().current?.build !== current?.build) throw Error(\"另一个页面正在更新，请刷新\");\n      const { serial, build, version } = pkg;\n      const before = settings[key];\n      settings[key] = { current: { serial, build, version, slot }, previous: keep };\n      try { await persist(api); }\n      catch (error) {\n        if (settings[key]?.current?.build === build) settings[key] = before;\n        throw error;\n      }\n      return pkg;\n    };\n    return host.navigator?.locks ? host.navigator.locks.request(\"mini-stage:install\", commit) : commit();\n  }\n  return { runtime, saveFile, state, local, latest, download, install, digest };\n}\n\nasync function startMiniStage() {\n  const packages = miniStagePackages();\n  for (let i = 0; i < 40; i++) {\n    try { packages.runtime(); break; }\n    catch { await new Promise(resolve => setTimeout(resolve, 250)); }\n  }\n  const { current, previous } = packages.state();\n  let app;\n  for (const info of [current, previous]) {\n    if (!info) continue;\n    try { app = await packages.local(info); break; }\n    catch { continue; }\n  }\n  if (!app) app = await packages.install(await packages.download(null, current?.serial));\n  globalThis.__miniStageLocalBuild = app.build;\n  const url = URL.createObjectURL(new Blob([app.source], { type: \"text/javascript\" }));\n  try { await import(url); }\n  finally { URL.revokeObjectURL(url); }\n}\n\nstartMiniStage().catch(() => {\n  const message = \"小剧场启动失败，请检查网络和酒馆文件权限后刷新重试。\";\n  if (globalThis.toastr?.error) toastr.error(message);\n  else window.parent.alert(message);\n});";
+function miniStagePackages() {
+  const roots = ["https://sanjs333.github.io/stage/", "https://cdn.jsdelivr.net/gh/Sanjs333/stage@main/"];
+  const key = "miniStage_installed";
+  const file = slot => "mini-stage-app-" + slot + ".json";
+  const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+
+  async function digest(text) {
+    const bytes = new TextEncoder().encode(text);
+    if (globalThis.crypto?.subtle) return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
+    const state = new Uint32Array(8), k = new Uint32Array(64);
+    for (let p = 2, i = 0; i < 64; p++) {
+      let prime = true;
+      for (let j = 2; j * j <= p; j++) if (p % j === 0) prime = false;
+      if (!prime) continue;
+      if (i < 8) state[i] = Math.sqrt(p) * 0x100000000;
+      k[i++] = Math.cbrt(p) * 0x100000000;
+    }
+    const padded = new Uint8Array(Math.ceil((bytes.length + 9) / 64) * 64);
+    padded.set(bytes);
+    padded[bytes.length] = 128;
+    const view = new DataView(padded.buffer);
+    view.setUint32(padded.length - 4, bytes.length * 8);
+    const w = new Uint32Array(64);
+    const rot = (x, n) => (x >>> n) | (x << (32 - n));
+    for (let offset = 0; offset < padded.length; offset += 64) {
+      for (let i = 0; i < 16; i++) w[i] = view.getUint32(offset + i * 4);
+      for (let i = 16; i < 64; i++) {
+        const x = w[i - 15], y = w[i - 2];
+        w[i] = w[i - 16] + (rot(x, 7) ^ rot(x, 18) ^ (x >>> 3)) + w[i - 7] + (rot(y, 17) ^ rot(y, 19) ^ (y >>> 10));
+      }
+      let [a,b,c,d,e,f,g,h] = state;
+      for (let i = 0; i < 64; i++) {
+        const t = h + (rot(e, 6) ^ rot(e, 11) ^ rot(e, 25)) + ((e & f) ^ (~e & g)) + k[i] + w[i];
+        const u = (rot(a, 2) ^ rot(a, 13) ^ rot(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
+        h = g; g = f; f = e; e = (d + t) | 0; d = c; c = b; b = a; a = (t + u) | 0;
+      }
+      [a,b,c,d,e,f,g,h].forEach((v,i) => state[i] += v);
+    }
+    return Array.from(state, x => x.toString(16).padStart(8, "0")).join("");
+  }
+
+  function runtime() {
+    for (const host of [window.parent, window]) {
+      const st = host.SillyTavern || globalThis.SillyTavern;
+      for (const api of [st?.getContext?.(), st]) {
+        if (api?.extensionSettings && api.getRequestHeaders && api.saveSettingsDebounced) {
+          return { host, api, settings: api.extensionSettings };
+        }
+      }
+    }
+    throw Error("尚未连接酒馆，请稍后刷新");
+  }
+  async function request(url, body) {
+    const { host, api } = runtime();
+    const remote = url.startsWith("https://");
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), remote ? 12000 : 20000);
+    try {
+      const response = await host.fetch(url, {
+        signal: controller.signal, cache: "no-store", credentials: remote ? "omit" : "same-origin",
+        redirect: "error", referrerPolicy: "no-referrer",
+        ...(body && { method: "POST", headers: api.getRequestHeaders(), body: JSON.stringify(body) }),
+      });
+      if (!response.ok) throw Error("HTTP " + response.status);
+      return await response.text();
+    } finally { clearTimeout(timer); }
+  }
+  async function saveFile(name, value) {
+    const json = JSON.stringify(value);
+    const bytes = new TextEncoder().encode(json);
+    const chunks = [];
+    for (let i = 0; i < bytes.length; i += 8192) chunks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
+    await request("/api/files/upload", { name, data: btoa(chunks.join("")) });
+    if (await request("/user/files/" + name) !== json) throw Error("酒馆文件写入校验失败");
+  }
+
+  function valid(info) {
+    return Number.isSafeInteger(info?.serial) && info.serial > 0 && /^\d+(?:\.\d+)*$/.test(info.version) && /^[a-f0-9]{64}$/.test(info.build);
+  }
+  async function verify(source, expected) {
+    const line = /^const SCRIPT_BUILD_ID = "([a-f0-9]{64})";\n/m;
+    const build = source.match(line)?.[1];
+    const release = JSON.parse(source.match(/^const STAGE_RELEASE = (.+);$/m)?.[1] || "null");
+    const info = { ...release, build };
+    if (!valid(info) || (expected && (build !== expected.build || info.serial !== expected.serial || info.version !== expected.version)) ||
+        !source.startsWith("// Auto-generated from src/parts") || !source.endsWith("\n})();\n") ||
+        await digest(source.replace(line, "")) !== build) throw Error("小剧场构建校验失败");
+    return { ...info, source };
+  }
+  async function fromSites(read) {
+    for (const root of roots) {
+      try { return await read(root); }
+      catch { continue; }
+    }
+    throw Error("两条线路都未取得可用版本，请稍后重试");
+  }
+  function latest() {
+    return fromSites(async root => {
+      const info = JSON.parse(await request(root + "src/parts/stage-release.json?t=" + Date.now()));
+      if (!valid(info)) throw Error("版本清单无效");
+      return info;
+    });
+  }
+  function download(expected, minimum = 0) {
+    return fromSites(async root => {
+      const source = await request(root + "stage.js?t=" + Date.now());
+      const pkg = await verify(source.replace(/\r\n/g, "\n"), expected);
+      if (pkg.serial < minimum) throw Error("线路上的脚本版本过旧");
+      return pkg;
+    });
+  }
+  function state() { return runtime().settings[key] || {}; }
+  async function persist(api) {
+    const event = (api.eventTypes || api.event_types)?.SETTINGS_UPDATED;
+    const events = api.eventSource;
+    if (!event || !events?.on || !events?.removeListener) return api.saveSettingsDebounced();
+    let timer, done;
+    const saved = new Promise((resolve, reject) => {
+      done = resolve;
+      timer = setTimeout(() => reject(Error("酒馆未确认保存设置，请稍后重试")), 20000);
+      events.on(event, done);
+    });
+    try {
+      api.saveSettingsDebounced();
+      await saved;
+    } finally {
+      clearTimeout(timer);
+      events.removeListener(event, done);
+    }
+  }
+  async function local(info) {
+    if (!valid(info) || ![0, 1].includes(info.slot)) throw Error("无本地副本");
+    const record = JSON.parse(await request("/user/files/" + file(info.slot)));
+    return verify(record.source, info);
+  }
+  async function install(pkg, runningBuild) {
+    const { host, api, settings } = runtime();
+    const commit = async () => {
+      const { current, previous } = state();
+      if (current && (current.serial > pkg.serial || (current.serial === pkg.serial && current.build !== pkg.build))) {
+        throw Error("已保存更新的版本，未覆盖");
+      }
+      const keep = previous && previous.build === runningBuild ? previous : current;
+      const slot = keep?.slot === 0 ? 1 : 0;
+      await saveFile(file(slot), { source: pkg.source });
+      if (state().current?.build !== current?.build) throw Error("另一个页面正在更新，请刷新");
+      const { serial, build, version } = pkg;
+      const before = settings[key];
+      settings[key] = { current: { serial, build, version, slot }, previous: keep };
+      try { await persist(api); }
+      catch (error) {
+        if (settings[key]?.current?.build === build) settings[key] = before;
+        throw error;
+      }
+      return pkg;
+    };
+    return host.navigator?.locks ? host.navigator.locks.request("mini-stage:install", commit) : commit();
+  }
+  return { runtime, saveFile, state, local, latest, download, install, digest };
+}
 
 const STORAGE_KEY = "miniStage_data";
 const PANEL_ID = "mini-stage-panel";
 const STYLE_ID = "mini-stage-styles";
 const SUBGROUP_NONE = "_nosub";
-const SCRIPT_VERSION = "3.9.2.2";
+const SCRIPT_VERSION = "3.9.3";
 /*! Paper Plane (Solid), Font Awesome Free 6.7.2, copyright 2024 Fonticons, Inc. (https://fontawesome.com).
  * CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Inline sizing and accessibility attributes added; path unchanged. */
 const STAGE_SEND_ICON =
@@ -49,8 +212,6 @@ var GUIDE_REMOTE_URLS = {
     "https://gist.githubusercontent.com/Sanjs333/988b497648a823685eaf5ad37d0ad4eb/raw/subscription_guide.md",
   preview:
     "https://gist.githubusercontent.com/Sanjs333/697860e53603f718b051b4f06e30171b/raw/preview.md",
-  changelog:
-    "https://gist.githubusercontent.com/Sanjs333/03421197514de4c5295608d9beab3496/raw/changelog.md",
 };
 var BUILTIN_GUIDE_CONTENT =
   "# 小剧场 使用说明\n\n正在从云端加载完整使用说明...\n\n如果长时间未加载，请检查网络，或前往「设置 → 关于与更新 → 重新生成使用说明」。";
@@ -2308,8 +2469,6 @@ function loadData(stored) {
         data.settings.filterTagMode = "or";
       if (data.settings.subUpdatesPending === undefined)
         data.settings.subUpdatesPending = 0;
-      if (data.settings.lastSeenVersion === undefined)
-        data.settings.lastSeenVersion = "";
       if (data.settings.stageInjectEnabled === undefined)
         data.settings.stageInjectEnabled = false;
       if (!Array.isArray(data.settings.stageSelectedIds))
@@ -2792,36 +2951,6 @@ async function fetchRemoteGuide(url) {
     console.warn("[小剧场] 云端指南加载失败:", url, e);
     return null;
   }
-}
-
-async function checkAndShowChangelog() {
-  if (!data.settings.lastSeenVersion) {
-    data.settings.lastSeenVersion = SCRIPT_VERSION;
-    saveData();
-    return;
-  }
-  if (data.settings.lastSeenVersion === SCRIPT_VERSION) return;
-  if (!GUIDE_REMOTE_URLS || !GUIDE_REMOTE_URLS.changelog) return;
-  try {
-    var content = await fetchRemoteGuide(GUIDE_REMOTE_URLS.changelog);
-    if (!content) return;
-    var fromVer = data.settings.lastSeenVersion;
-    showModal({
-      title: "小剧场 已更新到 v" + SCRIPT_VERSION,
-      iconType: "success",
-      modalStyle: "min-width:400px;max-width:94vw;width:600px;max-height:80vh;",
-      body:
-        '<div style="font-size:11px;color:var(--SmartThemeQuoteColor,#888);margin-bottom:8px;padding:0 2px;"><i class="fa-solid fa-arrow-up-right-from-square" style="margin-right:4px;"></i>从 v' +
-        esc(fromVer) +
-        ' 升级而来</div><div class="ms-preview-content" style="padding:0;">' +
-        renderMd(content) +
-        "</div>",
-      buttons: [{ text: "知道了", cls: "primary", primary: true, value: true }],
-    }).then(function () {
-      data.settings.lastSeenVersion = SCRIPT_VERSION;
-      saveData();
-    });
-  } catch (e) {}
 }
 
 async function updateBuiltinGuidesFromRemote(forceAll) {
@@ -18596,6 +18725,227 @@ function renderStats() {
   bindAllEvents();
 }
 
+// 酒馆助手只提供整组写回。先在所有作用域中确认唯一 ID，提交前重新定位。
+function isStageOriginalImport(content) {
+  return typeof content === "string" && (
+    /^import\s*\(\s*(['"\x60])https:\/\/cdn\.jsdelivr\.net\/gh\/Sanjs333\/stage\/stage\.js\1\s*\)\s*;?$/.test(content.trim()) ||
+    /^import\s*\(\s*(['"])https:\/\/sanjs333\.github\.io\/stage\/stage\.js\?t=\1\s*\+\s*Date\.now\(\)\s*\)\s*;?$/.test(content.trim())
+  );
+}
+
+function findStageImport() {
+  if (isStageLocal() || typeof getScriptId !== "function" || typeof getScriptTrees !== "function" ||
+      typeof updateScriptTreesWith !== "function") return null;
+  try {
+    const id = getScriptId();
+    if (typeof id !== "string" || !id.trim()) return null;
+    const matches = [];
+    for (const type of ["global", "preset", "character"]) {
+      const trees = getScriptTrees({ type });
+      for (const script of stageScripts(trees)) {
+        if (script.id === id) matches.push({ type, id, content: script.content });
+      }
+    }
+    return matches.length === 1 && isStageOriginalImport(matches[0].content) ? matches[0] : null;
+  } catch { return null; }
+}
+
+function stageScripts(trees) {
+  return trees.flatMap(tree => tree.type === "folder" ? tree.scripts : [tree]);
+}
+
+function isStageLocal() {
+  return typeof SCRIPT_BUILD_ID === "string" && globalThis.__miniStageLocalBuild === SCRIPT_BUILD_ID;
+}
+
+async function saveBeforeStageRestart() {
+  if (!await flushSave() || hasPendingStageStorage()) throw Error("还有改动未保存，请先保存或导出备份");
+}
+
+async function migrateStageImport(target) {
+  if (!target || !isStageOriginalImport(target.content)) throw Error("无法确认原版加载代码");
+  const packages = miniStagePackages();
+  const current = packages.state().current;
+  if (current && current.serial >= STAGE_RELEASE.serial) {
+    await packages.local(current);
+  } else {
+    await packages.install(await packages.download(null, STAGE_RELEASE.serial));
+  }
+  const backup = "mini-stage-import-" + (await packages.digest(target.id)).slice(0, 16) + ".json";
+  await packages.saveFile(backup, target);
+  await saveBeforeStageRestart();
+  const latest = findStageImport();
+  const changed = "脚本已变化，已停止替换，请重新打开小剧场";
+  if (_msShuttingDown || !latest || latest.id !== target.id || latest.type !== target.type || latest.content !== target.content) {
+    throw Error(changed);
+  }
+  const updated = updateScriptTreesWith(trees => {
+    const matches = stageScripts(trees).filter(item => item.id === target.id);
+    if (matches.length !== 1 || matches[0].type !== "script" || matches[0].content !== target.content) throw Error(changed);
+    matches[0].content = STAGE_SCRIPT_IMPORT;
+    return trees;
+  }, { type: target.type });
+  if (!stageScripts(updated).some(item => item.id === target.id && item.content === STAGE_SCRIPT_IMPORT)) {
+    throw Error("酒馆助手未确认保存，请检查加载代码");
+  }
+}
+
+let stageDialogBusy = false;
+async function offerStageMigration() {
+  if (stageDialogBusy) return;
+  const target = findStageImport();
+  if (!target) return toast("info", "无法确认原版脚本，请复制启动器手动替换。", 5000);
+  stageDialogBusy = true;
+  try {
+    const upgrade = await showModal({
+      title: "小剧场支持本地启动了",
+      body: '<div class="ms-modal-message">把小剧场保存到酒馆，以后打开就不用等外网了。新版会在后台下载。<br><br>升级会备份并替换当前这条脚本的加载代码，小剧场可能立即重启。暂不升级也可以继续使用。</div>',
+      buttons: [
+        { text: "暂不升级", value: false },
+        { text: "一键升级", value: true, cls: "primary", primary: true },
+      ],
+    });
+    data.settings.stageLoaderOffered = true;
+    saveData();
+    if (!upgrade) return;
+    toast("info", "正在准备本地版本，请稍候…", 4000);
+    await migrateStageImport(target);
+    toast("success", "已换成本地启动器，下次启动时生效。", 5000);
+  } catch (e) {
+    if (!_msShuttingDown) toast("error", "升级未完成，请在「关于与更新」重试。" + e.message, 8000);
+  } finally { stageDialogBusy = false; }
+}
+
+let stageUpdateTask = null;
+let stagePendingRelease = null;
+let stagePromptedNotice = "";
+
+async function prepareStageUpdate() {
+  const packages = miniStagePackages();
+  const online = await packages.latest();
+  if (!isStageLocal()) return online;
+  const current = packages.state().current;
+  if (current?.serial > STAGE_RELEASE.serial && current.serial >= online.serial) {
+    try {
+      const saved = await packages.local(current);
+      return stagePendingRelease = stageReleaseSummary(saved);
+    } catch (error) {
+      if (current.build !== online.build) throw error;
+    }
+  }
+  if (online.serial <= STAGE_RELEASE.serial || compareStageScriptVersions(online.version, SCRIPT_VERSION) < 0) return online;
+  const pkg = await packages.download(online);
+  if (_msShuttingDown) throw Error("小剧场已关闭");
+  await packages.install(pkg, SCRIPT_BUILD_ID);
+  return stagePendingRelease = stageReleaseSummary(pkg);
+}
+
+function stageReleaseSummary({ serial, version, build, noticeId }) {
+  return { serial, version, build, noticeId };
+}
+
+function checkStageUpdate() {
+  if (!stageUpdateTask) stageUpdateTask = prepareStageUpdate().finally(() => { stageUpdateTask = null; });
+  return stageUpdateTask;
+}
+
+// 剧场收起时使用酒馆自己的对话框，旧版酒馆等面板打开再提示。
+function stageUpdatePopup() {
+  const panel = panelVisible && $("#" + PANEL_ID)[0];
+  if (panel && getTopStageDialog(panel)) return null;
+  if (panel && !panel.classList.contains("ms-collapsed")) return showModal;
+  const { api, host } = miniStagePackages().runtime();
+  if (!api.callGenericPopup || !api.POPUP_TYPE || !api.POPUP_RESULT || host.document?.querySelector("dialog[open]")) return null;
+  return async opts => {
+    const confirm = opts.buttons.length > 1;
+    const result = await api.callGenericPopup("<h3>" + esc(opts.title) + "</h3>" + opts.body,
+      confirm ? api.POPUP_TYPE.CONFIRM : api.POPUP_TYPE.TEXT, "", {
+        okButton: opts.buttons.at(-1).text, cancelButton: confirm ? "取消" : false,
+        defaultResult: confirm ? api.POPUP_RESULT.NEGATIVE : api.POPUP_RESULT.AFFIRMATIVE,
+      });
+    return result === api.POPUP_RESULT.AFFIRMATIVE;
+  };
+}
+
+async function askStageRefresh(release) {
+  if (stageDialogBusy) return;
+  const popup = stageUpdatePopup();
+  if (!popup) return;
+  stageDialogBusy = true;
+  stagePromptedNotice = release.noticeId;
+  try {
+    const reload = await popup({
+      title: "小剧场新版已下载",
+      body: '<div class="ms-modal-message">刷新页面后生效。取消后可以继续使用当前版本，下次打开酒馆时自动启用新版。</div>',
+      buttons: [
+        { text: "取消", value: false },
+        { text: "刷新", cls: "primary", primary: true, value: true },
+      ],
+    });
+    if (reload) {
+      await saveBeforeStageRestart();
+      (stageStorageHost() || window).location.reload();
+    }
+  } catch (e) { toast("warning", e.message, 6000); }
+  finally { stageDialogBusy = false; }
+}
+
+function showStageChangelog(popup = showModal, automatic = false) {
+  if (!STAGE_RELEASE.notice) return toast("info", "当前版本没有更新日志");
+  return popup({
+    title: automatic ? "小剧场已更新到 v" + SCRIPT_VERSION : "小剧场 v" + SCRIPT_VERSION + " 更新日志",
+    iconType: automatic ? "success" : "info",
+    modalStyle: "min-width:400px;max-width:94vw;width:600px;max-height:80vh;",
+    body: '<div class="ms-preview-content" style="padding:0;">' + renderMd(STAGE_RELEASE.notice) + "</div>",
+    buttons: [{ text: automatic ? "知道了" : "关闭", cls: "primary", primary: true, value: true }],
+  });
+}
+
+async function checkAndShowChangelog() {
+  if (_msShuttingDown || stageDialogBusy || (!panelVisible && !isStageLocal())) return;
+  const popup = stageUpdatePopup();
+  if (!popup) return;
+  const settings = data.settings;
+  if (popup === showModal && !isStageLocal() && !settings.stageLoaderOffered && findStageImport()) return offerStageMigration();
+  if (STAGE_RELEASE.noticeId && settings.lastStageNotice !== STAGE_RELEASE.noticeId) {
+    stageDialogBusy = true;
+    try {
+      const shown = showStageChangelog(popup, true);
+      settings.lastStageNotice = STAGE_RELEASE.noticeId;
+      saveData();
+      await shown;
+    } finally { stageDialogBusy = false; }
+  }
+  const note = stagePendingRelease?.noticeId;
+  if (note && note !== settings.lastStageNotice && note !== stagePromptedNotice) {
+    await askStageRefresh(stagePendingRelease);
+  }
+}
+
+function startStageUpdates() {
+  if (!isStageLocal()) return;
+  if (STAGE_RELEASE.noticeId) {
+    if (miniStagePackages().state().previous) setTimeout(checkAndShowChangelog, 1500);
+    else if (!data.settings.lastStageNotice) {
+      data.settings.lastStageNotice = STAGE_RELEASE.noticeId;
+      saveData();
+    }
+  }
+  async function tick() {
+    if (_msShuttingDown) return;
+    if (data.settings.stageAutoUpdate !== false) {
+      try {
+        await checkStageUpdate();
+        if (stagePendingRelease?.noticeId) await checkAndShowChangelog();
+      } catch (error) {
+        if (!_msShuttingDown) console.info("[小剧场] 暂时无法更新，继续使用当前版本", error);
+      }
+    }
+    if (!_msShuttingDown) setTimeout(tick, 6 * 3600000);
+  }
+  setTimeout(tick, 5000);
+}
+
 function _msSetHead(title, desc) {
   var h =
     '<div class="ms-set-head"><div class="ms-set-head-title">' +
@@ -19606,10 +19956,6 @@ function renderSettingsTransfer() {
   });
 }
 
-const STAGE_SCRIPT_RELEASE_URL = "https://sanjs333.github.io/stage/stage.js";
-const STAGE_SCRIPT_IMPORT = "import('" + STAGE_SCRIPT_RELEASE_URL + "?t=' + Date.now());";
-
-// Older bundles or custom builders may not include the generated fingerprint.
 const STAGE_SCRIPT_CURRENT_BUILD = typeof SCRIPT_BUILD_ID === "string" ? SCRIPT_BUILD_ID : "";
 
 function compareStageScriptVersions(a, b) {
@@ -19622,28 +19968,6 @@ function compareStageScriptVersions(a, b) {
   return 0;
 }
 
-async function fetchStageReleaseInfo() {
-  const response = await msFetch(
-    STAGE_SCRIPT_RELEASE_URL + "?t=" + Date.now(),
-    { cache: "no-store", credentials: "omit" },
-    15000,
-  );
-  if (!response.ok) throw new Error("HTTP " + response.status);
-  const source = await response.text();
-  const version = source.match(/^const SCRIPT_VERSION = "(\d{1,9}(?:\.\d{1,9})*)";\r?$/m)?.[1];
-  if (!version) throw new Error("未读到有效的脚本版本号");
-  const build = source.match(/^const SCRIPT_BUILD_ID = "([0-9a-f]{64})";\r?$/m)?.[1] || "";
-  return {version, build};
-}
-
-function getStageScriptUpdateKind(online) {
-  const order = compareStageScriptVersions(online.version, SCRIPT_VERSION);
-  if (order > 0) return "upgrade";
-  if (order < 0) return "older";
-  if (!online.build || !STAGE_SCRIPT_CURRENT_BUILD) return "unverified";
-  return online.build === STAGE_SCRIPT_CURRENT_BUILD ? "same" : "different-build";
-}
-
 async function copyStageScriptImport() {
   try {
     await copyToClipboard(STAGE_SCRIPT_IMPORT);
@@ -19651,7 +19975,7 @@ async function copyStageScriptImport() {
   } catch (e) {
     await showModal({
       title: "脚本加载代码",
-      body: '<div class="ms-modal-message">请手动复制下方代码，替换酒馆助手里小剧场的旧 import：</div><code style="display:block;user-select:text;overflow-wrap:anywhere;">' + esc(STAGE_SCRIPT_IMPORT) + "</code>",
+      body: '<div class="ms-modal-message">请复制全部代码，替换酒馆助手里小剧场的旧 import。</div><textarea readonly style="width:100%;height:35vh;">' + esc(STAGE_SCRIPT_IMPORT) + "</textarea>",
       buttons: [{ text: "关闭", value: null }],
     });
   }
@@ -19670,18 +19994,30 @@ function renderSettingsAbout() {
   });
 
   html += _msSetHead("更新");
+  if (isStageLocal()) {
+    html += _msSetRow({
+      icon: "fa-cloud-arrow-down", title: "自动更新", sw: "ms-stage-auto-update",
+      on: data.settings.stageAutoUpdate !== false,
+      desc: "优先使用酒馆里的副本，后台下载新版，下次启动时生效",
+    });
+  } else if (findStageImport()) {
+    html += _msSetRow({
+      act: "install-local", icon: "fa-download", title: "一键升级到本地启动",
+      desc: "备份并替换当前加载代码，以后可以从酒馆直接启动",
+    });
+  }
   html += _msSetRow({
     act: "check-update",
     id: "ms-update-script",
     icon: "fa-arrows-rotate",
     title: "检查脚本更新",
-    desc: "对比版本号和构建指纹",
+    desc: isStageLocal() ? "检查并下载新版" : "检查线上是否有新版本",
   });
   html += _msSetRow({
     act: "copy-script-import",
     icon: "fa-code",
-    title: "复制脚本加载代码",
-    desc: "替换酒馆助手里的旧 import，避免浏览器继续使用缓存的脚本",
+    title: "复制本地启动器",
+    desc: "手动安装时，替换酒馆助手中小剧场的旧 import",
   });
   html += _msSetRow({
     act: "changelog",
@@ -19722,6 +20058,11 @@ function renderSettingsAbout() {
     }
   });
   $body.on("click.ms", "[data-set-act='copy-script-import']", copyStageScriptImport);
+  $body.on("click.ms", "[data-set-act='install-local']", offerStageMigration);
+  $body.on("change.ms", "#ms-stage-auto-update", function () {
+    data.settings.stageAutoUpdate = this.checked;
+    saveData();
+  });
   $body.on("click.ms", "[data-set-act='check-update']", async function () {
     const $row = $(this);
     const $title = $row.find(".ms-set-title");
@@ -19730,40 +20071,15 @@ function renderSettingsAbout() {
     $row.data("ms-busy", true);
     $title.html('<i class="fa-solid fa-spinner fa-spin" style="margin-right:6px;"></i>正在检查脚本更新...');
     try {
-      const online = await fetchStageReleaseInfo();
-      const kind = getStageScriptUpdateKind(online);
-      if (kind !== "upgrade" && kind !== "different-build") {
-        const message = kind === "same" ? "当前脚本已是线上最新构建（v" + SCRIPT_VERSION + "）"
-          : kind === "older" ? "线上版本 v" + online.version + "，低于当前版本"
-          : "版本号一致（v" + SCRIPT_VERSION + "），缺少构建指纹，无法确认内容是否相同";
-        $desc.text(message);
-        toast("info", message);
-        return;
-      }
-      const title = kind === "upgrade" ? "发现新版本 v" + online.version : "发现同版本的不同构建";
-      const details = kind === "upgrade"
-        ? "当前 v" + esc(SCRIPT_VERSION) + "，线上 v" + esc(online.version) + "。"
-        : "版本号仍是 v" + esc(SCRIPT_VERSION) + "，但脚本内容不同。<br>当前构建 " +
-          esc(STAGE_SCRIPT_CURRENT_BUILD.slice(0, 12)) + "，线上构建 " + esc(online.build.slice(0, 12)) + "。";
-      $desc.text(title);
-      $title.text("检查脚本更新");
-      const action = await showModal({
-        title,
-        body: '<div class="ms-modal-message">' + details + '<br>刷新酒馆会按现有加载代码重新加载脚本。如果还在用旧的固定地址 import，可先复制新版加载代码。</div>',
-        buttons: [
-          { text: "稍后", value: null },
-          { text: "复制加载代码", value: "copy" },
-          { text: "刷新酒馆", cls: "primary", primary: true, value: "reload" },
-        ],
-      });
-      if (action === "copy") await copyStageScriptImport();
-      if (action === "reload") {
-        if (!await flushSave()) {
-          toast("warning", "还有改动未保存，未刷新酒馆。请先保存或导出备份。");
-          return;
-        }
-        (stageStorageHost() || window).location.reload();
-      }
+      const online = await checkStageUpdate();
+      const ready = isStageLocal() && stagePendingRelease;
+      const newer = online.serial > STAGE_RELEASE.serial && compareStageScriptVersions(online.version, SCRIPT_VERSION) >= 0;
+      const message = ready ? "新版已下载，刷新后生效"
+        : newer ? "发现新版，请升级到本地启动器或刷新旧入口"
+        : online.build === SCRIPT_BUILD_ID ? "与本次查询到的版本一致" : "线路返回了较旧的版本，已保留当前版本";
+      $desc.text(message);
+      if (ready?.noticeId && ready.noticeId !== data.settings.lastStageNotice) await askStageRefresh(ready);
+      else toast("info", message, 4000);
     } catch (e) {
       if (_msShuttingDown) return;
       const message = e.name === "AbortError" ? "请求超时，请重试" : e.message;
@@ -19774,38 +20090,7 @@ function renderSettingsAbout() {
       $title.text("检查脚本更新");
     }
   });
-  $body.on("click.ms", "[data-set-act='changelog']", async function () {
-    var $row = $(this);
-    var $title = $row.find(".ms-set-title");
-    if ($row.data("ms-busy")) return;
-    $row.data("ms-busy", true);
-    $title.html('<i class="fa-solid fa-spinner fa-spin" style="margin-right:6px;"></i>加载中...');
-    try {
-      var content = await fetchRemoteGuide(GUIDE_REMOTE_URLS.changelog);
-      if (!content) {
-        toast("error", "更新日志加载失败，请检查网络");
-      } else {
-        showModal({
-          title: "小剧场 更新日志",
-          iconType: "info",
-          icon: "fa-clipboard-list",
-          modalStyle:
-            "min-width:400px;max-width:94vw;width:600px;max-height:80vh;",
-          body:
-            '<div class="ms-preview-content" style="padding:0;">' +
-            renderMd(content) +
-            "</div>",
-          buttons: [
-            { text: "关闭", cls: "primary", primary: true, value: true },
-          ],
-        });
-      }
-    } catch (e) {
-      toast("error", "加载失败: " + e.message);
-    }
-    $row.data("ms-busy", false);
-    $title.text("查看更新日志");
-  });
+  $body.on("click.ms", "[data-set-act='changelog']", () => showStageChangelog());
   $body.on("click.ms", "[data-set-act='regen-guide']", function () {
     msConfirm(
       "将重置「使用指南」分组下的 5 个内置文档（预览示例、使用说明、注入功能指南、订阅功能指南、角色绑定指南），并立即从云端拉取最新内容，确定吗？",
@@ -29569,6 +29854,7 @@ async function init() {
   ensurePanelStyles();
   addMenuButton();
   addScriptButton();
+  startStageUpdates();
   if (data.settings.panelWasVisible) {
     window.requestAnimationFrame(function () {
       if (panelVisible || !data.settings.panelWasVisible) return;

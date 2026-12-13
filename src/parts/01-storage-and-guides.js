@@ -79,8 +79,6 @@ function loadData(stored) {
         data.settings.filterTagMode = "or";
       if (data.settings.subUpdatesPending === undefined)
         data.settings.subUpdatesPending = 0;
-      if (data.settings.lastSeenVersion === undefined)
-        data.settings.lastSeenVersion = "";
       if (data.settings.stageInjectEnabled === undefined)
         data.settings.stageInjectEnabled = false;
       if (!Array.isArray(data.settings.stageSelectedIds))
@@ -563,36 +561,6 @@ async function fetchRemoteGuide(url) {
     console.warn("[小剧场] 云端指南加载失败:", url, e);
     return null;
   }
-}
-
-async function checkAndShowChangelog() {
-  if (!data.settings.lastSeenVersion) {
-    data.settings.lastSeenVersion = SCRIPT_VERSION;
-    saveData();
-    return;
-  }
-  if (data.settings.lastSeenVersion === SCRIPT_VERSION) return;
-  if (!GUIDE_REMOTE_URLS || !GUIDE_REMOTE_URLS.changelog) return;
-  try {
-    var content = await fetchRemoteGuide(GUIDE_REMOTE_URLS.changelog);
-    if (!content) return;
-    var fromVer = data.settings.lastSeenVersion;
-    showModal({
-      title: "小剧场 已更新到 v" + SCRIPT_VERSION,
-      iconType: "success",
-      modalStyle: "min-width:400px;max-width:94vw;width:600px;max-height:80vh;",
-      body:
-        '<div style="font-size:11px;color:var(--SmartThemeQuoteColor,#888);margin-bottom:8px;padding:0 2px;"><i class="fa-solid fa-arrow-up-right-from-square" style="margin-right:4px;"></i>从 v' +
-        esc(fromVer) +
-        ' 升级而来</div><div class="ms-preview-content" style="padding:0;">' +
-        renderMd(content) +
-        "</div>",
-      buttons: [{ text: "知道了", cls: "primary", primary: true, value: true }],
-    }).then(function () {
-      data.settings.lastSeenVersion = SCRIPT_VERSION;
-      saveData();
-    });
-  } catch (e) {}
 }
 
 async function updateBuiltinGuidesFromRemote(forceAll) {
