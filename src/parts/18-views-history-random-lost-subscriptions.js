@@ -2501,6 +2501,7 @@ function renderSubscriptions() {
     buildToolbar({
       back: true,
       search: false,
+      publisher: true,
       add: true,
       addId: "ms-sub-add",
       addTitle: "添加订阅",
@@ -2524,6 +2525,7 @@ function renderSubscriptions() {
         var ps = [];
         if (lastLog.added > 0) ps.push("+" + lastLog.added);
         if (lastLog.updated > 0) ps.push("↑" + lastLog.updated);
+        if (lastLog.birthdayUpdated > 0) ps.push("生日 " + Number(lastLog.birthdayUpdated) + " 项");
         if (ps.length > 0)
           statusH =
             '<span style="color:var(--ms-accent);font-size:10px;">' +
@@ -2556,6 +2558,9 @@ function renderSubscriptions() {
     )
     .show();
   bindAllEvents();
+  $p.find("#ms-toolbar").on("click.ms", "#ms-sub-publisher", function () {
+    navigateTo({ name: "publisher" });
+  });
   $p.find("#ms-toolbar").on("click.ms", "#ms-sub-add", function () {
     navigateTo({ name: "subscription-add" });
   });
@@ -2684,26 +2689,32 @@ function renderSubscriptionAdd() {
         addedAt: Date.now(),
         updateLog: [],
       };
+      // Hash the source before character keys are matched to this device.
+      sub.lastHash = computeSubscriptionHash(imported);
       data.subscriptions.push(sub);
       var result = mergeSubscriptionData(sub, imported);
       sub.lastChecked = Date.now();
-      sub.lastHash = computeSubscriptionHash(imported);
       sub.updateLog.push({
         time: Date.now(),
         added: result.added,
         updated: result.updated,
         skipped: result.skipped,
+        birthdayUpdated: result.birthdayUpdated,
       });
       saveData();
       var parts = [];
       if (result.added > 0) parts.push("新增 " + result.added + " 条");
       if (result.updated > 0) parts.push("更新 " + result.updated + " 条");
       if (result.skipped > 0) parts.push("跳过 " + result.skipped + " 条");
+      if (result.birthdayUpdated > 0) parts.push("生日数据 " + result.birthdayUpdated + " 项");
       toast(
         "success",
         "订阅成功！" + (parts.length > 0 ? parts.join("，") : "数据已是最新"),
       );
       navigateBack();
+      if (result.birthdayDateConflicts.length || result.birthdayMessageConflicts.length) {
+        showBirthdayConflictDialog(result.birthdayDateConflicts, result.birthdayMessageConflicts);
+      }
     } catch (e) {
       if (isShutdownFetchError(e)) return;
       toast("error", "验证失败: " + e.message);
@@ -2742,6 +2753,7 @@ function renderSubscriptionDetail(v) {
             log.updated +
             " 更新</span>",
         );
+      if (log.birthdayUpdated > 0) ps.push('生日数据 ' + Number(log.birthdayUpdated) + ' 项');
       if (log.skipped > 0)
         ps.push(
           '<span style="color:var(--SmartThemeQuoteColor,#888);">' +

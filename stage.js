@@ -3,9 +3,9 @@
 
 (function () {
   "use strict";
-const SCRIPT_BUILD_ID = "3436dbf256ebb9db1775d8d771d0c86e025de48eb7e9724f94a4dae2d62961a4";
+const SCRIPT_BUILD_ID = "1fb3c2f995ad98473ddfc15fe79192b391e198fbe5bfaca48eb05152087b9e9b";
 
-const STAGE_RELEASE = {"serial":1797155020121,"version":"3.9.3","notice":"- 新增本地启动功能，首次安装后即可从酒馆本地加载，降低对外部网络的依赖。\n- 新增后台自动更新功能，支持自动下载新版本及手动检查更新。\n- 优化脚本下载机制，支持备用线路及更新失败时自动回退。\n- 优化更新通知机制，支持离线查看当前版本日志。\n\n**升级说明**\n\n原有用户可根据弹窗提示一键升级至本地启动模式，无需重新导入脚本。","noticeId":"5e89c51f1d2b6fc3cbddc1883d4bca7ed5add9a88f99c6a959aca9c513a078f0"};
+const STAGE_RELEASE = {"serial":1797181101885,"version":"3.9.4","notice":"**新增「我的发布」**\n\n创作者现可直接在小剧场内创建、管理及更新订阅合集，无需手动上传文件。\n\n- 支持连接 GitHub 账号，一键发布订阅合集。\n- 支持自由选择发布内容、保存草稿及管理多个合集。\n- 支持自动收录所选分组中的新增剧场。\n- 支持查看待推送变更及历史发布记录。\n- 支持关联已有 GitHub Gist 订阅，保留原链接。确认后自动保存关联，无需推送。\n- 支持一键复制订阅链接，方便分享。\n\n**角色专属订阅**\n\n角色卡作者可为单个角色或同一 IP 下的多个角色创建专属剧场合集。发布时可选择同步角色生日、专属祝福和生日海报。角色生日当天，读者可在小剧场内解锁祝福与海报。\n\n**功能入口** 设置 → 创作与订阅 → 我的发布，或底栏 → 订阅 → 我的发布。\n\n**使用说明** 仅创作者发布或关联合集时需授权 GitHub，读者可直接通过链接订阅。所有更新均由创作者手动推送。","noticeId":"3f3a98e82037341fca02b751a76012ee8b9aba9b88ba8f643eeb82cca233d514"};
 const STAGE_SCRIPT_IMPORT = "function miniStagePackages() {\n  const roots = [\"https://sanjs333.github.io/stage/\", \"https://cdn.jsdelivr.net/gh/Sanjs333/stage@main/\"];\n  const key = \"miniStage_installed\";\n  const file = slot => \"mini-stage-app-\" + slot + \".json\";\n  const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, \"0\")).join(\"\");\n\n  async function digest(text) {\n    const bytes = new TextEncoder().encode(text);\n    if (globalThis.crypto?.subtle) return hex(new Uint8Array(await crypto.subtle.digest(\"SHA-256\", bytes)));\n    const state = new Uint32Array(8), k = new Uint32Array(64);\n    for (let p = 2, i = 0; i < 64; p++) {\n      let prime = true;\n      for (let j = 2; j * j <= p; j++) if (p % j === 0) prime = false;\n      if (!prime) continue;\n      if (i < 8) state[i] = Math.sqrt(p) * 0x100000000;\n      k[i++] = Math.cbrt(p) * 0x100000000;\n    }\n    const padded = new Uint8Array(Math.ceil((bytes.length + 9) / 64) * 64);\n    padded.set(bytes);\n    padded[bytes.length] = 128;\n    const view = new DataView(padded.buffer);\n    view.setUint32(padded.length - 4, bytes.length * 8);\n    const w = new Uint32Array(64);\n    const rot = (x, n) => (x >>> n) | (x << (32 - n));\n    for (let offset = 0; offset < padded.length; offset += 64) {\n      for (let i = 0; i < 16; i++) w[i] = view.getUint32(offset + i * 4);\n      for (let i = 16; i < 64; i++) {\n        const x = w[i - 15], y = w[i - 2];\n        w[i] = w[i - 16] + (rot(x, 7) ^ rot(x, 18) ^ (x >>> 3)) + w[i - 7] + (rot(y, 17) ^ rot(y, 19) ^ (y >>> 10));\n      }\n      let [a,b,c,d,e,f,g,h] = state;\n      for (let i = 0; i < 64; i++) {\n        const t = h + (rot(e, 6) ^ rot(e, 11) ^ rot(e, 25)) + ((e & f) ^ (~e & g)) + k[i] + w[i];\n        const u = (rot(a, 2) ^ rot(a, 13) ^ rot(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));\n        h = g; g = f; f = e; e = (d + t) | 0; d = c; c = b; b = a; a = (t + u) | 0;\n      }\n      [a,b,c,d,e,f,g,h].forEach((v,i) => state[i] += v);\n    }\n    return Array.from(state, x => x.toString(16).padStart(8, \"0\")).join(\"\");\n  }\n\n  function runtime() {\n    for (const host of [window.parent, window]) {\n      const st = host.SillyTavern || globalThis.SillyTavern;\n      for (const api of [st?.getContext?.(), st]) {\n        if (api?.extensionSettings && api.getRequestHeaders && api.saveSettingsDebounced) {\n          return { host, api, settings: api.extensionSettings };\n        }\n      }\n    }\n    throw Error(\"尚未连接酒馆，请稍后刷新\");\n  }\n  async function request(url, body) {\n    const { host, api } = runtime();\n    const remote = url.startsWith(\"https://\");\n    const controller = new AbortController();\n    const timer = setTimeout(() => controller.abort(), remote ? 12000 : 20000);\n    try {\n      const response = await host.fetch(url, {\n        signal: controller.signal, cache: \"no-store\", credentials: remote ? \"omit\" : \"same-origin\",\n        redirect: \"error\", referrerPolicy: \"no-referrer\",\n        ...(body && { method: \"POST\", headers: api.getRequestHeaders(), body: JSON.stringify(body) }),\n      });\n      if (!response.ok) throw Error(\"HTTP \" + response.status);\n      return await response.text();\n    } finally { clearTimeout(timer); }\n  }\n  async function saveFile(name, value) {\n    const json = JSON.stringify(value);\n    const bytes = new TextEncoder().encode(json);\n    const chunks = [];\n    for (let i = 0; i < bytes.length; i += 8192) chunks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));\n    await request(\"/api/files/upload\", { name, data: btoa(chunks.join(\"\")) });\n    if (await request(\"/user/files/\" + name) !== json) throw Error(\"酒馆文件写入校验失败\");\n  }\n\n  function valid(info) {\n    return Number.isSafeInteger(info?.serial) && info.serial > 0 && /^\\d+(?:\\.\\d+)*$/.test(info.version) && /^[a-f0-9]{64}$/.test(info.build);\n  }\n  async function verify(source, expected) {\n    const line = /^const SCRIPT_BUILD_ID = \"([a-f0-9]{64})\";\\n/m;\n    const build = source.match(line)?.[1];\n    const release = JSON.parse(source.match(/^const STAGE_RELEASE = (.+);$/m)?.[1] || \"null\");\n    const info = { ...release, build };\n    if (!valid(info) || (expected && (build !== expected.build || info.serial !== expected.serial || info.version !== expected.version)) ||\n        !source.startsWith(\"// Auto-generated from src/parts\") || !source.endsWith(\"\\n})();\\n\") ||\n        await digest(source.replace(line, \"\")) !== build) throw Error(\"小剧场构建校验失败\");\n    return { ...info, source };\n  }\n  async function fromSites(read) {\n    for (const root of roots) {\n      try { return await read(root); }\n      catch { continue; }\n    }\n    throw Error(\"两条线路都未取得可用版本，请稍后重试\");\n  }\n  function latest() {\n    return fromSites(async root => {\n      const info = JSON.parse(await request(root + \"src/parts/stage-release.json?t=\" + Date.now()));\n      if (!valid(info)) throw Error(\"版本清单无效\");\n      return info;\n    });\n  }\n  function download(expected, minimum = 0) {\n    return fromSites(async root => {\n      const source = await request(root + \"stage.js?t=\" + Date.now());\n      const pkg = await verify(source.replace(/\\r\\n/g, \"\\n\"), expected);\n      if (pkg.serial < minimum) throw Error(\"线路上的脚本版本过旧\");\n      return pkg;\n    });\n  }\n  function state() { return runtime().settings[key] || {}; }\n  async function persist(api) {\n    const event = (api.eventTypes || api.event_types)?.SETTINGS_UPDATED;\n    const events = api.eventSource;\n    if (!event || !events?.on || !events?.removeListener) return api.saveSettingsDebounced();\n    let timer, done;\n    const saved = new Promise((resolve, reject) => {\n      done = resolve;\n      timer = setTimeout(() => reject(Error(\"酒馆未确认保存设置，请稍后重试\")), 20000);\n      events.on(event, done);\n    });\n    try {\n      api.saveSettingsDebounced();\n      await saved;\n    } finally {\n      clearTimeout(timer);\n      events.removeListener(event, done);\n    }\n  }\n  async function local(info) {\n    if (!valid(info) || ![0, 1].includes(info.slot)) throw Error(\"无本地副本\");\n    const record = JSON.parse(await request(\"/user/files/\" + file(info.slot)));\n    return verify(record.source, info);\n  }\n  async function install(pkg, runningBuild) {\n    const { host, api, settings } = runtime();\n    const commit = async () => {\n      const { current, previous } = state();\n      if (current && (current.serial > pkg.serial || (current.serial === pkg.serial && current.build !== pkg.build))) {\n        throw Error(\"已保存更新的版本，未覆盖\");\n      }\n      const keep = previous && previous.build === runningBuild ? previous : current;\n      const slot = keep?.slot === 0 ? 1 : 0;\n      await saveFile(file(slot), { source: pkg.source });\n      if (state().current?.build !== current?.build) throw Error(\"另一个页面正在更新，请刷新\");\n      const { serial, build, version } = pkg;\n      const before = settings[key];\n      settings[key] = { current: { serial, build, version, slot }, previous: keep };\n      try { await persist(api); }\n      catch (error) {\n        if (settings[key]?.current?.build === build) settings[key] = before;\n        throw error;\n      }\n      return pkg;\n    };\n    return host.navigator?.locks ? host.navigator.locks.request(\"mini-stage:install\", commit) : commit();\n  }\n  return { runtime, saveFile, state, local, latest, download, install, digest };\n}\n\nasync function startMiniStage() {\n  const packages = miniStagePackages();\n  for (let i = 0; i < 40; i++) {\n    try { packages.runtime(); break; }\n    catch { await new Promise(resolve => setTimeout(resolve, 250)); }\n  }\n  const { current, previous } = packages.state();\n  let app;\n  for (const info of [current, previous]) {\n    if (!info) continue;\n    try { app = await packages.local(info); break; }\n    catch { continue; }\n  }\n  if (!app) app = await packages.install(await packages.download(null, current?.serial));\n  globalThis.__miniStageLocalBuild = app.build;\n  const url = URL.createObjectURL(new Blob([app.source], { type: \"text/javascript\" }));\n  try { await import(url); }\n  finally { URL.revokeObjectURL(url); }\n}\n\nstartMiniStage().catch(() => {\n  const message = \"小剧场启动失败，请检查网络和酒馆文件权限后刷新重试。\";\n  if (globalThis.toastr?.error) toastr.error(message);\n  else window.parent.alert(message);\n});";
 function miniStagePackages() {
   const roots = ["https://sanjs333.github.io/stage/", "https://cdn.jsdelivr.net/gh/Sanjs333/stage@main/"];
@@ -172,7 +172,7 @@ const STORAGE_KEY = "miniStage_data";
 const PANEL_ID = "mini-stage-panel";
 const STYLE_ID = "mini-stage-styles";
 const SUBGROUP_NONE = "_nosub";
-const SCRIPT_VERSION = "3.9.3";
+const SCRIPT_VERSION = "3.9.4";
 /*! Paper Plane (Solid), Font Awesome Free 6.7.2, copyright 2024 Fonticons, Inc. (https://fontawesome.com).
  * CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Inline sizing and accessibility attributes added; path unchanged. */
 const STAGE_SEND_ICON =
@@ -8797,6 +8797,9 @@ function renderView() {
     "history-diff": renderHistoryDiff,
     "history-list": renderHistoryList,
     subscriptions: renderSubscriptions,
+    publisher: renderPublisher,
+    "publisher-new": renderPublisherNew,
+    "publisher-detail": renderPublisherDetail,
     "subscription-add": renderSubscriptionAdd,
     "subscription-detail": renderSubscriptionDetail,
     "random-pool": renderRandomPool,
@@ -9420,6 +9423,8 @@ function buildToolbar(opts) {
     html += `<button class="ms-tbtn" id="ms-btn-reorder" title="调整顺序"><i class="fa-solid fa-arrows-up-down"></i></button>`;
   if (opts.exportGroup)
     html += `<button class="ms-tbtn" id="ms-btn-export-group" title="导出本组"><i class="fa-solid fa-file-export"></i></button>`;
+  if (opts.publisher)
+    html += `<button type="button" class="ms-tbtn" id="ms-sub-publisher"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i> 我的发布</button>`;
   if (opts.add)
     html += `<button class="ms-tbtn" id="${opts.addId || "ms-btn-new"}" title="${opts.addTitle || "新建"}"><i class="fa-solid fa-plus"></i></button>`;
   html += `</div>`;
@@ -19543,6 +19548,13 @@ function renderSettingsContent() {
     desc: "添加作者分享的链接，一键同步更新",
     value: data.subscriptions.length + " 个",
   });
+  html += _msSetRow({
+    nav: "publisher",
+    icon: "fa-cloud-arrow-up",
+    title: "我的发布",
+    desc: "创建订阅合集，向读者推送更新",
+    value: getPublishedCollections().length + " 个",
+  });
 
   $p.find("#ms-body").html('<div class="ms-page-minh">' + html + "</div>");
   $p.find("#ms-footer").hide();
@@ -20128,16 +20140,18 @@ function renderSettingsAbout() {
   });
 }
 
-  function renderExport() {
+  function renderExport(view) {
+    const publishing = view?.name === "publisher-new";
     const $p = $("#" + PANEL_ID);
     $p.find("#ms-title").text("导出");
     $p.find("#ms-toolbar").html(
       `<button class="ms-hbtn" id="ms-go-back"><i class="fa-solid fa-angle-left"></i></button><span class="ms-form-title">选择导出内容</span>`,
     );
-    let exportSet = new Set(data.prompts.map((p) => p.id));
-    let allChecked = true;
+    let exportSet = new Set((publishing ? publisherSelection(view.draft) : data.prompts).map(p => p.id));
+    let allChecked = !publishing;
     function buildExportBody() {
       let html = `<div class="ms-form"><label class="ms-check-item"><input type="checkbox" id="ms-exp-all" ${allChecked ? "checked" : ""}> 全部导出 (${data.prompts.length} 条)</label><div class="ms-divider"></div>`;
+      if (publishing) html = publisherFormStart(view.draft);
       const grouped = {};
       data.groups.forEach((g) => {
         grouped[g.id] = getPromptsInGroup(g.id);
@@ -20221,6 +20235,7 @@ function renderSettingsAbout() {
         return h;
       }
       data.groups.forEach((g) => {
+        if (publishing && g.id === "_builtin_guide_group") return;
         const items = grouped[g.id] || [];
         if (items.length === 0) return;
         const checkedCount = items.filter((p) => exportSet.has(p.id)).length;
@@ -20298,6 +20313,7 @@ function renderSettingsAbout() {
         });
         html += `</div></div>`;
       }
+      if (publishing) return html + publisherFormEnd(view.draft);
       html += `<div class="ms-divider"></div><div class="ms-section-label">导出选项</div><div class="ms-export-opts-tight">${chk("ms-exp-groups", "checked", "包含分组信息")}
         ${chk("ms-exp-tags", "checked", "包含标签信息")}
         ${chk("ms-exp-history", "", "包含版本历史")}
@@ -20311,6 +20327,7 @@ function renderSettingsAbout() {
     $p.find("#ms-body").html(buildExportBody());
     $p.find("#ms-footer").hide();
     bindAllEvents();
+    if (publishing) bindPublisherForm($p, view, exportSet);
     function updateExpCounts() {
       $p.find(".ms-exp-gcnt").each(function () {
         var gid = $(this).data("gid");
@@ -20357,6 +20374,7 @@ function renderSettingsAbout() {
           else exportSet.delete(p.id);
         });
         $p.find('.ms-exp-pcb[data-gid="' + gid + '"]').prop("checked", checked);
+        if (publishing) publisherPick(view, exportSet, gid, checked);
         updateExpCounts();
       })
       .on("change.mse", ".ms-exp-pcb", function (e) {
@@ -20371,6 +20389,7 @@ function renderSettingsAbout() {
           return exportSet.has(p.id);
         });
         $p.find('.ms-exp-gcb[data-gid="' + gid + '"]').prop("checked", allIn);
+        if (publishing) publisherPick(view, exportSet, gid, false);
         updateExpCounts();
       })
       .on("click.mse", ".ms-exp-group-toggle", function (e) {
@@ -20633,12 +20652,16 @@ function renderSettingsAbout() {
           ${chk("ms-expg-groups", "checked", "包含分组信息")}
           ${chk("ms-expg-tags", tagNames.length > 0 ? "checked" : "disabled", "包含标签信息" + (tagNames.length > 0 ? "" : " (无标签)"))}
           ${chk("ms-expg-history", "", "包含版本历史")}
-          ${chk("ms-expg-character", "", "包含角色绑定信息")}
+          ${chk("ms-expg-character", "", "包含角色绑定信息（含角色生日及祝福）")}
           ${chk("ms-expg-cgroups", "", "包含 IP 分组 (需先勾选角色绑定)")}
         </div>
         <div class="ms-form-btns" style="gap:6px;"><button class="ms-btn" id="ms-expg-cancel">取消</button><button class="ms-btn primary" id="ms-expg-go"><i class="fa-solid fa-download"></i> 导出 (${exportSet.size})</button></div></div>`;
     }
     $p.find("#ms-body").html(buildBody());
+    if (v.groupId !== "_builtin_guide_group") {
+      $p.find("#ms-expg-cancel").before('<button class="ms-btn" id="ms-expg-publish"><i class="fa-solid fa-cloud-arrow-up"></i> 发布订阅</button>');
+      $p.find("#ms-expg-cancel").parent().css("flex-wrap", "wrap");
+    }
     $p.find("#ms-footer").hide();
     bindAllEvents();
     function rebindExport() {
@@ -20690,6 +20713,19 @@ function renderSettingsAbout() {
           );
         })
         .on("click.mseg", "#ms-expg-cancel", navigateBack)
+        .on("click.mseg", "#ms-expg-publish", async function () {
+          const prompts = allPrompts.filter((p) => exportSet.has(p.id));
+          if (prompts.length === 0) {
+            toast("warning", "请至少选择一条剧场");
+            return;
+          }
+          await publishSelectedGroup(v.groupId, v.groupName, prompts, {
+            includeGroups: $p.find("#ms-expg-groups").is(":checked"),
+            includeTags: $p.find("#ms-expg-tags").is(":checked"),
+            includeCharacter: $p.find("#ms-expg-character").is(":checked"),
+            includeCharGroups: $p.find("#ms-expg-character").is(":checked") && $p.find("#ms-expg-cgroups").is(":checked"),
+          });
+        })
         .on("click.mseg", "#ms-expg-go", () => {
           const prompts = allPrompts.filter((p) => exportSet.has(p.id));
           if (prompts.length === 0) {
@@ -23798,20 +23834,27 @@ function renderReorderPrompts(v) {
     var itags = imported.tags || [];
     var conflicts = [];
     var _subNameMap = _buildLocalNameIndex();
+    // A card can have a different filename on the reader's device. Use the
+    // same unambiguous match for the prompt, IP membership and birthday data.
+    var boundKeys = new Map();
+    function subscriptionCharKey(key) {
+      return boundKeys.get(key) || _rebindLostKeyByName(key, _subNameMap);
+    }
     var subSgidMap = {};
     function _subSgKey(gid, sgid) {
       return (gid || "") + "|" + (sgid || "");
     }
     try {
       ip.forEach(function (p) {
+        var original = p.character;
         _rebindPromptChar(p, _subNameMap);
+        if (original && original !== p.character) boundKeys.set(original, p.character);
       });
       if (Array.isArray(imported.charGroups)) {
         imported.charGroups.forEach(function (icg) {
           if (!Array.isArray(icg.charKeys)) return;
-          icg.charKeys = icg.charKeys.map(function (k) {
-            return _rebindLostKeyByName(k, _subNameMap);
-          });
+          icg.charKeys = icg.charKeys.map(subscriptionCharKey);
+          if (Array.isArray(icg.charDisplayOrder)) icg.charDisplayOrder = icg.charDisplayOrder.map(subscriptionCharKey);
         });
       }
     } catch (e) {
@@ -23904,6 +23947,11 @@ function renderReorderPrompts(v) {
         var existingFp =
           existingBySource.fingerprint || contentFingerprint(existingBySource);
         if (fp === existingFp) {
+          if (sub.updateExisting !== false && !existingBySource.character && p.character && isLocalCharKey(p.character)) {
+            existingBySource.character = p.character;
+            updated++;
+            return;
+          }
           skipped++;
           return;
         }
@@ -24102,7 +24150,7 @@ function renderReorderPrompts(v) {
         } else {
           return;
         }
-        var newKey = _rebindLostKeyByName(k, _subNameMap);
+        var newKey = subscriptionCharKey(k);
         var existing = data.settings.charBirthdayMessages[newKey] || {
           versions: {},
         };
@@ -24116,8 +24164,10 @@ function renderReorderPrompts(v) {
             existing.versions[year] = iv;
             birthdayUpdated++;
           } else if (sub.updateExisting !== false) {
+            var sameGreeting = (ev.message || '') === (iv.message || '') &&
+              (ev.contentType || 'text') === (iv.contentType || 'text') && (ev.authorName || '') === (iv.authorName || '');
             if (ev.isOwn === true) {
-              if ((ev.message || "") !== (iv.message || "")) {
+              if (!sameGreeting) {
                 birthdayMessageConflicts.push({
                   charKey: newKey,
                   year: year,
@@ -24131,7 +24181,7 @@ function renderReorderPrompts(v) {
             var existTs = ev.updatedAt || 0;
             if (impTs === 0 || impTs >= existTs) {
               existing.versions[year] = iv;
-              birthdayUpdated++;
+              if (!sameGreeting) birthdayUpdated++;
             }
           }
         });
@@ -24145,7 +24195,7 @@ function renderReorderPrompts(v) {
       Object.keys(imported.charBirthdays).forEach(function (k) {
         var d = imported.charBirthdays[k];
         if (!d || !/^\d{2}-\d{2}$/.test(d)) return;
-        var newKey = _rebindLostKeyByName(k, _subNameMap);
+        var newKey = subscriptionCharKey(k);
         if (
           data.settings.ownBirthdays &&
           data.settings.ownBirthdays[newKey] === true
@@ -24270,13 +24320,14 @@ function renderReorderPrompts(v) {
         added: result.added,
         updated: result.updated,
         skipped: result.skipped,
+        birthdayUpdated: result.birthdayUpdated,
       });
       if (sub.updateLog.length > 20) sub.updateLog.shift();
-      if (result.added > 0 || result.updated > 0) {
+      if (result.added > 0 || result.updated > 0 || result.birthdayUpdated > 0) {
         data.settings.subUpdatesPending =
           (data.settings.subUpdatesPending || 0) +
           result.added +
-          result.updated;
+          result.updated + result.birthdayUpdated;
       }
       saveData();
       if (!quiet) {
@@ -24347,7 +24398,7 @@ function renderReorderPrompts(v) {
       parts.push("生日数据 " + totalBirthdayUpdated + " 项");
     if (errors > 0) parts.push(errors + " 个失败");
     if (parts.length === 0) parts.push("全部已是最新");
-    if (!silent || totalAdded > 0 || totalUpdated > 0 || errors > 0) {
+    if (!silent || totalAdded > 0 || totalUpdated > 0 || totalBirthdayUpdated > 0 || errors > 0) {
       toast(
         errors > 0 ? "warning" : "success",
         (silent ? "订阅自动检查: " : "检查完毕: ") + parts.join("，"),
@@ -27180,6 +27231,7 @@ function renderSubscriptions() {
     buildToolbar({
       back: true,
       search: false,
+      publisher: true,
       add: true,
       addId: "ms-sub-add",
       addTitle: "添加订阅",
@@ -27203,6 +27255,7 @@ function renderSubscriptions() {
         var ps = [];
         if (lastLog.added > 0) ps.push("+" + lastLog.added);
         if (lastLog.updated > 0) ps.push("↑" + lastLog.updated);
+        if (lastLog.birthdayUpdated > 0) ps.push("生日 " + Number(lastLog.birthdayUpdated) + " 项");
         if (ps.length > 0)
           statusH =
             '<span style="color:var(--ms-accent);font-size:10px;">' +
@@ -27235,6 +27288,9 @@ function renderSubscriptions() {
     )
     .show();
   bindAllEvents();
+  $p.find("#ms-toolbar").on("click.ms", "#ms-sub-publisher", function () {
+    navigateTo({ name: "publisher" });
+  });
   $p.find("#ms-toolbar").on("click.ms", "#ms-sub-add", function () {
     navigateTo({ name: "subscription-add" });
   });
@@ -27363,26 +27419,32 @@ function renderSubscriptionAdd() {
         addedAt: Date.now(),
         updateLog: [],
       };
+      // Hash the source before character keys are matched to this device.
+      sub.lastHash = computeSubscriptionHash(imported);
       data.subscriptions.push(sub);
       var result = mergeSubscriptionData(sub, imported);
       sub.lastChecked = Date.now();
-      sub.lastHash = computeSubscriptionHash(imported);
       sub.updateLog.push({
         time: Date.now(),
         added: result.added,
         updated: result.updated,
         skipped: result.skipped,
+        birthdayUpdated: result.birthdayUpdated,
       });
       saveData();
       var parts = [];
       if (result.added > 0) parts.push("新增 " + result.added + " 条");
       if (result.updated > 0) parts.push("更新 " + result.updated + " 条");
       if (result.skipped > 0) parts.push("跳过 " + result.skipped + " 条");
+      if (result.birthdayUpdated > 0) parts.push("生日数据 " + result.birthdayUpdated + " 项");
       toast(
         "success",
         "订阅成功！" + (parts.length > 0 ? parts.join("，") : "数据已是最新"),
       );
       navigateBack();
+      if (result.birthdayDateConflicts.length || result.birthdayMessageConflicts.length) {
+        showBirthdayConflictDialog(result.birthdayDateConflicts, result.birthdayMessageConflicts);
+      }
     } catch (e) {
       if (isShutdownFetchError(e)) return;
       toast("error", "验证失败: " + e.message);
@@ -27421,6 +27483,7 @@ function renderSubscriptionDetail(v) {
             log.updated +
             " 更新</span>",
         );
+      if (log.birthdayUpdated > 0) ps.push('生日数据 ' + Number(log.birthdayUpdated) + ' 项');
       if (log.skipped > 0)
         ps.push(
           '<span style="color:var(--SmartThemeQuoteColor,#888);">' +
@@ -39306,5 +39369,486 @@ async function showBatchStageReorganization(view, refresh) {
   } finally {
     controller?.abort();
   }
+}
+
+// Operator-configured origin only. Never accept a publishing endpoint from imported data.
+const STAGE_PUBLISH_ORIGIN = "https://mini-stage-publisher.sanjkkx.workers.dev";
+let publisherBusy = false;
+let publisherAccount = '';
+// Remember only the display name. A saved name cannot confirm a browser login.
+function publisherRememberLogin(login) {
+  publisherAccount = login;
+  if (data.settings.publisherLastLogin === login) return;
+  data.settings.publisherLastLogin = login;
+  saveData();
+}
+const publisherSaveSequences = new WeakMap();
+function publisherNeedsSave(item) {
+  return (publisherSaveSequences.get(item) || 0) > _stageSaved;
+}
+function getPublishedCollections() {
+  if (!Array.isArray(data.settings.publishedCollections)) data.settings.publishedCollections = [];
+  return data.settings.publishedCollections;
+}
+function publisherDraft() {
+  return { key: uid(), name: '', groups: [], ids: [], auto: true, includeGroups: true, includeTags: true,
+    includeCharacter: false, includeCharGroups: false, prefixes: false, log: [] };
+}
+function publisherSelection(draft) {
+  const groups = new Set(draft.auto ? draft.groups : []), ids = new Set(draft.ids);
+  return data.prompts.filter(p => p.groupId !== '_builtin_guide_group' && (ids.has(p.id) || groups.has(p.groupId)));
+}
+function publisherPayload(draft) {
+  const characters = draft.includeCharacter === true;
+  const base = buildExportPayload(publisherSelection(draft), draft.includeGroups, draft.includeTags, false,
+    characters, characters && draft.includeCharGroups === true);
+  // Export also supports full local backups. Publish only the fields needed by subscribers.
+  base.prompts = base.prompts.map(p => ({
+    id: p.id, sourceId: p.sourceId || p.id, title: p.title, content: p.content, author: p.author || '',
+    series: p.series || '', description: p.description || '', tags: draft.includeTags ? p.tags || [] : [],
+    groupId: draft.includeGroups ? p.groupId || null : null,
+    subGroupId: draft.includeGroups ? p.subGroupId || null : null,
+    ...(characters && p.character ? {character:p.character, character_name:p.character_name} : {}),
+  }));
+  base.tags = base.tags.map(({id, name, color}) => ({id, name, color}));
+  base.groups = base.groups.map(g => {
+    const used = new Set(base.prompts.filter(p => p.groupId === g.id).map(p => p.subGroupId));
+    const subGroups = (g.subGroups || []).filter(s => used.has(s.id)).map(({id, name, color}) => ({id, name, color}));
+    const group = { id: g.id, name: g.name, color: g.color, subGroups, subGroupEnabled: !!subGroups.length };
+    if (draft.prefixes) {
+      group.stagePrefix = g.stagePrefix || '';
+      group.multiStagePrefix = g.multiStagePrefix || '';
+    }
+    return group;
+  });
+  // Export also supports backups. Exclude notes, icons, unused prefixes and local ownership flags.
+  base.charGroups = base.charGroups.map(({id, name, color, charKeys, charDisplayOrder}) =>
+    ({id, name, color, charKeys, charDisplayOrder}));
+  for (const [key, greeting] of Object.entries(base.charBirthdayMessages)) {
+    const versions = Object.entries(greeting.versions).filter(([,v]) => v?.message?.trim());
+    base.charBirthdayMessages[key] = {versions:Object.fromEntries(versions.map(([year,v]) => [year, {
+      year, message:v.message, authorName:v.authorName || '', contentType:v.contentType === 'html' ? 'html' : 'text',
+      updatedAt:v.updatedAt || 0,
+    }]))};
+  }
+  base.collectionName = draft.name;
+  return base;
+}
+function publisherCharacterInfo(payload) {
+  const {prompts, charGroups, charBirthdays, charBirthdayMessages} = payload;
+  const bound = prompts.filter(p=>p.character);
+  const groups = Array.isArray(charGroups) ? charGroups : [];
+  const dates = Object.keys(charBirthdays || {});
+  const greetings = Object.entries(charBirthdayMessages || {}).flatMap(([key,m]) =>
+    Object.keys(m?.versions || (m?.message ? {default:m} : {})).map(year=>[key,year]));
+  // Detect missing characters and individual years without storing the birthday content.
+  const ids = [
+    ...bound.map(p=>['binding',p.sourceId || p.id,p.character]),
+    ...groups.flatMap(g=>Array.isArray(g?.charKeys) ? g.charKeys.map(k=>['ip',g.id || g.name,k]) : []),
+    ...dates.map(k=>['date',k]), ...greetings.map(([k,y])=>['message',k,y]),
+  ].map(entry=>fastDualHash(JSON.stringify(entry)));
+  const summary = [new Set(bound.map(p=>p.character)).size + ' 个角色',dates.length + ' 个生日',
+    greetings.length + ' 份祝福',groups.length + ' 个 IP 分组'].join(' · ');
+  const hash = ids.length ? fastDualHash(JSON.stringify([bound.map(p=>[p.sourceId || p.id,p.character,p.character_name]),
+    groups,charBirthdays,charBirthdayMessages])) : '';
+  return {ids, summary, hash};
+}
+function publisherCharacterRemoval(before, after) {
+  const keep = new Set(after.characters.ids);
+  return before?.characters?.ids.some(id=>!keep.has(id)) || false;
+}
+function publisherSnapshot(payload) {
+  const {prompts, exportedAt, collectionName, ...metadata} = payload;
+  const characters = publisherCharacterInfo(payload);
+  if (characters.hash) Object.assign(metadata, {charGroups:[], charBirthdays:{}, charBirthdayMessages:{}});
+  return {
+    items: prompts.map(p => ({ id: p.sourceId || p.id, title: p.title, hash: fastDualHash(JSON.stringify({...p, id: p.sourceId || p.id})) })),
+    meta: fastDualHash(JSON.stringify(metadata)), name: collectionName, characters,
+  };
+}
+function publisherChanges(before, after) {
+  const old = new Map((before?.items || []).map(p => [p.id, p]));
+  const changes = [];
+  for (const item of after.items) {
+    const last = old.get(item.id);
+    if (!last || last.hash !== item.hash) changes.push([last ? '修改' : '新增', item.title]);
+    old.delete(item.id);
+  }
+  for (const item of old.values()) changes.push(['移除', item.title]);
+  if ((before?.characters?.hash || '') !== after.characters.hash) {
+    changes.push([before?.characters?.hash ? '修改' : '新增', '角色与生日信息 · ' + after.characters.summary]);
+  }
+  if (before && before.meta !== after.meta) changes.push(['修改', '分组、标签或附加信息']);
+  if (before && before.name !== after.name) changes.push(['修改', '合集名称']);
+  return changes;
+}
+function publisherLink(remote) {
+  return 'https://gist.githubusercontent.com/' + encodeURIComponent(remote.owner) + '/' + encodeURIComponent(remote.id) + '/raw/' + encodeURIComponent(remote.file);
+}
+function publisherWindow(request, onReady) {
+  if (!STAGE_PUBLISH_ORIGIN) throw Error('发布服务尚未启用，仍可在本地编辑合集并保存草稿。');
+  // SillyTavern's COOP severs window.opener and reports popup.closed on navigation.
+  // Submit from a fresh same-origin document so the browser supplies the tavern Origin.
+  const popup = window.open('about:blank', '_blank', 'popup,width=480,height=580');
+  if (!popup) throw Error('请允许酒馆打开发布窗口，然后重试。');
+  const nonce = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2,'0')).join('');
+  let socket;
+  try {
+    const doc = popup.document;
+    const policy = doc.createElement('meta');
+    policy.name = 'referrer'; policy.content = 'origin'; doc.head.append(policy);
+    doc.body.textContent = '正在连接小剧场发布服务…';
+    const form = doc.createElement('form'), input = doc.createElement('input');
+    form.method = 'post'; form.action = STAGE_PUBLISH_ORIGIN + '/connect';
+    input.type = 'hidden'; input.name = 'pair'; input.value = nonce;
+    form.append(input); doc.body.append(form);
+    socket = new WebSocket(STAGE_PUBLISH_ORIGIN.replace(/^http/, 'ws') + '/pair', 'stage-' + nonce);
+    form.submit();
+  } catch {
+    socket?.close(); popup.close();
+    throw Error('无法打开发布服务，请检查浏览器的弹窗和网络设置。');
+  }
+  return new Promise((resolve, reject) => {
+    let sent = false, uploaded = false;
+    let timer = setTimeout(() => end(null, '未能连接发布窗口，请检查网络后重试。'), 30000);
+    const leave = () => socket.close();
+    window.addEventListener('pagehide', leave);
+    function end(value, error) {
+      clearTimeout(timer);
+      window.removeEventListener('pagehide', leave);
+      socket.onclose = socket.onmessage = null;
+      socket.close();
+      error ? reject(Error(error)) : resolve(value);
+    }
+    socket.onclose = () => end(null, uploaded ? '发布连接中断，请先核对云端记录。' : '发布窗口已关闭或连接中断，请重新连接。');
+    socket.onmessage = e => {
+      try {
+        const msg = JSON.parse(e.data);
+        if (!sent && msg.type === 'ready') {
+          sent = true;
+          clearTimeout(timer);
+          timer = setTimeout(() => end(null, '发布操作超时，请重新连接。若已提交，请先核对云端记录。'), 600000);
+          const {payload, ...summary} = request;
+          socket.send(JSON.stringify({type:'request', request:summary, count:payload?.prompts.length}));
+          onReady?.();
+        } else if (sent && msg.type === 'upload' && request.op === 'save' && !uploaded) {
+          uploaded = true;
+          socket.send(JSON.stringify({type:'payload', payload:request.payload}));
+        } else if (sent && msg.type === 'result') end(msg.data, msg.error);
+        else throw Error();
+      } catch { end(null, '发布窗口返回异常，请重新连接。'); }
+    };
+  });
+}
+async function publisherRun(button, task) {
+  if (publisherBusy) return toast('info', '请先完成当前发布操作');
+  const label = button.innerHTML;
+  publisherBusy = true;
+  button.disabled = true;
+  button.textContent = button.dataset.setAct === 'account' ? '正在连接发布窗口…' : '处理中…';
+  try { await task(() => { button.textContent = '请在发布窗口完成连接…'; }); }
+  catch (e) { if (e.message !== '已取消') toast('warning', e.message, 8000); }
+  finally { publisherBusy = false; button.disabled = false; button.innerHTML = label; }
+}
+async function publisherStore(item, {association = false} = {}) {
+  const writable = () => !!_stageRevision && !_stageWriteConflict && !_stageResetting && !_stageResetAttempt && !_stageResetDone;
+  if (association && !writable()) {
+    throw Error('酒馆当前无法保存关联，请先处理存档问题。');
+  }
+  const items = getPublishedCollections();
+  const index = items.findIndex(p => p.key === item.key);
+  if (index >= 0) items[index] = item;
+  else items.unshift(item);
+  saveData();
+  // A previous autosave can finish without including this edit.
+  const sequence = _stageDirty;
+  publisherSaveSequences.set(item, sequence);
+  while (_stageSaved < sequence && writable()) {
+    if (await flushSave()) continue;
+    if (!association || !writable() || !await msConfirm('关联暂未写入酒馆，刷新后可能丢失。重试只保存到酒馆，不会推送到 GitHub。',
+      {title:'关联尚未保存', okText:'重试保存', cancelText:'稍后再试'})) break;
+  }
+  if (!_stageRevision || _stageResetDone || _stageSaved < sequence) {
+    if (association) throw Error('关联尚未保存，请先不要刷新页面。');
+    toast('warning', '发布记录尚未写入酒馆，请不要关闭页面。可从「关联已有发布」恢复。', 9000);
+  }
+}
+async function publisherCopy(remote) {
+  const url = publisherLink(remote);
+  try { await copyToClipboard(url); toast('success', '已复制订阅链接'); }
+  catch { await msPrompt('请手动复制订阅链接', {defaultValue:url, title:'订阅链接'}); }
+}
+function publisherAdopt(item, cloud) {
+  const {payload, ...remote} = cloud;
+  return { ...item, remote, snapshot: publisherSnapshot(payload) };
+}
+async function publisherAssociate(view, existing) {
+  const cloud = await publisherWindow(existing ? {op:'read', id:existing.remote.id, file:existing.remote.file} : {op:'choose'});
+  if (currentView() !== view) return;
+  const linked = getPublishedCollections().find(p => p.remote?.id === cloud.id && p.remote.file === cloud.file);
+  if (!existing && linked) {
+    publisherRememberLogin(cloud.owner);
+    if (publisherNeedsSave(linked)) await publisherStore(linked, {association:true});
+    if (currentView() === view) navigateTo({name:'publisher-detail', key:linked.key});
+    return;
+  }
+  let item = existing;
+  if (!item) {
+    const ids = new Set(cloud.payload.prompts.map(p => p.sourceId || p.id));
+    item = {...publisherDraft(), name:String(cloud.payload.collectionName || cloud.title).slice(0,100), auto:false,
+      ids:data.prompts.filter(p => ids.has(p.sourceId || p.id)).map(p => p.id)};
+  }
+  const next = publisherAdopt(item, cloud);
+  const changes = publisherChanges(next.snapshot, publisherSnapshot(publisherPayload(next)));
+  if (next.snapshot.characters.hash) changes.unshift(['云端角色数据', next.snapshot.characters.summary + '。关联不会导入这些数据，请核对发布选项。']);
+  const ok = await msConfirm('云端有 ' + cloud.payload.prompts.length + ' 条，本地选中 ' + publisherSelection(next).length + ' 条。\n' +
+    '确认后将关联保存到酒馆，不修改本地剧场，也不会推送。\n' + changes.slice(0,6).map(c=>c.join(' · ')).join('\n'),
+    {title:existing ? '以此云端版本重新比较？' : '关联已有发布', okText:'确认关联'});
+  if (!ok || currentView() !== view) return;
+  next.review = true;
+  publisherRememberLogin(cloud.owner);
+  try {
+    await publisherStore(next, {association:true});
+  } catch (error) {
+    if (currentView() === view && publisherNeedsSave(next)) renderView();
+    throw error;
+  }
+  toast('success', existing ? '已保存云端版本记录' : '关联已保存到酒馆，无需推送', 2500);
+  if (currentView() === view) existing ? renderView() : navigateTo({name:'publisher-detail', key:item.key});
+}
+async function publisherSend(view, item, payload) {
+  const snapshot = publisherSnapshot(payload);
+  if (!snapshot.items.length) throw Error('请至少选择一条剧场');
+  if (new Set(snapshot.items.map(p=>p.id)).size !== snapshot.items.length) throw Error('选中内容中有重复来源，请先取消重复条目。');
+  if (new TextEncoder().encode(JSON.stringify(payload)).length > 950000) throw Error('合集超过 950 KB，请拆分后再发布。');
+  const changes = publisherChanges(item.snapshot, snapshot);
+  if (item.remote && !changes.length) return toast('info', '已是最新');
+  const removed = changes.filter(c=>c[0]==='移除').length;
+  const characters = snapshot.characters;
+  const characterRemoval = publisherCharacterRemoval(item.snapshot, snapshot);
+  if (item.remote && !item.snapshot?.characters)
+    throw Error('旧关联缺少角色记录，请先「核对云端版本」，以免误删生日和祝福。');
+  if (characterRemoval) {
+    const ok = await msConfirm('本次推送会移除云端已有的角色绑定、IP 分组、生日或部分年份的祝福。\n云端 · ' +
+      item.snapshot.characters.summary + '\n本次 · ' + characters.summary + '\n如需保留，请取消并核对发布选项和本地数据。',
+      {title:'确认移除云端角色数据？',dangerous:true,okText:'移除并继续'});
+    if (!ok || currentView() !== view) return;
+  }
+  const remote = await publisherWindow({...item.remote, op:'save', name:item.name, payload,
+    characterSummary:characters.hash ? characters.summary : '', characterRemoval,
+    review: !!item.review || !!removed || characterRemoval || (item.snapshot?.characters?.hash || '') !== characters.hash, removed});
+  publisherRememberLogin(remote.owner);
+  const next = {...item, remote, snapshot, review:false, log:[{time:Date.now(), count:snapshot.items.length, changes:changes.length}, ...item.log].slice(0,20)};
+  await publisherStore(next);
+  if (currentView() === view) {
+    if (view.name === 'publisher-new') viewStack[viewStack.length - 1] = {name:'publisher-detail', key:item.key};
+    renderView();
+  }
+  if (item.remote) toast('success', '已推送更新，订阅链接保持不变');
+  else if (await msConfirm('「' + item.name + '」已发布，读者可用同一链接持续接收更新。',
+    {title:'发布成功', okText:'复制订阅链接', cancelText:'完成'})) await publisherCopy(remote);
+}
+
+function publisherConnectionRows(items) {
+  const linked = items.filter(item => item.remote && !publisherNeedsSave(item));
+  const names = linked.slice(0, 2).map(item => esc(item.name || item.remote.file)).join('、');
+  const summary = linked.length > 2 ? names + ' 等 ' + linked.length + ' 个合集' : names;
+  const association = linked.length
+    ? {title:'已关联 · ' + summary, value:'关联其他合集'}
+    : {title:'关联已有发布', desc:'从自己的 GitHub 选择已有合集，保留原链接'};
+
+  // Older records know the owner, but never recorded a browser login. An explicit logout clears the hint.
+  const owners = [...new Set(linked.map(item => item.remote.owner).filter(Boolean))];
+  const last = data.settings.publisherLastLogin;
+  const login = publisherAccount || (last ?? (owners.length === 1 ? owners[0] : ''));
+  const account = login
+    ? {title:'GitHub · @' + esc(login), value:publisherAccount ? '已连接' : last ? '上次使用' : '合集作者'}
+    : {title:'连接 GitHub', desc:'授权发布服务读写全部 Gist，包括未公开的文件'};
+  return _msSetRow({act:'associate', icon:'fa-link', ...association}) +
+    _msSetRow({act:'account', icon:'fa-user', ...account}) +
+    _msSetRow({act:'logout', icon:'fa-right-from-bracket', title:'断开此浏览器的连接'});
+}
+
+function renderPublisher(view) {
+  const $p = setupPage('我的发布'), items = getPublishedCollections();
+  $p.find('#ms-toolbar').html(buildToolbar({back:true, search:false, add:true, addId:'ms-pub-new', addTitle:'新建发布'}));
+  const html = items.map(item => {
+    const snapshot = publisherSnapshot(publisherPayload(item));
+    const n = publisherChanges(item.snapshot, snapshot).length;
+    const pending = publisherNeedsSave(item);
+    const status = !item.remote ? '草稿' : n ? '<span style="color:var(--ms-accent)">' + n + ' 项待推送</span>' : '已是最新';
+    return '<div class="ms-nav-item" data-pub="' + escAttr(item.key) + '">' +
+      '<div class="ms-nav-icon" style="background:rgba(var(--ms-accent-rgb),.12);color:var(--ms-accent)"><i class="fa-solid fa-cloud-arrow-up"></i></div>' +
+      '<div class="ms-nav-info"><div class="ms-nav-title">' + esc(item.name) + '</div><div class="ms-nav-note">' +
+      (pending ? '待保存 · ' : item.remote ? '已关联 · ' : '') + snapshot.items.length + ' 条 · ' + status + (item.remote ? ' · ' + esc(formatDate(Date.parse(item.remote.updated))) : '') +
+      '</div></div>' + (item.remote ? '<button type="button" class="ms-tbtn" data-pub-copy title="复制订阅链接" aria-label="复制「' + escAttr(item.name) + '」的订阅链接">复制链接</button>' : '') +
+      '<i class="ms-nav-chevron fa-solid fa-angle-right"></i></div>';
+  }).join('');
+  const cloud = STAGE_PUBLISH_ORIGIN ? publisherConnectionRows(items) :
+    _msSetNote('在线发布尚未启用，可先在本地保存草稿。');
+  $p.find('#ms-body').html((html || '<div class="ms-empty"><i class="fa-solid fa-cloud-arrow-up"></i>分享你的创作<br>选好剧场，发布后即可用同一链接更新。<br><br><button class="ms-btn primary" id="ms-pub-start">新建合集</button></div>') +
+    '<div class="ms-divider"></div>' + cloud);
+  $p.find('#ms-footer').hide();
+  bindAllEvents();
+  $p.find('#ms-pub-new,#ms-pub-start').on('click', () => navigateTo({name:'publisher-new'}));
+  $p.find('[data-pub]').on('click', function(e){
+    const key = this.dataset.pub;
+    if ($(e.target).closest('[data-pub-copy]').length) {
+      const item = items.find(p => p.key === key);
+      if (item?.remote) return publisherCopy(item.remote);
+      return;
+    }
+    const item = items.find(p => p.key === key);
+    if (item?.remote && publisherNeedsSave(item)) return publisherRun(this, async () => {
+      await publisherStore(item, {association:true});
+      if (currentView() === view) navigateTo({name:'publisher-detail', key});
+    });
+    navigateTo({name:'publisher-detail', key});
+  });
+  $p.find('[data-set-act]').on('click', function(){
+    const op = this.dataset.setAct;
+    publisherRun(this, async onReady => {
+      if (op === 'associate') return publisherAssociate(view);
+      const user = await publisherWindow({op}, op === 'account' ? onReady : undefined);
+      publisherRememberLogin(op === 'account' ? user.login : '');
+      if (currentView() === view) renderView();
+      toast('success', publisherAccount ? '已连接 @' + esc(publisherAccount) : '已断开此浏览器的连接');
+      await flushSave();
+    });
+  });
+}
+function publishSelectedGroup(groupId, name, prompts, options) {
+  const whole = prompts.length === getPromptsInGroup(groupId).length;
+  const known = getPublishedCollections().filter(item => item.auto && item.groups.includes(groupId));
+  if (whole && known.length === 1) return navigateTo({name:'publisher-detail', key:known[0].key});
+  navigateTo({name:'publisher-new', draft:{...publisherDraft(), ...options, name,
+    groups:whole ? [groupId] : [], ids:whole ? [] : prompts.map(p=>p.id)}});
+}
+function renderPublisherNew(view) {
+  view.draft ??= publisherDraft();
+  renderExport(view);
+}
+function publisherFormStart(item) {
+  return '<div class="ms-form"><div class="ms-field"><label for="ms-pub-name">合集名称</label>' +
+    '<input type="text" maxlength="100" id="ms-pub-name" placeholder="选择分组后自动填写" value="' + escAttr(item.name) + '"></div>' +
+    '<div class="ms-section-label">选择发布内容</div>';
+}
+function publisherFormEnd(item) {
+  return '<div class="ms-divider"></div>' + _msSetRow({sw:'ms-pub-auto', on:item.auto, title:'自动收录新增剧场',
+    desc:'<span id="ms-pub-scope"></span>'}) +
+    '<details' + (item.includeCharacter || item.snapshot?.characters?.hash ? ' open' : '') + '><summary class="ms-section-label">发布选项</summary><div class="ms-export-opts-tight">' +
+    chk('ms-pub-groups', item.includeGroups?'checked':'','包含分组及所选文件夹名称、颜色') +
+    chk('ms-pub-tags', item.includeTags?'checked':'','包含标签') +
+    chk('ms-pub-prefix', item.prefixes?'checked':'','包含分组的单篇与多篇前缀正文') +
+    chk('ms-pub-character', item.includeCharacter?'checked':'','包含角色绑定、生日及祝福（含 HTML 海报）') +
+    chk('ms-pub-cgroups', item.includeCharGroups?'checked':'','包含 IP 分组（需先勾选角色绑定）') + '</div></details>' +
+    '<div class="ms-set-note" id="ms-pub-character-info" aria-live="polite"></div>' +
+    '<div class="ms-set-note">仅手动推送。包含所选剧场的正文、简介、署名和系列。历史和使用记录不会上传。持有链接的人都能阅读。</div></div>';
+}
+function publisherPick(view, selected, gid, whole) {
+  const d = view.draft, $p = $('#' + PANEL_ID);
+  const groups = new Set(d.groups);
+  if (whole && gid !== '_ungrouped') groups.add(gid);
+  else groups.delete(gid);
+  d.groups = [...groups];
+  const list = data.prompts.filter(p => selected.has(p.id));
+  d.ids = list.filter(p => !d.auto || !groups.has(p.groupId)).map(p=>p.id);
+  if (!view.typed && list.length) {
+    const g = getGroup(list[0].groupId);
+    if (g && list.every(p=>p.groupId===g.id)) d.name = g.name.slice(0,100);
+    $p.find('#ms-pub-name').val(d.name);
+  }
+  $p.find('#ms-pub-count').text('已选 ' + list.length + ' 条');
+  $p.find('#ms-pub-scope').text(!d.auto ? '只保留当前选择，新增剧场需手动勾选。' : groups.size ?
+    '跟随分组 · ' + d.groups.map(id=>getGroup(id)?.name || '已删除').join('、') + '。新增剧场需手动推送。' :
+    '勾选整个分组后，新增剧场会自动加入合集，仍需手动推送。');
+  $p.find('#ms-pub-prefix').prop('disabled', !d.includeGroups);
+  $p.find('#ms-pub-cgroups').prop('disabled', !d.includeCharacter);
+  const hasCloud = !!d.snapshot?.characters?.hash;
+  const $note = $p.find('#ms-pub-character-info').toggle(!!d.includeCharacter || hasCloud);
+  if (d.includeCharacter || hasCloud) {
+    const characters = publisherCharacterInfo(publisherPayload(d));
+    const notes = [];
+    if (d.includeCharacter) notes.push(characters.hash ? characters.summary + '。包含通用版及各年份祝福，持有链接的人可提前查看。' : '所选剧场尚未绑定角色。');
+    if (publisherCharacterRemoval(d.snapshot, {characters})) notes.push('当前选择会移除部分云端角色或生日数据，推送前请核对。');
+    $note.text(notes.join(' '));
+  }
+}
+function bindPublisherForm($p, view, selected) {
+  const d = view.draft;
+  view.typed ??= !!d.name;
+  $p.find('#ms-title').text(view.edit ? '编辑发布' : '新建发布');
+  $p.find('#ms-toolbar .ms-form-title').text('选择发布内容');
+  const publish = !view.edit && STAGE_PUBLISH_ORIGIN;
+  $p.find('#ms-footer').html('<span id="ms-pub-count"></span><div class="ms-form-btns"><button class="ms-btn ' + (publish?'':'primary') + '" id="ms-pub-save">' +
+    (view.edit?'保存修改':'保存草稿') + '</button>' + (publish?'<button class="ms-btn primary" id="ms-pub-send">发布合集</button>':'') + '</div>').show();
+  $p.find('#ms-pub-name').on('input', function(){ d.name=this.value; view.typed=!!d.name; });
+  $p.find('#ms-pub-auto').attr({'role':'switch', 'aria-describedby':'ms-pub-scope'});
+  $p.find('#ms-pub-auto,#ms-pub-groups,#ms-pub-tags,#ms-pub-prefix,#ms-pub-character,#ms-pub-cgroups').on('change', () => {
+    d.auto = $p.find('#ms-pub-auto').is(':checked');
+    d.includeGroups = $p.find('#ms-pub-groups').is(':checked');
+    d.includeTags = $p.find('#ms-pub-tags').is(':checked');
+    d.includeCharacter = $p.find('#ms-pub-character').is(':checked');
+    d.includeCharGroups = d.includeCharacter && $p.find('#ms-pub-cgroups').is(':checked');
+    $p.find('#ms-pub-cgroups').prop('checked',d.includeCharGroups);
+    d.prefixes = d.includeGroups && $p.find('#ms-pub-prefix').is(':checked');
+    $p.find('#ms-pub-prefix').prop('checked',d.prefixes);
+    publisherPick(view,selected);
+  });
+  publisherPick(view,selected);
+  $p.find('#ms-pub-save,#ms-pub-send').on('click',function(){
+    publisherRun(this, async () => {
+      const item = {...d, name:d.name.trim()};
+      if (!item.name || !selected.size) throw Error('请填写合集名称并选择剧场');
+      if (this.id === 'ms-pub-send') return publisherSend(view,item,publisherPayload(item));
+      if (view.edit) item.review = true;
+      await publisherStore(item);
+      if (currentView() !== view) return;
+      if (view.edit) return navigateBack();
+      viewStack[viewStack.length-1] = {name:'publisher-detail', key:item.key};
+      renderView();
+    });
+  });
+}
+function renderPublisherDetail(view) {
+  const item = getPublishedCollections().find(p=>p.key===view.key);
+  if (!item) return navigateBack();
+  const $p = setupPage(item.name), remote = item.remote;
+  const payload = publisherPayload(item), snapshot = publisherSnapshot(payload), changes = publisherChanges(item.snapshot,snapshot);
+  let html = _msSetHead(remote ? (remote.public?'公开合集':'持链接可读') + ' · @' + esc(remote.owner) : '本地草稿',
+    remote ? '上次发布 ' + esc(formatDate(Date.parse(remote.updated))) + ' · ' + item.snapshot.items.length + ' 条' : '保存草稿不会上传内容，发布后即可复制订阅链接。');
+  if (publisherCharacterRemoval(item.snapshot, snapshot)) {
+    html += _msSetNote('云端 · ' + esc(item.snapshot.characters.summary) + '。本次推送会移除部分角色或生日数据，请核对「发布内容与选项」。');
+  }
+  if (changes.length) {
+    html += _msSetHead(remote ? '待推送变更 · ' + changes.length : '待发布内容 · ' + changes.length);
+    html += '<div class="ms-page-list" style="--ms-page-list-limit:180px">' + changes.map(([type,title])=>
+      _msSetNote('<span style="color:var(--ms-accent)">' + type + '</span>　' + esc(title))).join('') + '</div>';
+    if (changes.some(c=>c[0]==='移除')) html += _msSetNote('移除不会删除读者已导入的副本。');
+  }
+  html += _msSetRow({act:'edit',title:'发布内容与选项',icon:'fa-list-check',value:payload.prompts.length+' 条',chevron:true,
+    desc:item.auto && item.groups.length ? '跟随 ' + esc(item.groups.map(id=>getGroup(id)?.name || '已删除').join('、')) : '手动选择'});
+  if (remote && STAGE_PUBLISH_ORIGIN) html += _msSetRow({act:'check',title:'核对云端版本',icon:'fa-arrows-rotate',desc:'在其他设备更新后，重新比较差异'});
+  if (item.log.length) html += '<details><summary class="ms-set-row">本地发布记录</summary>' + item.log.map(x=>_msSetNote(esc(formatDate(x.time))+' · '+x.count+' 条 · '+x.changes+' 项变更')).join('') + '</details>';
+  html += _msSetRow({act:'remove',danger:true,title:remote?'解除本地关联':'删除草稿',icon:'fa-trash'});
+  $p.find('#ms-body').html(html);
+  const active = payload.prompts.length && changes.length;
+  $p.find('#ms-footer').html((remote?'<button class="ms-btn" id="ms-pub-link">复制订阅链接</button>':'<span>已选 '+payload.prompts.length+' 条</span>') +
+    (STAGE_PUBLISH_ORIGIN ? '<button class="ms-btn primary" id="ms-pub-send" ' + (active?'':'disabled')+'>' + (!payload.prompts.length?'请选择内容':!remote?'发布合集':active?'推送更新':'已是最新')+'</button>' : '<span>在线发布尚未启用</span>')).show();
+  bindAllEvents();
+  $p.find('#ms-pub-send').on('click',function(){ publisherRun(this,()=>publisherSend(view,item,payload)); });
+  $p.find('#ms-pub-link').on('click',()=>publisherCopy(remote));
+  $p.find('#ms-body [data-set-act]').on('click',async function(){
+    if (publisherBusy) return toast('info','请先完成当前操作');
+    switch(this.dataset.setAct) {
+      case 'edit': return navigateTo({name:'publisher-new',edit:true,draft:JSON.parse(JSON.stringify(item))});
+      case 'check': return publisherRun(this,()=>publisherAssociate(view,item));
+      case 'remove':
+        if (await msConfirm(remote?'只解除本地关联，云端文件和原订阅链接均保留。':'只删除草稿，剧场内容仍会保留。',{title:item.name,dangerous:true,okText:'确定'})) {
+          data.settings.publishedCollections = getPublishedCollections().filter(p=>p.key!==item.key);
+          saveData(); navigateBack();
+        }
+    }
+  });
 }
 })();

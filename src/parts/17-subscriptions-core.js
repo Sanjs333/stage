@@ -159,20 +159,27 @@
     var itags = imported.tags || [];
     var conflicts = [];
     var _subNameMap = _buildLocalNameIndex();
+    // A card can have a different filename on the reader's device. Use the
+    // same unambiguous match for the prompt, IP membership and birthday data.
+    var boundKeys = new Map();
+    function subscriptionCharKey(key) {
+      return boundKeys.get(key) || _rebindLostKeyByName(key, _subNameMap);
+    }
     var subSgidMap = {};
     function _subSgKey(gid, sgid) {
       return (gid || "") + "|" + (sgid || "");
     }
     try {
       ip.forEach(function (p) {
+        var original = p.character;
         _rebindPromptChar(p, _subNameMap);
+        if (original && original !== p.character) boundKeys.set(original, p.character);
       });
       if (Array.isArray(imported.charGroups)) {
         imported.charGroups.forEach(function (icg) {
           if (!Array.isArray(icg.charKeys)) return;
-          icg.charKeys = icg.charKeys.map(function (k) {
-            return _rebindLostKeyByName(k, _subNameMap);
-          });
+          icg.charKeys = icg.charKeys.map(subscriptionCharKey);
+          if (Array.isArray(icg.charDisplayOrder)) icg.charDisplayOrder = icg.charDisplayOrder.map(subscriptionCharKey);
         });
       }
     } catch (e) {
@@ -265,6 +272,11 @@
         var existingFp =
           existingBySource.fingerprint || contentFingerprint(existingBySource);
         if (fp === existingFp) {
+          if (sub.updateExisting !== false && !existingBySource.character && p.character && isLocalCharKey(p.character)) {
+            existingBySource.character = p.character;
+            updated++;
+            return;
+          }
           skipped++;
           return;
         }
@@ -463,7 +475,7 @@
         } else {
           return;
         }
-        var newKey = _rebindLostKeyByName(k, _subNameMap);
+        var newKey = subscriptionCharKey(k);
         var existing = data.settings.charBirthdayMessages[newKey] || {
           versions: {},
         };
@@ -477,8 +489,10 @@
             existing.versions[year] = iv;
             birthdayUpdated++;
           } else if (sub.updateExisting !== false) {
+            var sameGreeting = (ev.message || '') === (iv.message || '') &&
+              (ev.contentType || 'text') === (iv.contentType || 'text') && (ev.authorName || '') === (iv.authorName || '');
             if (ev.isOwn === true) {
-              if ((ev.message || "") !== (iv.message || "")) {
+              if (!sameGreeting) {
                 birthdayMessageConflicts.push({
                   charKey: newKey,
                   year: year,
@@ -492,7 +506,7 @@
             var existTs = ev.updatedAt || 0;
             if (impTs === 0 || impTs >= existTs) {
               existing.versions[year] = iv;
-              birthdayUpdated++;
+              if (!sameGreeting) birthdayUpdated++;
             }
           }
         });
@@ -506,7 +520,7 @@
       Object.keys(imported.charBirthdays).forEach(function (k) {
         var d = imported.charBirthdays[k];
         if (!d || !/^\d{2}-\d{2}$/.test(d)) return;
-        var newKey = _rebindLostKeyByName(k, _subNameMap);
+        var newKey = subscriptionCharKey(k);
         if (
           data.settings.ownBirthdays &&
           data.settings.ownBirthdays[newKey] === true
@@ -631,13 +645,14 @@
         added: result.added,
         updated: result.updated,
         skipped: result.skipped,
+        birthdayUpdated: result.birthdayUpdated,
       });
       if (sub.updateLog.length > 20) sub.updateLog.shift();
-      if (result.added > 0 || result.updated > 0) {
+      if (result.added > 0 || result.updated > 0 || result.birthdayUpdated > 0) {
         data.settings.subUpdatesPending =
           (data.settings.subUpdatesPending || 0) +
           result.added +
-          result.updated;
+          result.updated + result.birthdayUpdated;
       }
       saveData();
       if (!quiet) {
@@ -708,7 +723,7 @@
       parts.push("生日数据 " + totalBirthdayUpdated + " 项");
     if (errors > 0) parts.push(errors + " 个失败");
     if (parts.length === 0) parts.push("全部已是最新");
-    if (!silent || totalAdded > 0 || totalUpdated > 0 || errors > 0) {
+    if (!silent || totalAdded > 0 || totalUpdated > 0 || totalBirthdayUpdated > 0 || errors > 0) {
       toast(
         errors > 0 ? "warning" : "success",
         (silent ? "订阅自动检查: " : "检查完毕: ") + parts.join("，"),

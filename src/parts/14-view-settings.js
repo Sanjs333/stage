@@ -566,6 +566,13 @@ function renderSettingsContent() {
     desc: "添加作者分享的链接，一键同步更新",
     value: data.subscriptions.length + " 个",
   });
+  html += _msSetRow({
+    nav: "publisher",
+    icon: "fa-cloud-arrow-up",
+    title: "我的发布",
+    desc: "创建订阅合集，向读者推送更新",
+    value: getPublishedCollections().length + " 个",
+  });
 
   $p.find("#ms-body").html('<div class="ms-page-minh">' + html + "</div>");
   $p.find("#ms-footer").hide();

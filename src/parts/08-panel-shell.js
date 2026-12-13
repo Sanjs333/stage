@@ -92,6 +92,9 @@ function renderView() {
     "history-diff": renderHistoryDiff,
     "history-list": renderHistoryList,
     subscriptions: renderSubscriptions,
+    publisher: renderPublisher,
+    "publisher-new": renderPublisherNew,
+    "publisher-detail": renderPublisherDetail,
     "subscription-add": renderSubscriptionAdd,
     "subscription-detail": renderSubscriptionDetail,
     "random-pool": renderRandomPool,
@@ -715,6 +718,8 @@ function buildToolbar(opts) {
     html += `<button class="ms-tbtn" id="ms-btn-reorder" title="调整顺序"><i class="fa-solid fa-arrows-up-down"></i></button>`;
   if (opts.exportGroup)
     html += `<button class="ms-tbtn" id="ms-btn-export-group" title="导出本组"><i class="fa-solid fa-file-export"></i></button>`;
+  if (opts.publisher)
+    html += `<button type="button" class="ms-tbtn" id="ms-sub-publisher"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i> 我的发布</button>`;
   if (opts.add)
     html += `<button class="ms-tbtn" id="${opts.addId || "ms-btn-new"}" title="${opts.addTitle || "新建"}"><i class="fa-solid fa-plus"></i></button>`;
   html += `</div>`;

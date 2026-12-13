@@ -1,13 +1,15 @@
-  function renderExport() {
+  function renderExport(view) {
+    const publishing = view?.name === "publisher-new";
     const $p = $("#" + PANEL_ID);
     $p.find("#ms-title").text("导出");
     $p.find("#ms-toolbar").html(
       `<button class="ms-hbtn" id="ms-go-back"><i class="fa-solid fa-angle-left"></i></button><span class="ms-form-title">选择导出内容</span>`,
     );
-    let exportSet = new Set(data.prompts.map((p) => p.id));
-    let allChecked = true;
+    let exportSet = new Set((publishing ? publisherSelection(view.draft) : data.prompts).map(p => p.id));
+    let allChecked = !publishing;
     function buildExportBody() {
       let html = `<div class="ms-form"><label class="ms-check-item"><input type="checkbox" id="ms-exp-all" ${allChecked ? "checked" : ""}> 全部导出 (${data.prompts.length} 条)</label><div class="ms-divider"></div>`;
+      if (publishing) html = publisherFormStart(view.draft);
       const grouped = {};
       data.groups.forEach((g) => {
         grouped[g.id] = getPromptsInGroup(g.id);
@@ -91,6 +93,7 @@
         return h;
       }
       data.groups.forEach((g) => {
+        if (publishing && g.id === "_builtin_guide_group") return;
         const items = grouped[g.id] || [];
         if (items.length === 0) return;
         const checkedCount = items.filter((p) => exportSet.has(p.id)).length;
@@ -168,6 +171,7 @@
         });
         html += `</div></div>`;
       }
+      if (publishing) return html + publisherFormEnd(view.draft);
       html += `<div class="ms-divider"></div><div class="ms-section-label">导出选项</div><div class="ms-export-opts-tight">${chk("ms-exp-groups", "checked", "包含分组信息")}
         ${chk("ms-exp-tags", "checked", "包含标签信息")}
         ${chk("ms-exp-history", "", "包含版本历史")}
@@ -181,6 +185,7 @@
     $p.find("#ms-body").html(buildExportBody());
     $p.find("#ms-footer").hide();
     bindAllEvents();
+    if (publishing) bindPublisherForm($p, view, exportSet);
     function updateExpCounts() {
       $p.find(".ms-exp-gcnt").each(function () {
         var gid = $(this).data("gid");
@@ -227,6 +232,7 @@
           else exportSet.delete(p.id);
         });
         $p.find('.ms-exp-pcb[data-gid="' + gid + '"]').prop("checked", checked);
+        if (publishing) publisherPick(view, exportSet, gid, checked);
         updateExpCounts();
       })
       .on("change.mse", ".ms-exp-pcb", function (e) {
@@ -241,6 +247,7 @@
           return exportSet.has(p.id);
         });
         $p.find('.ms-exp-gcb[data-gid="' + gid + '"]').prop("checked", allIn);
+        if (publishing) publisherPick(view, exportSet, gid, false);
         updateExpCounts();
       })
       .on("click.mse", ".ms-exp-group-toggle", function (e) {
@@ -503,12 +510,16 @@
           ${chk("ms-expg-groups", "checked", "包含分组信息")}
           ${chk("ms-expg-tags", tagNames.length > 0 ? "checked" : "disabled", "包含标签信息" + (tagNames.length > 0 ? "" : " (无标签)"))}
           ${chk("ms-expg-history", "", "包含版本历史")}
-          ${chk("ms-expg-character", "", "包含角色绑定信息")}
+          ${chk("ms-expg-character", "", "包含角色绑定信息（含角色生日及祝福）")}
           ${chk("ms-expg-cgroups", "", "包含 IP 分组 (需先勾选角色绑定)")}
         </div>
         <div class="ms-form-btns" style="gap:6px;"><button class="ms-btn" id="ms-expg-cancel">取消</button><button class="ms-btn primary" id="ms-expg-go"><i class="fa-solid fa-download"></i> 导出 (${exportSet.size})</button></div></div>`;
     }
     $p.find("#ms-body").html(buildBody());
+    if (v.groupId !== "_builtin_guide_group") {
+      $p.find("#ms-expg-cancel").before('<button class="ms-btn" id="ms-expg-publish"><i class="fa-solid fa-cloud-arrow-up"></i> 发布订阅</button>');
+      $p.find("#ms-expg-cancel").parent().css("flex-wrap", "wrap");
+    }
     $p.find("#ms-footer").hide();
     bindAllEvents();
     function rebindExport() {
@@ -560,6 +571,19 @@
           );
         })
         .on("click.mseg", "#ms-expg-cancel", navigateBack)
+        .on("click.mseg", "#ms-expg-publish", async function () {
+          const prompts = allPrompts.filter((p) => exportSet.has(p.id));
+          if (prompts.length === 0) {
+            toast("warning", "请至少选择一条剧场");
+            return;
+          }
+          await publishSelectedGroup(v.groupId, v.groupName, prompts, {
+            includeGroups: $p.find("#ms-expg-groups").is(":checked"),
+            includeTags: $p.find("#ms-expg-tags").is(":checked"),
+            includeCharacter: $p.find("#ms-expg-character").is(":checked"),
+            includeCharGroups: $p.find("#ms-expg-character").is(":checked") && $p.find("#ms-expg-cgroups").is(":checked"),
+          });
+        })
         .on("click.mseg", "#ms-expg-go", () => {
           const prompts = allPrompts.filter((p) => exportSet.has(p.id));
           if (prompts.length === 0) {

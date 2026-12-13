@@ -1,0 +1,16 @@
+name = "mini-stage-publisher"
+main = "worker.mjs"
+compatibility_date = "2025-05-01"
+
+[[rules]]
+type = "Text"
+globs = ["**/*.html", "**/*.txt"]
+fallthrough = true
+
+[[durable_objects.bindings]]
+name = "PAIRS"
+class_name = "PublishPair"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PublishPair"]

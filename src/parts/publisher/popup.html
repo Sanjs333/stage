@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小剧场 · 我的发布</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg:#f5f2ee; --panel:#fffefa; --field:#f7f4ef; --border:#e3dcd4;
+  --ink:#322922; --text:#554941; --quiet:#75675e; --accent:#975337;
+  --primary:#99583d; --on-primary:#fff; --success:#357458; --warning:#a44c37;
+  font:13px/1.65 system-ui,"Microsoft YaHei",sans-serif;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --bg:#1b1a1c; --panel:#262527; --field:#201f21; --border:#413e40;
+    --ink:#f3ede9; --text:#d6cfcb; --quiet:#b0a6a2; --accent:#e4ad8d;
+    --primary:#d4a082; --on-primary:#291c16; --success:#8ac2a2; --warning:#f0a58d;
+  }
+}
+* { box-sizing:border-box }
+body { margin:0; min-height:100vh; min-height:100dvh; padding:16px; display:grid; place-items:center;
+  background:var(--bg); color:var(--text); overflow-wrap:anywhere }
+main { width:min(100%,380px); min-width:0; padding:20px; background:var(--panel);
+  border:1px solid var(--border); border-radius:14px; box-shadow:0 8px 28px #25190e10 }
+header, h1, footer, #site, label { display:flex; align-items:center; gap:8px }
+header { font-size:12px; font-weight:500; color:var(--quiet) }
+header svg { color:var(--accent); fill:currentColor; stroke:none }
+header span { width:1px; height:11px; background:var(--border); margin:0 2px }
+svg { flex-shrink:0; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round }
+h1 { margin:16px 0 6px; font-size:17px; color:var(--ink); font-weight:600; line-height:1.5 }
+h1 svg, #site:empty, #options:empty, footer:has(button[hidden] + button[hidden]) { display:none }
+[data-result=ok] #check { display:block; color:var(--success) }
+[data-result=error] #alert { display:block; color:var(--warning) }
+p { margin:0; white-space:pre-line }
+#site { font-size:12px; padding:8px 10px; border-radius:7px; background:var(--field); margin-top:14px; color:var(--ink) }
+#site::before { content:'酒馆地址'; color:var(--quiet); flex-shrink:0 }
+#options { margin-top:12px; display:flex; align-items:center; flex-wrap:wrap; gap:8px }
+label { align-items:flex-start; font-size:12px; color:var(--quiet); cursor:pointer }
+input { width:14px; height:14px; flex:none; margin:3px 0 0; accent-color:var(--accent) }
+select, button { font:inherit; line-height:1.4; border:1px solid var(--border); border-radius:6px;
+  background:var(--panel); color:var(--ink); cursor:pointer }
+select { width:100%; min-width:0; padding:6px 8px; text-overflow:ellipsis }
+footer { margin-top:18px; padding-top:14px; border-top:1px solid var(--border); justify-content:flex-end; flex-wrap:wrap }
+button { min-width:60px; padding:6px 14px; font-weight:500; transition:background-color .15s,filter .15s }
+button:hover { background:var(--field) }
+button:active { filter:brightness(.95) }
+#go { background:var(--primary); border-color:var(--primary); color:var(--on-primary) }
+#go:hover { filter:brightness(1.08) }
+button:disabled { opacity:.6; cursor:wait }
+:focus-visible { outline:2px solid var(--accent); outline-offset:3px }
+@media (pointer:coarse) { button, select { min-height:44px } }
+@media (max-width:360px) { body { padding:10px } main { padding:16px } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <svg class="fa-solid fa-masks-theater" viewBox="0 0 640 512" width="20" height="20" aria-hidden="true">
+      <!--! Font Awesome Free 6.7.2 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2024 Fonticons, Inc. -->
+      <path d="M74.6 373.2c41.7 36.1 108 82.5 166.1 73.7c6.1-.9 12.1-2.5 18-4.5c-9.2-12.3-17.3-24.4-24.2-35.4c-21.9-35-28.8-75.2-25.9-113.6c-20.6 4.1-39.2 13-54.7 25.4c-6.5 5.2-16.3 1.3-14.8-7c6.4-33.5 33-60.9 68.2-66.3c2.6-.4 5.3-.7 7.9-.8l19.4-131.3c2-13.8 8-32.7 25-45.9C278.2 53.2 310.5 37 363.2 32.2c-.8-.7-1.6-1.4-2.4-2.1C340.6 14.5 288.4-11.5 175.7 5.6S20.5 63 5.7 83.9C0 91.9-.8 102 .6 111.8L24.8 276.1c5.5 37.3 21.5 72.6 49.8 97.2zm87.7-219.6c4.4-3.1 10.8-2 11.8 3.3c.1 .5 .2 1.1 .3 1.6c3.2 21.8-11.6 42-33.1 45.3s-41.5-11.8-44.7-33.5c-.1-.5-.1-1.1-.2-1.6c-.6-5.4 5.2-8.4 10.3-6.7c9 3 18.8 3.9 28.7 2.4s19.1-5.3 26.8-10.8zM261.6 390c29.4 46.9 79.5 110.9 137.6 119.7s124.5-37.5 166.1-73.7c28.3-24.5 44.3-59.8 49.8-97.2l24.2-164.3c1.4-9.8 .6-19.9-5.1-27.9c-14.8-20.9-57.3-61.2-170-78.3S299.4 77.2 279.2 92.8c-7.8 6-11.5 15.4-12.9 25.2L242.1 282.3c-5.5 37.3-.4 75.8 19.6 107.7zM404.5 235.3c-7.7-5.5-16.8-9.3-26.8-10.8s-19.8-.6-28.7 2.4c-5.1 1.7-10.9-1.3-10.3-6.7c.1-.5 .1-1.1 .2-1.6c3.2-21.8 23.2-36.8 44.7-33.5s36.3 23.5 33.1 45.3c-.1 .5-.2 1.1-.3 1.6c-1 5.3-7.4 6.4-11.8 3.3zm136.2 15.5c-1 5.3-7.4 6.4-11.8 3.3c-7.7-5.5-16.8-9.3-26.8-10.8s-19.8-.6-28.7 2.4c-5.1 1.7-10.9-1.3-10.3-6.7c.1-.5 .1-1.1 .2-1.6c3.2-21.8 23.2-36.8 44.7-33.5s36.3 23.5 33.1 45.3c-.1 .5-.2 1.1-.3 1.6zM530 350.2c-19.6 44.7-66.8 72.5-116.8 64.9s-87.1-48.2-93-96.7c-1-8.3 8.9-12.1 15.2-6.7c23.9 20.8 53.6 35.3 87 40.3s66.1 .1 94.9-12.8c7.6-3.4 16 3.2 12.6 10.9z"/>
+    </svg>小剧场<span></span>我的发布
+  </header>
+  <h1>
+    <svg id="check" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m7.5 12 3 3 6-6"/></svg>
+    <svg id="alert" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 7v6m0 4v-.3"/></svg>
+    <span id="heading">正在连接…</span>
+  </h1>
+  <p id="status" role="status"></p>
+  <div id="site"></div>
+  <section id="options"></section>
+  <footer><button id="cancel">取消</button><button id="go" hidden></button></footer>
+</main>
+<script src="/popup.js"></script>
+</body>
+</html>

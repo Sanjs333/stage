@@ -1,0 +1,228 @@
+'use strict';
+const statusLine = document.querySelector('#status'), go = document.querySelector('#go');
+const cancel = document.querySelector('#cancel'), options = document.querySelector('#options');
+const {pair, site} = document.documentElement.dataset;
+function title(text, result = '') {
+  document.querySelector('#heading').textContent = text;
+  document.querySelector('main').dataset.result = result;
+}
+const loginErrors = new Map(Object.entries({
+  flow:'未读到本次登录记录。请允许发布页使用 Cookie，并在 10 分钟内完成授权。',
+  state:'本次登录与返回的窗口不匹配。请关闭旧窗口后重新连接。',
+  denied:'已取消 GitHub 授权。',
+  app:'GitHub 未接受发布服务的应用配置。请联系维护者检查应用 ID 和密钥。',
+  redirect:'GitHub 回调地址与应用设置不一致，请联系维护者。',
+  code:'授权码无效或已过期，请重新连接。',
+  email:'请先在 GitHub 验证邮箱，再重新连接。',
+  suspended:'GitHub 已暂停此应用，请联系维护者。',
+  authorize:'GitHub 未同意本次授权，请检查账号和应用权限。',
+  exchange:'发布服务未能从 GitHub 换取登录凭证，请稍后重试。',
+  scope:'GitHub 未授予 Gist 权限，请重新连接并确认权限。',
+  profile:'GitHub 已返回凭证，但发布服务未能读取账号信息。',
+  session:'账号验证完成，但发布服务未能保存登录状态。',
+}));
+let source, socket, request, count, account, timer, deadline, receive, loginChannel, done = false;
+function stopPolling() {
+  clearInterval(timer);
+  loginChannel?.close();
+  loginChannel = null;
+}
+function finish(result) {
+  if (done) return;
+  done = true;
+  stopPolling();
+  clearTimeout(deadline);
+  if (socket?.readyState === WebSocket.OPEN && request) socket.send(JSON.stringify({ type:'result', ...result }));
+  socket?.close();
+  options.replaceChildren();
+  go.hidden = true;
+  title(result.cancelled ? '已取消' : result.error ? '操作未完成' : '操作完成', result.cancelled ? '' : result.error ? 'error' : 'ok');
+  statusLine.textContent = result.error || '可以返回小剧场了。';
+  cancel.hidden = false;
+  cancel.textContent = '关闭';
+  if (!result.error || result.cancelled) setTimeout(() => window.close(), 180);
+}
+cancel.onclick = () => { finish({error:'已取消', cancelled:true}); window.close(); };
+function button(label, fn) {
+  if (done) return;
+  go.hidden = false; go.disabled = false; go.textContent = label;
+  go.onclick = () => { go.disabled = true; run(fn); };
+}
+async function api(input) {
+  if (done) throw Error();
+  const res = await fetch('/api', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(input),
+    signal:AbortSignal.timeout(input.op === 'account' ? 15000 : 90000)});
+  const value = await res.json();
+  if (!res.ok) throw Object.assign(new Error(value.error), {code:res.status});
+  return value;
+}
+async function run(fn) {
+  try { await fn(); } catch (err) {
+    if (err.code === 401) return login();
+    if (request?.op === 'account' && !err.code) return finish({error:'无法获取 GitHub 连接状态，请检查网络后重新连接。'});
+    finish({error:err.code ? err.message : '无法确认结果，请先检查云端版本。'});
+  }
+}
+function login() {
+  if (done) return;
+  cancel.hidden = false;
+  options.replaceChildren();
+  title('连接 GitHub');
+  statusLine.textContent = '授权后，发布服务可读写你的所有 Gist，包括未公开的文件。请确认下方酒馆地址可信。' +
+    (request.op === 'account' ? '\n授权后会将 GitHub 用户名和账号 ID 返回此酒馆。' : '');
+  button('连接 GitHub', () => {
+    const win = window.open('/login','_blank');
+    if (!win) throw Object.assign(new Error('请允许弹窗后重试。'),{code:400});
+    title('等待 GitHub 授权');
+    go.hidden = true;
+    statusLine.textContent = request.op === 'account' ? '请在 GitHub 完成授权，完成后将自动返回酒馆。' : '授权后请回到此窗口确认操作。';
+    const expires = Date.now() + 300000;
+    let polling = false, completed = false;
+    const check = async () => {
+      if (done || polling) return;
+      polling = true;
+      try {
+        account = await api({op:'account'});
+        stopPolling();
+        // The user explicitly accepted sharing with this origin before opening GitHub.
+        if (request.op === 'account') return finish({data:{id:account.id, login:account.login}});
+        await run(proceed);
+      } catch (err) {
+        if (err.code !== 401) return finish({error:'无法获取授权结果，请检查网络后重新连接。'});
+        if (completed && Date.now() > completed + 6000) return finish({error:'未读到登录状态，请允许发布页使用 Cookie 后重新连接。'});
+        if (Date.now() >= expires) finish({error:'GitHub 授权超时，请重新连接。'});
+      } finally { polling = false; }
+    };
+    timer = setInterval(check, 2000);
+    // Wake a backgrounded Firefox window. Always verify the account through /api.
+    try {
+      loginChannel = new BroadcastChannel('mini-stage-login');
+      loginChannel.onmessage = event => {
+        if (event.data === 'connected') { completed = Date.now(); check(); }
+        if (loginErrors.has(event.data)) finish({error:loginErrors.get(event.data)});
+      };
+    } catch { /* Polling also works when storage is restricted. */ }
+  });
+}
+async function choose(page = 1) {
+  title('关联已有发布');
+  go.hidden = true;
+  const listing = await api({op:'list', page});
+  const select = document.createElement('select');
+  select.setAttribute('aria-label', '选择要关联的订阅文件');
+  for (const g of listing.entries) select.add(new Option((g.public ? '公开 · ' : '') + g.title + ' / ' + g.file, select.length));
+  options.replaceChildren();
+  statusLine.textContent = '@' + account.login + ' · 选择要关联的小剧场 JSON 文件。仅将选定文件发送到下方酒馆。';
+  if (select.length) {
+    options.append(select);
+    button('关联所选文件', async () => {
+      const data = await api({...listing.entries[select.selectedIndex], op:'read'});
+      finish({data});
+    });
+  } else statusLine.textContent += '\n本页没有 JSON 文件。';
+  for (const [label, target] of [['上一页',page-1],['下一页',listing.more && page+1]]) {
+    if (!target) continue;
+    const b = document.createElement('button'); b.textContent = label;
+    b.onclick = () => run(() => choose(target)); options.append(b);
+  }
+}
+async function proceed() {
+  if (done) return;
+  if (request.op === 'choose') return choose();
+  if (request.op === 'save' && request.ownerId && request.ownerId !== account.id)
+    return finish({error:'当前 GitHub 账号与合集作者不同，请在「我的发布」中切换账号。'});
+  const text = { account:'连接此酒馆并返回账号名称', logout:'断开浏览器中的 GitHub 连接',
+    read:'将 ' + request.file + ' 的云端版本发送到此酒馆',
+    save:(request.id ? '更新 ' + request.file : '创建未列出的 Gist') + '\n「' + request.name + '」 · ' + count + ' 条剧场' +
+      (request.public ? '\n该合集公开可见。' : '\n拥有链接的人都能阅读。') };
+  title({account:'确认连接', logout:'断开 GitHub 连接', read:'核对云端版本', save:request.id ? '推送更新' : '发布合集'}[request.op]);
+  statusLine.textContent = (request.op === 'logout' ? '' : '@' + account.login + ' · ') + text[request.op];
+  const key = JSON.stringify(['stage-write', source, account.id, request.id, request.file]);
+  const update = request.op === 'save' && request.id && !request.review;
+  const remember = document.createElement('input');
+  remember.type = 'checkbox';
+  if (request.op === 'save') {
+    if (request.characterSummary) statusLine.textContent += '\n' + request.characterSummary;
+    if (request.characterRemoval) statusLine.textContent += '\n本次会移除部分云端角色或生日数据。';
+    if (request.removed) statusLine.textContent += '\n本次会移除 ' + request.removed + ' 条。读者已导入的副本仍会保留。';
+    const label = document.createElement('label');
+    label.append(remember, ' 信任此酒馆 24 小时，允许同一合集直接推送。仅在私人设备上勾选。');
+    options.replaceChildren(label);
+  }
+  let until = 0;
+  const submit = async () => {
+    go.hidden = true; cancel.hidden = true;
+    options.replaceChildren();
+    statusLine.textContent = '正在处理，请稍候…';
+    if (request.op === 'save' && !request.payload) {
+      request.payload = await new Promise(resolve => {
+        receive = resolve;
+        socket.send(JSON.stringify({type:'upload'}));
+      });
+    }
+    const data = await api({...request, ownerId:account.id});
+    if (request.op === 'logout') {
+      try {
+        for (const k of Object.keys(localStorage)) if (k.startsWith('["stage-write",')) localStorage.removeItem(k);
+      } catch {}
+    }
+    if (request.op === 'save') {
+      try {
+        const next = JSON.stringify(['stage-write', source, account.id, data.id, data.file]);
+        if (remember.checked || until > Date.now()) localStorage.setItem(next, JSON.stringify({revision:data.revision, until:until || Date.now()+86400000}));
+        else localStorage.removeItem(next);
+      } catch {}
+    }
+    finish({data});
+  };
+  cancel.hidden = false;
+  if (update) {
+    try {
+      const grant = JSON.parse(localStorage.getItem(key));
+      if (grant?.revision === request.revision && request.revision && grant.until > Date.now()) {
+        until = grant.until;
+        return submit();
+      }
+    } catch {}
+  }
+  button(request.op === 'save' ? '确认发布' : '确认', submit);
+}
+if (location.search || !pair || !site) {
+  const reason = new URLSearchParams(location.search).get('error');
+  if (location.search === '?connected') title('已连接 GitHub', 'ok');
+  else title(reason === 'denied' ? '已取消授权' : '连接未完成', reason === 'denied' ? '' : 'error');
+  statusLine.textContent = location.search === '?connected' ? '此页将自动关闭，请返回发布窗口。' :
+    loginErrors.get(reason) || '请在小剧场的「我的发布」里重新连接。';
+  cancel.textContent = '关闭';
+  if (location.search === '?connected' || loginErrors.has(reason)) {
+    try {
+      const channel = new BroadcastChannel('mini-stage-login');
+      channel.postMessage(location.search === '?connected' ? 'connected' : reason);
+      channel.close();
+    } catch {}
+    if (location.search === '?connected') setTimeout(() => window.close(), 300);
+  }
+} else {
+  source = decodeURIComponent(site);
+  document.querySelector('#site').textContent = source;
+  socket = new WebSocket(location.origin.replace(/^http/, 'ws') + '/pair', 'popup-' + pair + '-' + site);
+  deadline = setTimeout(() => finish({error:'未收到酒馆请求，请关闭后重新连接。'}), 30000);
+  socket.onclose = () => finish({error:'与酒馆的连接已断开，请关闭后重新连接。若已提交，请先核对云端记录。'});
+  socket.onmessage = event => {
+    if (done) return;
+    let msg;
+    try { msg = JSON.parse(event.data); } catch {}
+    if (receive && msg?.type === 'payload' && msg.payload?.prompts?.length === count) {
+      receive(msg.payload); receive = null; return;
+    }
+    if (request || msg?.type !== 'request' || msg.request?.payload) return finish({error:'发布请求异常'});
+    clearTimeout(deadline);
+    request = msg.request; count = msg.count;
+    if (!['save','choose','account','read','logout'].includes(request?.op)) return finish({error:'操作无效'});
+    run(async () => {
+      if (request.op === 'logout') account = {login:'GitHub'};
+      else account = await api({op:'account'});
+      await proceed();
+    });
+  };
+}
