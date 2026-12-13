@@ -3,9 +3,9 @@
 
 (function () {
   "use strict";
-const SCRIPT_BUILD_ID = "84e0b211438ce6807a193b83a779c6f37f39402f4c4737918959103706550e4a";
+const SCRIPT_BUILD_ID = "3436dbf256ebb9db1775d8d771d0c86e025de48eb7e9724f94a4dae2d62961a4";
 
-const STAGE_RELEASE = {"serial":1797152651991,"version":"3.9.3","notice":"- 新增本地启动功能，首次安装后即可从酒馆本地加载，降低对外部网络的依赖。\n- 新增后台自动更新功能，支持自动下载新版本及手动检查更新。\n- 优化脚本下载机制，支持备用线路及更新失败时自动回退。\n- 优化更新通知机制，支持离线查看当前版本日志。\n\n**升级说明**\n\n原有用户可根据弹窗提示一键升级至本地启动模式，无需重新导入脚本。","noticeId":"5e89c51f1d2b6fc3cbddc1883d4bca7ed5add9a88f99c6a959aca9c513a078f0"};
+const STAGE_RELEASE = {"serial":1797155020121,"version":"3.9.3","notice":"- 新增本地启动功能，首次安装后即可从酒馆本地加载，降低对外部网络的依赖。\n- 新增后台自动更新功能，支持自动下载新版本及手动检查更新。\n- 优化脚本下载机制，支持备用线路及更新失败时自动回退。\n- 优化更新通知机制，支持离线查看当前版本日志。\n\n**升级说明**\n\n原有用户可根据弹窗提示一键升级至本地启动模式，无需重新导入脚本。","noticeId":"5e89c51f1d2b6fc3cbddc1883d4bca7ed5add9a88f99c6a959aca9c513a078f0"};
 const STAGE_SCRIPT_IMPORT = "function miniStagePackages() {\n  const roots = [\"https://sanjs333.github.io/stage/\", \"https://cdn.jsdelivr.net/gh/Sanjs333/stage@main/\"];\n  const key = \"miniStage_installed\";\n  const file = slot => \"mini-stage-app-\" + slot + \".json\";\n  const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, \"0\")).join(\"\");\n\n  async function digest(text) {\n    const bytes = new TextEncoder().encode(text);\n    if (globalThis.crypto?.subtle) return hex(new Uint8Array(await crypto.subtle.digest(\"SHA-256\", bytes)));\n    const state = new Uint32Array(8), k = new Uint32Array(64);\n    for (let p = 2, i = 0; i < 64; p++) {\n      let prime = true;\n      for (let j = 2; j * j <= p; j++) if (p % j === 0) prime = false;\n      if (!prime) continue;\n      if (i < 8) state[i] = Math.sqrt(p) * 0x100000000;\n      k[i++] = Math.cbrt(p) * 0x100000000;\n    }\n    const padded = new Uint8Array(Math.ceil((bytes.length + 9) / 64) * 64);\n    padded.set(bytes);\n    padded[bytes.length] = 128;\n    const view = new DataView(padded.buffer);\n    view.setUint32(padded.length - 4, bytes.length * 8);\n    const w = new Uint32Array(64);\n    const rot = (x, n) => (x >>> n) | (x << (32 - n));\n    for (let offset = 0; offset < padded.length; offset += 64) {\n      for (let i = 0; i < 16; i++) w[i] = view.getUint32(offset + i * 4);\n      for (let i = 16; i < 64; i++) {\n        const x = w[i - 15], y = w[i - 2];\n        w[i] = w[i - 16] + (rot(x, 7) ^ rot(x, 18) ^ (x >>> 3)) + w[i - 7] + (rot(y, 17) ^ rot(y, 19) ^ (y >>> 10));\n      }\n      let [a,b,c,d,e,f,g,h] = state;\n      for (let i = 0; i < 64; i++) {\n        const t = h + (rot(e, 6) ^ rot(e, 11) ^ rot(e, 25)) + ((e & f) ^ (~e & g)) + k[i] + w[i];\n        const u = (rot(a, 2) ^ rot(a, 13) ^ rot(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));\n        h = g; g = f; f = e; e = (d + t) | 0; d = c; c = b; b = a; a = (t + u) | 0;\n      }\n      [a,b,c,d,e,f,g,h].forEach((v,i) => state[i] += v);\n    }\n    return Array.from(state, x => x.toString(16).padStart(8, \"0\")).join(\"\");\n  }\n\n  function runtime() {\n    for (const host of [window.parent, window]) {\n      const st = host.SillyTavern || globalThis.SillyTavern;\n      for (const api of [st?.getContext?.(), st]) {\n        if (api?.extensionSettings && api.getRequestHeaders && api.saveSettingsDebounced) {\n          return { host, api, settings: api.extensionSettings };\n        }\n      }\n    }\n    throw Error(\"尚未连接酒馆，请稍后刷新\");\n  }\n  async function request(url, body) {\n    const { host, api } = runtime();\n    const remote = url.startsWith(\"https://\");\n    const controller = new AbortController();\n    const timer = setTimeout(() => controller.abort(), remote ? 12000 : 20000);\n    try {\n      const response = await host.fetch(url, {\n        signal: controller.signal, cache: \"no-store\", credentials: remote ? \"omit\" : \"same-origin\",\n        redirect: \"error\", referrerPolicy: \"no-referrer\",\n        ...(body && { method: \"POST\", headers: api.getRequestHeaders(), body: JSON.stringify(body) }),\n      });\n      if (!response.ok) throw Error(\"HTTP \" + response.status);\n      return await response.text();\n    } finally { clearTimeout(timer); }\n  }\n  async function saveFile(name, value) {\n    const json = JSON.stringify(value);\n    const bytes = new TextEncoder().encode(json);\n    const chunks = [];\n    for (let i = 0; i < bytes.length; i += 8192) chunks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));\n    await request(\"/api/files/upload\", { name, data: btoa(chunks.join(\"\")) });\n    if (await request(\"/user/files/\" + name) !== json) throw Error(\"酒馆文件写入校验失败\");\n  }\n\n  function valid(info) {\n    return Number.isSafeInteger(info?.serial) && info.serial > 0 && /^\\d+(?:\\.\\d+)*$/.test(info.version) && /^[a-f0-9]{64}$/.test(info.build);\n  }\n  async function verify(source, expected) {\n    const line = /^const SCRIPT_BUILD_ID = \"([a-f0-9]{64})\";\\n/m;\n    const build = source.match(line)?.[1];\n    const release = JSON.parse(source.match(/^const STAGE_RELEASE = (.+);$/m)?.[1] || \"null\");\n    const info = { ...release, build };\n    if (!valid(info) || (expected && (build !== expected.build || info.serial !== expected.serial || info.version !== expected.version)) ||\n        !source.startsWith(\"// Auto-generated from src/parts\") || !source.endsWith(\"\\n})();\\n\") ||\n        await digest(source.replace(line, \"\")) !== build) throw Error(\"小剧场构建校验失败\");\n    return { ...info, source };\n  }\n  async function fromSites(read) {\n    for (const root of roots) {\n      try { return await read(root); }\n      catch { continue; }\n    }\n    throw Error(\"两条线路都未取得可用版本，请稍后重试\");\n  }\n  function latest() {\n    return fromSites(async root => {\n      const info = JSON.parse(await request(root + \"src/parts/stage-release.json?t=\" + Date.now()));\n      if (!valid(info)) throw Error(\"版本清单无效\");\n      return info;\n    });\n  }\n  function download(expected, minimum = 0) {\n    return fromSites(async root => {\n      const source = await request(root + \"stage.js?t=\" + Date.now());\n      const pkg = await verify(source.replace(/\\r\\n/g, \"\\n\"), expected);\n      if (pkg.serial < minimum) throw Error(\"线路上的脚本版本过旧\");\n      return pkg;\n    });\n  }\n  function state() { return runtime().settings[key] || {}; }\n  async function persist(api) {\n    const event = (api.eventTypes || api.event_types)?.SETTINGS_UPDATED;\n    const events = api.eventSource;\n    if (!event || !events?.on || !events?.removeListener) return api.saveSettingsDebounced();\n    let timer, done;\n    const saved = new Promise((resolve, reject) => {\n      done = resolve;\n      timer = setTimeout(() => reject(Error(\"酒馆未确认保存设置，请稍后重试\")), 20000);\n      events.on(event, done);\n    });\n    try {\n      api.saveSettingsDebounced();\n      await saved;\n    } finally {\n      clearTimeout(timer);\n      events.removeListener(event, done);\n    }\n  }\n  async function local(info) {\n    if (!valid(info) || ![0, 1].includes(info.slot)) throw Error(\"无本地副本\");\n    const record = JSON.parse(await request(\"/user/files/\" + file(info.slot)));\n    return verify(record.source, info);\n  }\n  async function install(pkg, runningBuild) {\n    const { host, api, settings } = runtime();\n    const commit = async () => {\n      const { current, previous } = state();\n      if (current && (current.serial > pkg.serial || (current.serial === pkg.serial && current.build !== pkg.build))) {\n        throw Error(\"已保存更新的版本，未覆盖\");\n      }\n      const keep = previous && previous.build === runningBuild ? previous : current;\n      const slot = keep?.slot === 0 ? 1 : 0;\n      await saveFile(file(slot), { source: pkg.source });\n      if (state().current?.build !== current?.build) throw Error(\"另一个页面正在更新，请刷新\");\n      const { serial, build, version } = pkg;\n      const before = settings[key];\n      settings[key] = { current: { serial, build, version, slot }, previous: keep };\n      try { await persist(api); }\n      catch (error) {\n        if (settings[key]?.current?.build === build) settings[key] = before;\n        throw error;\n      }\n      return pkg;\n    };\n    return host.navigator?.locks ? host.navigator.locks.request(\"mini-stage:install\", commit) : commit();\n  }\n  return { runtime, saveFile, state, local, latest, download, install, digest };\n}\n\nasync function startMiniStage() {\n  const packages = miniStagePackages();\n  for (let i = 0; i < 40; i++) {\n    try { packages.runtime(); break; }\n    catch { await new Promise(resolve => setTimeout(resolve, 250)); }\n  }\n  const { current, previous } = packages.state();\n  let app;\n  for (const info of [current, previous]) {\n    if (!info) continue;\n    try { app = await packages.local(info); break; }\n    catch { continue; }\n  }\n  if (!app) app = await packages.install(await packages.download(null, current?.serial));\n  globalThis.__miniStageLocalBuild = app.build;\n  const url = URL.createObjectURL(new Blob([app.source], { type: \"text/javascript\" }));\n  try { await import(url); }\n  finally { URL.revokeObjectURL(url); }\n}\n\nstartMiniStage().catch(() => {\n  const message = \"小剧场启动失败，请检查网络和酒馆文件权限后刷新重试。\";\n  if (globalThis.toastr?.error) toastr.error(message);\n  else window.parent.alert(message);\n});";
 function miniStagePackages() {
   const roots = ["https://sanjs333.github.io/stage/", "https://cdn.jsdelivr.net/gh/Sanjs333/stage@main/"];
@@ -18817,6 +18817,7 @@ async function offerStageMigration() {
 }
 
 let stageUpdateTask = null;
+let stageManualUpdateBusy = false;
 let stagePendingRelease = null;
 let stagePromptedNotice = "";
 
@@ -18849,6 +18850,39 @@ function checkStageUpdate() {
   return stageUpdateTask;
 }
 
+async function reloadStageAfterSave() {
+  await saveBeforeStageRestart();
+  if (!_msShuttingDown) (stageStorageHost() || window).location.reload();
+}
+
+async function checkStageUpdateManually(setStatus) {
+  if (stageManualUpdateBusy) return;
+  stageManualUpdateBusy = true;
+  try {
+    const online = await checkStageUpdate();
+    if (_msShuttingDown) return;
+    if (isStageLocal() && stagePendingRelease?.build === online.build) {
+      const message = "新版已下载，更新中…";
+      setStatus(message);
+      toast("info", message, 1500);
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      if (_msShuttingDown) return;
+      try {
+        await reloadStageAfterSave();
+      } catch (e) {
+        setStatus("新版已下载，保存后请刷新网页");
+        toast("warning", e.message, 6000);
+      }
+      return;
+    }
+    const newer = online.serial > STAGE_RELEASE.serial && compareStageScriptVersions(online.version, SCRIPT_VERSION) >= 0;
+    const message = newer ? "发现新版，请升级到本地启动器或刷新旧入口"
+      : online.build === SCRIPT_BUILD_ID ? "与本次查询到的版本一致" : "线路返回了较旧的版本，已保留当前版本";
+    setStatus(message);
+    toast("info", message, 4000);
+  } finally { stageManualUpdateBusy = false; }
+}
+
 // 剧场收起时使用酒馆自己的对话框，旧版酒馆等面板打开再提示。
 function stageUpdatePopup() {
   const panel = panelVisible && $("#" + PANEL_ID)[0];
@@ -18868,7 +18902,7 @@ function stageUpdatePopup() {
 }
 
 async function askStageRefresh(release) {
-  if (stageDialogBusy) return;
+  if (stageDialogBusy || stageManualUpdateBusy) return;
   const popup = stageUpdatePopup();
   if (!popup) return;
   stageDialogBusy = true;
@@ -18882,10 +18916,7 @@ async function askStageRefresh(release) {
         { text: "刷新", cls: "primary", primary: true, value: true },
       ],
     });
-    if (reload) {
-      await saveBeforeStageRestart();
-      (stageStorageHost() || window).location.reload();
-    }
+    if (reload) await reloadStageAfterSave();
   } catch (e) { toast("warning", e.message, 6000); }
   finally { stageDialogBusy = false; }
 }
@@ -18933,13 +18964,11 @@ function startStageUpdates() {
   }
   async function tick() {
     if (_msShuttingDown) return;
-    if (data.settings.stageAutoUpdate !== false) {
-      try {
-        await checkStageUpdate();
-        if (stagePendingRelease?.noticeId) await checkAndShowChangelog();
-      } catch (error) {
-        if (!_msShuttingDown) console.info("[小剧场] 暂时无法更新，继续使用当前版本", error);
-      }
+    try {
+      await checkStageUpdate();
+      if (stagePendingRelease?.noticeId) await checkAndShowChangelog();
+    } catch (error) {
+      if (!_msShuttingDown) console.info("[小剧场] 暂时无法更新，继续使用当前版本", error);
     }
     if (!_msShuttingDown) setTimeout(tick, 6 * 3600000);
   }
@@ -19994,13 +20023,7 @@ function renderSettingsAbout() {
   });
 
   html += _msSetHead("更新");
-  if (isStageLocal()) {
-    html += _msSetRow({
-      icon: "fa-cloud-arrow-down", title: "自动更新", sw: "ms-stage-auto-update",
-      on: data.settings.stageAutoUpdate !== false,
-      desc: "优先使用酒馆里的副本，后台下载新版，下次启动时生效",
-    });
-  } else if (findStageImport()) {
+  if (findStageImport()) {
     html += _msSetRow({
       act: "install-local", icon: "fa-download", title: "一键升级到本地启动",
       desc: "备份并替换当前加载代码，以后可以从酒馆直接启动",
@@ -20011,7 +20034,7 @@ function renderSettingsAbout() {
     id: "ms-update-script",
     icon: "fa-arrows-rotate",
     title: "检查脚本更新",
-    desc: isStageLocal() ? "检查并下载新版" : "检查线上是否有新版本",
+    desc: isStageLocal() ? "下载新版后自动刷新网页" : "检查线上是否有新版本",
   });
   html += _msSetRow({
     act: "copy-script-import",
@@ -20059,10 +20082,6 @@ function renderSettingsAbout() {
   });
   $body.on("click.ms", "[data-set-act='copy-script-import']", copyStageScriptImport);
   $body.on("click.ms", "[data-set-act='install-local']", offerStageMigration);
-  $body.on("change.ms", "#ms-stage-auto-update", function () {
-    data.settings.stageAutoUpdate = this.checked;
-    saveData();
-  });
   $body.on("click.ms", "[data-set-act='check-update']", async function () {
     const $row = $(this);
     const $title = $row.find(".ms-set-title");
@@ -20071,15 +20090,7 @@ function renderSettingsAbout() {
     $row.data("ms-busy", true);
     $title.html('<i class="fa-solid fa-spinner fa-spin" style="margin-right:6px;"></i>正在检查脚本更新...');
     try {
-      const online = await checkStageUpdate();
-      const ready = isStageLocal() && stagePendingRelease;
-      const newer = online.serial > STAGE_RELEASE.serial && compareStageScriptVersions(online.version, SCRIPT_VERSION) >= 0;
-      const message = ready ? "新版已下载，刷新后生效"
-        : newer ? "发现新版，请升级到本地启动器或刷新旧入口"
-        : online.build === SCRIPT_BUILD_ID ? "与本次查询到的版本一致" : "线路返回了较旧的版本，已保留当前版本";
-      $desc.text(message);
-      if (ready?.noticeId && ready.noticeId !== data.settings.lastStageNotice) await askStageRefresh(ready);
-      else toast("info", message, 4000);
+      await checkStageUpdateManually(message => $desc.text(message));
     } catch (e) {
       if (_msShuttingDown) return;
       const message = e.name === "AbortError" ? "请求超时，请重试" : e.message;

@@ -149,6 +149,26 @@ test("同版本新构建静默下载，拒绝旧清单及与清单不符的下�
   assert.equal(ctx.started, bundle);
 });
 
+test("手动检查更新下载成功后自动刷新，存档失败时停留当前页", async () => {
+  const first = fixture();
+  await first.ctx.startMiniStage();
+  first.ctx.remote = release(1, "手动更新日志");
+  const status = [];
+  await first.ctx.checkStageUpdateManually(message => status.push(message));
+  assert.equal(first.ctx.reloaded, true);
+  assert.deepEqual(status, ["新版已下载，更新中…"]);
+  assert.equal(first.dialogs.length, 0);
+
+  const second = fixture();
+  await second.ctx.startMiniStage();
+  second.ctx.remote = release(1, "手动更新日志");
+  second.ctx.flushSave = async () => false;
+  const failedStatus = [];
+  await second.ctx.checkStageUpdateManually(message => failedStatus.push(message));
+  assert.ok(!second.ctx.reloaded);
+  assert.deepEqual(failedStatus, ["新版已下载，更新中…", "新版已下载，保存后请刷新网页"]);
+});
+
 test("有通知才提示刷新，取消不重复提醒，实际切换后通知只展示一次", async () => {
   const {ctx,dialogs,visits} = fixture();
   await ctx.startMiniStage();
@@ -186,10 +206,10 @@ test("有通知才提示刷新，取消不重复提醒，实际切换后通知�
   assert.equal(visits.length, 0);
 });
 
-test("后台开关和酒馆弹窗在面板关闭时仍生效，确认保存前不提示刷新", async () => {
-  const {ctx, api, visits, dialogs} = fixture();
+test("旧版关闭过自动更新也会后台下载同版本小修，有新日志时等保存完成再提示刷新", async () => {
+  const {ctx, api, packages, dialogs} = fixture();
   await ctx.startMiniStage();
-  ctx.remote = release(1, "有新功能");
+  ctx.remote = release(1);
   ctx.panelVisible = false;
   const timers = [];
   ctx.setTimeout = (fn, ms) => { timers.push({fn, ms}); };
@@ -197,11 +217,12 @@ test("后台开关和酒馆弹窗在面板关闭时仍生效，确认保存前�
   api.POPUP_RESULT = {AFFIRMATIVE: 1, NEGATIVE: 0};
   api.callGenericPopup = (html, type, _, opts) => { dialogs.push({html, type, opts}); return 0; };
   ctx.data.settings.stageAutoUpdate = false;
-  visits.length = 0;
   ctx.startStageUpdates();
   await timers.find(t => t.ms === 5000).fn();
-  assert.equal(visits.length, 0);
-  ctx.data.settings.stageAutoUpdate = true;
+  assert.equal(packages.state().current.build, ctx.remote.info.build);
+  assert.equal(dialogs.length, 0);
+  assert.ok(!ctx.reloaded);
+  ctx.remote = release(2, "有新功能");
   let waiting;
   const pendingSave = new Promise(resolve => { waiting = resolve; });
   api.saveSettingsDebounced = waiting;

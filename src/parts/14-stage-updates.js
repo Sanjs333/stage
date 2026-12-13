@@ -90,6 +90,7 @@ async function offerStageMigration() {
 }
 
 let stageUpdateTask = null;
+let stageManualUpdateBusy = false;
 let stagePendingRelease = null;
 let stagePromptedNotice = "";
 
@@ -122,6 +123,39 @@ function checkStageUpdate() {
   return stageUpdateTask;
 }
 
+async function reloadStageAfterSave() {
+  await saveBeforeStageRestart();
+  if (!_msShuttingDown) (stageStorageHost() || window).location.reload();
+}
+
+async function checkStageUpdateManually(setStatus) {
+  if (stageManualUpdateBusy) return;
+  stageManualUpdateBusy = true;
+  try {
+    const online = await checkStageUpdate();
+    if (_msShuttingDown) return;
+    if (isStageLocal() && stagePendingRelease?.build === online.build) {
+      const message = "新版已下载，更新中…";
+      setStatus(message);
+      toast("info", message, 1500);
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      if (_msShuttingDown) return;
+      try {
+        await reloadStageAfterSave();
+      } catch (e) {
+        setStatus("新版已下载，保存后请刷新网页");
+        toast("warning", e.message, 6000);
+      }
+      return;
+    }
+    const newer = online.serial > STAGE_RELEASE.serial && compareStageScriptVersions(online.version, SCRIPT_VERSION) >= 0;
+    const message = newer ? "发现新版，请升级到本地启动器或刷新旧入口"
+      : online.build === SCRIPT_BUILD_ID ? "与本次查询到的版本一致" : "线路返回了较旧的版本，已保留当前版本";
+    setStatus(message);
+    toast("info", message, 4000);
+  } finally { stageManualUpdateBusy = false; }
+}
+
 // 剧场收起时使用酒馆自己的对话框，旧版酒馆等面板打开再提示。
 function stageUpdatePopup() {
   const panel = panelVisible && $("#" + PANEL_ID)[0];
@@ -141,7 +175,7 @@ function stageUpdatePopup() {
 }
 
 async function askStageRefresh(release) {
-  if (stageDialogBusy) return;
+  if (stageDialogBusy || stageManualUpdateBusy) return;
   const popup = stageUpdatePopup();
   if (!popup) return;
   stageDialogBusy = true;
@@ -155,10 +189,7 @@ async function askStageRefresh(release) {
         { text: "刷新", cls: "primary", primary: true, value: true },
       ],
     });
-    if (reload) {
-      await saveBeforeStageRestart();
-      (stageStorageHost() || window).location.reload();
-    }
+    if (reload) await reloadStageAfterSave();
   } catch (e) { toast("warning", e.message, 6000); }
   finally { stageDialogBusy = false; }
 }
@@ -206,13 +237,11 @@ function startStageUpdates() {
   }
   async function tick() {
     if (_msShuttingDown) return;
-    if (data.settings.stageAutoUpdate !== false) {
-      try {
-        await checkStageUpdate();
-        if (stagePendingRelease?.noticeId) await checkAndShowChangelog();
-      } catch (error) {
-        if (!_msShuttingDown) console.info("[小剧场] 暂时无法更新，继续使用当前版本", error);
-      }
+    try {
+      await checkStageUpdate();
+      if (stagePendingRelease?.noticeId) await checkAndShowChangelog();
+    } catch (error) {
+      if (!_msShuttingDown) console.info("[小剧场] 暂时无法更新，继续使用当前版本", error);
     }
     if (!_msShuttingDown) setTimeout(tick, 6 * 3600000);
   }

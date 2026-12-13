@@ -1046,13 +1046,7 @@ function renderSettingsAbout() {
   });
 
   html += _msSetHead("更新");
-  if (isStageLocal()) {
-    html += _msSetRow({
-      icon: "fa-cloud-arrow-down", title: "自动更新", sw: "ms-stage-auto-update",
-      on: data.settings.stageAutoUpdate !== false,
-      desc: "优先使用酒馆里的副本，后台下载新版，下次启动时生效",
-    });
-  } else if (findStageImport()) {
+  if (findStageImport()) {
     html += _msSetRow({
       act: "install-local", icon: "fa-download", title: "一键升级到本地启动",
       desc: "备份并替换当前加载代码，以后可以从酒馆直接启动",
@@ -1063,7 +1057,7 @@ function renderSettingsAbout() {
     id: "ms-update-script",
     icon: "fa-arrows-rotate",
     title: "检查脚本更新",
-    desc: isStageLocal() ? "检查并下载新版" : "检查线上是否有新版本",
+    desc: isStageLocal() ? "下载新版后自动刷新网页" : "检查线上是否有新版本",
   });
   html += _msSetRow({
     act: "copy-script-import",
@@ -1111,10 +1105,6 @@ function renderSettingsAbout() {
   });
   $body.on("click.ms", "[data-set-act='copy-script-import']", copyStageScriptImport);
   $body.on("click.ms", "[data-set-act='install-local']", offerStageMigration);
-  $body.on("change.ms", "#ms-stage-auto-update", function () {
-    data.settings.stageAutoUpdate = this.checked;
-    saveData();
-  });
   $body.on("click.ms", "[data-set-act='check-update']", async function () {
     const $row = $(this);
     const $title = $row.find(".ms-set-title");
@@ -1123,15 +1113,7 @@ function renderSettingsAbout() {
     $row.data("ms-busy", true);
     $title.html('<i class="fa-solid fa-spinner fa-spin" style="margin-right:6px;"></i>正在检查脚本更新...');
     try {
-      const online = await checkStageUpdate();
-      const ready = isStageLocal() && stagePendingRelease;
-      const newer = online.serial > STAGE_RELEASE.serial && compareStageScriptVersions(online.version, SCRIPT_VERSION) >= 0;
-      const message = ready ? "新版已下载，刷新后生效"
-        : newer ? "发现新版，请升级到本地启动器或刷新旧入口"
-        : online.build === SCRIPT_BUILD_ID ? "与本次查询到的版本一致" : "线路返回了较旧的版本，已保留当前版本";
-      $desc.text(message);
-      if (ready?.noticeId && ready.noticeId !== data.settings.lastStageNotice) await askStageRefresh(ready);
-      else toast("info", message, 4000);
+      await checkStageUpdateManually(message => $desc.text(message));
     } catch (e) {
       if (_msShuttingDown) return;
       const message = e.name === "AbortError" ? "请求超时，请重试" : e.message;
