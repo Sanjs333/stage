@@ -40,7 +40,12 @@ const body =
 // Rebuilding unchanged inputs keeps the same release number and fingerprint.
 const input = sha(preamble + body + JSON.stringify(notice));
 const serial = previous?.input === input ? previous.serial : Math.max(Date.now(), (previous?.serial || 0) + 1);
-const release = { serial, version, notice, noticeId: notice ? sha(notice) : "" };
+// v3.9.3 首次发布时把标题也计入了已读标识。仅为这份正文沿用旧标识。
+const originalNoticeId = sha("**小剧场 v3.9.3 更新日志**\n\n" + notice);
+const noticeId = originalNoticeId === "5e89c51f1d2b6fc3cbddc1883d4bca7ed5add9a88f99c6a959aca9c513a078f0"
+  ? originalNoticeId
+  : notice ? sha(notice) : "";
+const release = { serial, version, notice, noticeId };
 const payload = "\nconst STAGE_RELEASE = " + JSON.stringify(release) + ";\n" + body;
 const buildId = sha(preamble + payload);
 const content = preamble + `const SCRIPT_BUILD_ID = "${buildId}";\n` + payload;

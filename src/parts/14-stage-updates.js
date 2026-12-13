@@ -71,8 +71,8 @@ async function offerStageMigration() {
   stageDialogBusy = true;
   try {
     const upgrade = await showModal({
-      title: "小剧场支持本地启动了",
-      body: '<div class="ms-modal-message">把小剧场保存到酒馆，以后打开就不用等外网了。新版会在后台下载。<br><br>升级会备份并替换当前这条脚本的加载代码，小剧场可能立即重启。暂不升级也可以继续使用。</div>',
+      title: "新增本地存储脚本",
+      body: '<div class="ms-modal-message">新版支持脚本保存到酒馆，避免对外网的依赖。</div>',
       buttons: [
         { text: "暂不升级", value: false },
         { text: "一键升级", value: true, cls: "primary", primary: true },
@@ -83,7 +83,7 @@ async function offerStageMigration() {
     if (!upgrade) return;
     toast("info", "正在准备本地版本，请稍候…", 4000);
     await migrateStageImport(target);
-    toast("success", "已换成本地启动器，下次启动时生效。", 5000);
+    toast("success", "已换成本地启动器，刷新网页生效。", 5000);
   } catch (e) {
     if (!_msShuttingDown) toast("error", "升级未完成，请在「关于与更新」重试。" + e.message, 8000);
   } finally { stageDialogBusy = false; }
