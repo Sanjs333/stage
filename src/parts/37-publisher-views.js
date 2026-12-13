@@ -70,7 +70,8 @@ function publishSelectedGroup(groupId, name, prompts, options) {
   const whole = prompts.length === getPromptsInGroup(groupId).length;
   const known = getPublishedCollections().filter(item => item.auto && item.groups.includes(groupId));
   if (whole && known.length === 1) return navigateTo({name:'publisher-detail', key:known[0].key});
-  navigateTo({name:'publisher-new', draft:{...publisherDraft(), ...options, name,
+  rememberPublisherOptions(options);
+  navigateTo({name:'publisher-new', draft:{...publisherDraft(), name,
     groups:whole ? [groupId] : [], ids:whole ? [] : prompts.map(p=>p.id)}});
 }
 function renderPublisherNew(view) {
@@ -111,8 +112,9 @@ function publisherPick(view, selected, gid, whole) {
   $p.find('#ms-pub-scope').text(!d.auto ? '只保留当前选择，新增剧场需手动勾选。' : groups.size ?
     '跟随分组 · ' + d.groups.map(id=>getGroup(id)?.name || '已删除').join('、') + '。新增剧场需手动推送。' :
     '勾选整个分组后，新增剧场会自动加入合集，仍需手动推送。');
-  $p.find('#ms-pub-prefix').prop('disabled', !d.includeGroups);
-  $p.find('#ms-pub-cgroups').prop('disabled', !d.includeCharacter);
+  // Hide inactive choices without forgetting them when the parent is toggled back on.
+  $p.find('#ms-pub-prefix').prop('disabled', !d.includeGroups).prop('checked', d.includeGroups && d.prefixes);
+  $p.find('#ms-pub-cgroups').prop('disabled', !d.includeCharacter).prop('checked', d.includeCharacter && d.includeCharGroups);
   const hasCloud = !!d.snapshot?.characters?.hash;
   const $note = $p.find('#ms-pub-character-info').toggle(!!d.includeCharacter || hasCloud);
   if (d.includeCharacter || hasCloud) {
@@ -133,15 +135,11 @@ function bindPublisherForm($p, view, selected) {
     (view.edit?'保存修改':'保存草稿') + '</button>' + (publish?'<button class="ms-btn primary" id="ms-pub-send">发布合集</button>':'') + '</div>').show();
   $p.find('#ms-pub-name').on('input', function(){ d.name=this.value; view.typed=!!d.name; });
   $p.find('#ms-pub-auto').attr({'role':'switch', 'aria-describedby':'ms-pub-scope'});
-  $p.find('#ms-pub-auto,#ms-pub-groups,#ms-pub-tags,#ms-pub-prefix,#ms-pub-character,#ms-pub-cgroups').on('change', () => {
-    d.auto = $p.find('#ms-pub-auto').is(':checked');
-    d.includeGroups = $p.find('#ms-pub-groups').is(':checked');
-    d.includeTags = $p.find('#ms-pub-tags').is(':checked');
-    d.includeCharacter = $p.find('#ms-pub-character').is(':checked');
-    d.includeCharGroups = d.includeCharacter && $p.find('#ms-pub-cgroups').is(':checked');
-    $p.find('#ms-pub-cgroups').prop('checked',d.includeCharGroups);
-    d.prefixes = d.includeGroups && $p.find('#ms-pub-prefix').is(':checked');
-    $p.find('#ms-pub-prefix').prop('checked',d.prefixes);
+  const fields = {auto:'auto', groups:'includeGroups', tags:'includeTags', prefix:'prefixes',
+    character:'includeCharacter', cgroups:'includeCharGroups'};
+  for (const [id, key] of Object.entries(fields)) $p.find('#ms-pub-'+id).on('change', function(){
+    d[key] = this.checked;
+    if (key !== 'auto') rememberPublisherOptions({[key]:this.checked});
     publisherPick(view,selected);
   });
   publisherPick(view,selected);

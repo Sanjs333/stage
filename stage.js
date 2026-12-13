@@ -3,9 +3,9 @@
 
 (function () {
   "use strict";
-const SCRIPT_BUILD_ID = "1fb3c2f995ad98473ddfc15fe79192b391e198fbe5bfaca48eb05152087b9e9b";
+const SCRIPT_BUILD_ID = "aeb13d2828af1fc23c29c6a9116ceecc77cc1c01b26b9f5fa806bd93ae5faa78";
 
-const STAGE_RELEASE = {"serial":1797181101885,"version":"3.9.4","notice":"**新增「我的发布」**\n\n创作者现可直接在小剧场内创建、管理及更新订阅合集，无需手动上传文件。\n\n- 支持连接 GitHub 账号，一键发布订阅合集。\n- 支持自由选择发布内容、保存草稿及管理多个合集。\n- 支持自动收录所选分组中的新增剧场。\n- 支持查看待推送变更及历史发布记录。\n- 支持关联已有 GitHub Gist 订阅，保留原链接。确认后自动保存关联，无需推送。\n- 支持一键复制订阅链接，方便分享。\n\n**角色专属订阅**\n\n角色卡作者可为单个角色或同一 IP 下的多个角色创建专属剧场合集。发布时可选择同步角色生日、专属祝福和生日海报。角色生日当天，读者可在小剧场内解锁祝福与海报。\n\n**功能入口** 设置 → 创作与订阅 → 我的发布，或底栏 → 订阅 → 我的发布。\n\n**使用说明** 仅创作者发布或关联合集时需授权 GitHub，读者可直接通过链接订阅。所有更新均由创作者手动推送。","noticeId":"3f3a98e82037341fca02b751a76012ee8b9aba9b88ba8f643eeb82cca233d514"};
+const STAGE_RELEASE = {"serial":1797182457789,"version":"3.9.4","notice":"**新增「我的发布」**\n\n创作者现可直接在小剧场内创建、管理及更新订阅合集，无需手动上传文件。\n\n- 支持连接 GitHub 账号，一键发布订阅合集。\n- 支持自由选择发布内容、保存草稿及管理多个合集。\n- 支持自动收录所选分组中的新增剧场。\n- 支持查看待推送变更及历史发布记录。\n- 支持关联已有 GitHub Gist 订阅，保留原链接。确认后自动保存关联，无需推送。\n- 支持一键复制订阅链接，方便分享。\n\n**角色专属订阅**\n\n角色卡作者可为单个角色或同一 IP 下的多个角色创建专属剧场合集。发布时可选择同步角色生日、专属祝福和生日海报。角色生日当天，读者可在小剧场内解锁祝福与海报。\n\n**功能入口** 设置 → 创作与订阅 → 我的发布，或底栏 → 订阅 → 我的发布。\n\n**使用说明** 仅创作者发布或关联合集时需授权 GitHub，读者可直接通过链接订阅。所有更新均由创作者手动推送。","noticeId":"3f3a98e82037341fca02b751a76012ee8b9aba9b88ba8f643eeb82cca233d514"};
 const STAGE_SCRIPT_IMPORT = "function miniStagePackages() {\n  const roots = [\"https://sanjs333.github.io/stage/\", \"https://cdn.jsdelivr.net/gh/Sanjs333/stage@main/\"];\n  const key = \"miniStage_installed\";\n  const file = slot => \"mini-stage-app-\" + slot + \".json\";\n  const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, \"0\")).join(\"\");\n\n  async function digest(text) {\n    const bytes = new TextEncoder().encode(text);\n    if (globalThis.crypto?.subtle) return hex(new Uint8Array(await crypto.subtle.digest(\"SHA-256\", bytes)));\n    const state = new Uint32Array(8), k = new Uint32Array(64);\n    for (let p = 2, i = 0; i < 64; p++) {\n      let prime = true;\n      for (let j = 2; j * j <= p; j++) if (p % j === 0) prime = false;\n      if (!prime) continue;\n      if (i < 8) state[i] = Math.sqrt(p) * 0x100000000;\n      k[i++] = Math.cbrt(p) * 0x100000000;\n    }\n    const padded = new Uint8Array(Math.ceil((bytes.length + 9) / 64) * 64);\n    padded.set(bytes);\n    padded[bytes.length] = 128;\n    const view = new DataView(padded.buffer);\n    view.setUint32(padded.length - 4, bytes.length * 8);\n    const w = new Uint32Array(64);\n    const rot = (x, n) => (x >>> n) | (x << (32 - n));\n    for (let offset = 0; offset < padded.length; offset += 64) {\n      for (let i = 0; i < 16; i++) w[i] = view.getUint32(offset + i * 4);\n      for (let i = 16; i < 64; i++) {\n        const x = w[i - 15], y = w[i - 2];\n        w[i] = w[i - 16] + (rot(x, 7) ^ rot(x, 18) ^ (x >>> 3)) + w[i - 7] + (rot(y, 17) ^ rot(y, 19) ^ (y >>> 10));\n      }\n      let [a,b,c,d,e,f,g,h] = state;\n      for (let i = 0; i < 64; i++) {\n        const t = h + (rot(e, 6) ^ rot(e, 11) ^ rot(e, 25)) + ((e & f) ^ (~e & g)) + k[i] + w[i];\n        const u = (rot(a, 2) ^ rot(a, 13) ^ rot(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));\n        h = g; g = f; f = e; e = (d + t) | 0; d = c; c = b; b = a; a = (t + u) | 0;\n      }\n      [a,b,c,d,e,f,g,h].forEach((v,i) => state[i] += v);\n    }\n    return Array.from(state, x => x.toString(16).padStart(8, \"0\")).join(\"\");\n  }\n\n  function runtime() {\n    for (const host of [window.parent, window]) {\n      const st = host.SillyTavern || globalThis.SillyTavern;\n      for (const api of [st?.getContext?.(), st]) {\n        if (api?.extensionSettings && api.getRequestHeaders && api.saveSettingsDebounced) {\n          return { host, api, settings: api.extensionSettings };\n        }\n      }\n    }\n    throw Error(\"尚未连接酒馆，请稍后刷新\");\n  }\n  async function request(url, body) {\n    const { host, api } = runtime();\n    const remote = url.startsWith(\"https://\");\n    const controller = new AbortController();\n    const timer = setTimeout(() => controller.abort(), remote ? 12000 : 20000);\n    try {\n      const response = await host.fetch(url, {\n        signal: controller.signal, cache: \"no-store\", credentials: remote ? \"omit\" : \"same-origin\",\n        redirect: \"error\", referrerPolicy: \"no-referrer\",\n        ...(body && { method: \"POST\", headers: api.getRequestHeaders(), body: JSON.stringify(body) }),\n      });\n      if (!response.ok) throw Error(\"HTTP \" + response.status);\n      return await response.text();\n    } finally { clearTimeout(timer); }\n  }\n  async function saveFile(name, value) {\n    const json = JSON.stringify(value);\n    const bytes = new TextEncoder().encode(json);\n    const chunks = [];\n    for (let i = 0; i < bytes.length; i += 8192) chunks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));\n    await request(\"/api/files/upload\", { name, data: btoa(chunks.join(\"\")) });\n    if (await request(\"/user/files/\" + name) !== json) throw Error(\"酒馆文件写入校验失败\");\n  }\n\n  function valid(info) {\n    return Number.isSafeInteger(info?.serial) && info.serial > 0 && /^\\d+(?:\\.\\d+)*$/.test(info.version) && /^[a-f0-9]{64}$/.test(info.build);\n  }\n  async function verify(source, expected) {\n    const line = /^const SCRIPT_BUILD_ID = \"([a-f0-9]{64})\";\\n/m;\n    const build = source.match(line)?.[1];\n    const release = JSON.parse(source.match(/^const STAGE_RELEASE = (.+);$/m)?.[1] || \"null\");\n    const info = { ...release, build };\n    if (!valid(info) || (expected && (build !== expected.build || info.serial !== expected.serial || info.version !== expected.version)) ||\n        !source.startsWith(\"// Auto-generated from src/parts\") || !source.endsWith(\"\\n})();\\n\") ||\n        await digest(source.replace(line, \"\")) !== build) throw Error(\"小剧场构建校验失败\");\n    return { ...info, source };\n  }\n  async function fromSites(read) {\n    for (const root of roots) {\n      try { return await read(root); }\n      catch { continue; }\n    }\n    throw Error(\"两条线路都未取得可用版本，请稍后重试\");\n  }\n  function latest() {\n    return fromSites(async root => {\n      const info = JSON.parse(await request(root + \"src/parts/stage-release.json?t=\" + Date.now()));\n      if (!valid(info)) throw Error(\"版本清单无效\");\n      return info;\n    });\n  }\n  function download(expected, minimum = 0) {\n    return fromSites(async root => {\n      const source = await request(root + \"stage.js?t=\" + Date.now());\n      const pkg = await verify(source.replace(/\\r\\n/g, \"\\n\"), expected);\n      if (pkg.serial < minimum) throw Error(\"线路上的脚本版本过旧\");\n      return pkg;\n    });\n  }\n  function state() { return runtime().settings[key] || {}; }\n  async function persist(api) {\n    const event = (api.eventTypes || api.event_types)?.SETTINGS_UPDATED;\n    const events = api.eventSource;\n    if (!event || !events?.on || !events?.removeListener) return api.saveSettingsDebounced();\n    let timer, done;\n    const saved = new Promise((resolve, reject) => {\n      done = resolve;\n      timer = setTimeout(() => reject(Error(\"酒馆未确认保存设置，请稍后重试\")), 20000);\n      events.on(event, done);\n    });\n    try {\n      api.saveSettingsDebounced();\n      await saved;\n    } finally {\n      clearTimeout(timer);\n      events.removeListener(event, done);\n    }\n  }\n  async function local(info) {\n    if (!valid(info) || ![0, 1].includes(info.slot)) throw Error(\"无本地副本\");\n    const record = JSON.parse(await request(\"/user/files/\" + file(info.slot)));\n    return verify(record.source, info);\n  }\n  async function install(pkg, runningBuild) {\n    const { host, api, settings } = runtime();\n    const commit = async () => {\n      const { current, previous } = state();\n      if (current && (current.serial > pkg.serial || (current.serial === pkg.serial && current.build !== pkg.build))) {\n        throw Error(\"已保存更新的版本，未覆盖\");\n      }\n      const keep = previous && previous.build === runningBuild ? previous : current;\n      const slot = keep?.slot === 0 ? 1 : 0;\n      await saveFile(file(slot), { source: pkg.source });\n      if (state().current?.build !== current?.build) throw Error(\"另一个页面正在更新，请刷新\");\n      const { serial, build, version } = pkg;\n      const before = settings[key];\n      settings[key] = { current: { serial, build, version, slot }, previous: keep };\n      try { await persist(api); }\n      catch (error) {\n        if (settings[key]?.current?.build === build) settings[key] = before;\n        throw error;\n      }\n      return pkg;\n    };\n    return host.navigator?.locks ? host.navigator.locks.request(\"mini-stage:install\", commit) : commit();\n  }\n  return { runtime, saveFile, state, local, latest, download, install, digest };\n}\n\nasync function startMiniStage() {\n  const packages = miniStagePackages();\n  for (let i = 0; i < 40; i++) {\n    try { packages.runtime(); break; }\n    catch { await new Promise(resolve => setTimeout(resolve, 250)); }\n  }\n  const { current, previous } = packages.state();\n  let app;\n  for (const info of [current, previous]) {\n    if (!info) continue;\n    try { app = await packages.local(info); break; }\n    catch { continue; }\n  }\n  if (!app) app = await packages.install(await packages.download(null, current?.serial));\n  globalThis.__miniStageLocalBuild = app.build;\n  const url = URL.createObjectURL(new Blob([app.source], { type: \"text/javascript\" }));\n  try { await import(url); }\n  finally { URL.revokeObjectURL(url); }\n}\n\nstartMiniStage().catch(() => {\n  const message = \"小剧场启动失败，请检查网络和酒馆文件权限后刷新重试。\";\n  if (globalThis.toastr?.error) toastr.error(message);\n  else window.parent.alert(message);\n});";
 function miniStagePackages() {
   const roots = ["https://sanjs333.github.io/stage/", "https://cdn.jsdelivr.net/gh/Sanjs333/stage@main/"];
@@ -20510,6 +20510,9 @@ function renderSettingsAbout() {
   function renderExportGroupOptions(v) {
     const $p = $("#" + PANEL_ID),
       allPrompts = getPromptsInGroup(v.groupId);
+    // Only explicit changes on this screen override remembered publishing choices.
+    const publishOverrides = {};
+    const publishFields = {groups:'includeGroups', tags:'includeTags', character:'includeCharacter', cgroups:'includeCharGroups'};
     const tagIds = new Set();
     allPrompts.forEach((p) => (p.tags || []).forEach((tid) => tagIds.add(tid)));
     const tagNames = [...tagIds].map((tid) => getTag(tid)).filter(Boolean);
@@ -20667,6 +20670,9 @@ function renderSettingsAbout() {
     function rebindExport() {
       $p.find("#ms-body")
         .off(".mseg")
+        .on("change.mseg", "#ms-expg-groups,#ms-expg-tags,#ms-expg-character,#ms-expg-cgroups", function () {
+          publishOverrides[publishFields[this.id.slice('ms-expg-'.length)]] = this.checked;
+        })
         .on("change.mseg", "#ms-expg-selall", function () {
           var checked = $(this).is(":checked");
           if (checked)
@@ -20719,12 +20725,7 @@ function renderSettingsAbout() {
             toast("warning", "请至少选择一条剧场");
             return;
           }
-          await publishSelectedGroup(v.groupId, v.groupName, prompts, {
-            includeGroups: $p.find("#ms-expg-groups").is(":checked"),
-            includeTags: $p.find("#ms-expg-tags").is(":checked"),
-            includeCharacter: $p.find("#ms-expg-character").is(":checked"),
-            includeCharGroups: $p.find("#ms-expg-character").is(":checked") && $p.find("#ms-expg-cgroups").is(":checked"),
-          });
+          await publishSelectedGroup(v.groupId, v.groupName, prompts, publishOverrides);
         })
         .on("click.mseg", "#ms-expg-go", () => {
           const prompts = allPrompts.filter((p) => exportSet.has(p.id));
@@ -39390,9 +39391,24 @@ function getPublishedCollections() {
   if (!Array.isArray(data.settings.publishedCollections)) data.settings.publishedCollections = [];
   return data.settings.publishedCollections;
 }
-function publisherDraft() {
-  return { key: uid(), name: '', groups: [], ids: [], auto: true, includeGroups: true, includeTags: true,
-    includeCharacter: false, includeCharGroups: false, prefixes: false, log: [] };
+const publisherOptionDefaults = {
+  includeGroups:true, includeTags:true, prefixes:true, includeCharacter:false, includeCharGroups:false,
+};
+function publisherOptions(saved = data.settings.publisherOptions) {
+  const options = {...publisherOptionDefaults};
+  for (const key of Object.keys(options)) {
+    if (typeof saved?.[key] === 'boolean') options[key] = saved[key];
+  }
+  return options;
+}
+function publisherDraft(options = data.settings.publisherOptions) {
+  return { key: uid(), name: '', groups: [], ids: [], auto: true, ...publisherOptions(options), log: [] };
+}
+function rememberPublisherOptions(changes) {
+  const options = publisherOptions();
+  if (!Object.keys(options).some(key => typeof changes[key] === 'boolean' && changes[key] !== options[key])) return;
+  data.settings.publisherOptions = publisherOptions({...options, ...changes});
+  saveData();
 }
 function publisherSelection(draft) {
   const groups = new Set(draft.auto ? draft.groups : []), ids = new Set(draft.ids);
@@ -39595,7 +39611,8 @@ async function publisherAssociate(view, existing) {
   let item = existing;
   if (!item) {
     const ids = new Set(cloud.payload.prompts.map(p => p.sourceId || p.id));
-    item = {...publisherDraft(), name:String(cloud.payload.collectionName || cloud.title).slice(0,100), auto:false,
+    // Linking skips the options form. Do not expand an existing publication's scope from local preferences.
+    item = {...publisherDraft({prefixes:false}), name:String(cloud.payload.collectionName || cloud.title).slice(0,100), auto:false,
       ids:data.prompts.filter(p => ids.has(p.sourceId || p.id)).map(p => p.id)};
   }
   const next = publisherAdopt(item, cloud);
@@ -39721,7 +39738,8 @@ function publishSelectedGroup(groupId, name, prompts, options) {
   const whole = prompts.length === getPromptsInGroup(groupId).length;
   const known = getPublishedCollections().filter(item => item.auto && item.groups.includes(groupId));
   if (whole && known.length === 1) return navigateTo({name:'publisher-detail', key:known[0].key});
-  navigateTo({name:'publisher-new', draft:{...publisherDraft(), ...options, name,
+  rememberPublisherOptions(options);
+  navigateTo({name:'publisher-new', draft:{...publisherDraft(), name,
     groups:whole ? [groupId] : [], ids:whole ? [] : prompts.map(p=>p.id)}});
 }
 function renderPublisherNew(view) {
@@ -39762,8 +39780,9 @@ function publisherPick(view, selected, gid, whole) {
   $p.find('#ms-pub-scope').text(!d.auto ? '只保留当前选择，新增剧场需手动勾选。' : groups.size ?
     '跟随分组 · ' + d.groups.map(id=>getGroup(id)?.name || '已删除').join('、') + '。新增剧场需手动推送。' :
     '勾选整个分组后，新增剧场会自动加入合集，仍需手动推送。');
-  $p.find('#ms-pub-prefix').prop('disabled', !d.includeGroups);
-  $p.find('#ms-pub-cgroups').prop('disabled', !d.includeCharacter);
+  // Hide inactive choices without forgetting them when the parent is toggled back on.
+  $p.find('#ms-pub-prefix').prop('disabled', !d.includeGroups).prop('checked', d.includeGroups && d.prefixes);
+  $p.find('#ms-pub-cgroups').prop('disabled', !d.includeCharacter).prop('checked', d.includeCharacter && d.includeCharGroups);
   const hasCloud = !!d.snapshot?.characters?.hash;
   const $note = $p.find('#ms-pub-character-info').toggle(!!d.includeCharacter || hasCloud);
   if (d.includeCharacter || hasCloud) {
@@ -39784,15 +39803,11 @@ function bindPublisherForm($p, view, selected) {
     (view.edit?'保存修改':'保存草稿') + '</button>' + (publish?'<button class="ms-btn primary" id="ms-pub-send">发布合集</button>':'') + '</div>').show();
   $p.find('#ms-pub-name').on('input', function(){ d.name=this.value; view.typed=!!d.name; });
   $p.find('#ms-pub-auto').attr({'role':'switch', 'aria-describedby':'ms-pub-scope'});
-  $p.find('#ms-pub-auto,#ms-pub-groups,#ms-pub-tags,#ms-pub-prefix,#ms-pub-character,#ms-pub-cgroups').on('change', () => {
-    d.auto = $p.find('#ms-pub-auto').is(':checked');
-    d.includeGroups = $p.find('#ms-pub-groups').is(':checked');
-    d.includeTags = $p.find('#ms-pub-tags').is(':checked');
-    d.includeCharacter = $p.find('#ms-pub-character').is(':checked');
-    d.includeCharGroups = d.includeCharacter && $p.find('#ms-pub-cgroups').is(':checked');
-    $p.find('#ms-pub-cgroups').prop('checked',d.includeCharGroups);
-    d.prefixes = d.includeGroups && $p.find('#ms-pub-prefix').is(':checked');
-    $p.find('#ms-pub-prefix').prop('checked',d.prefixes);
+  const fields = {auto:'auto', groups:'includeGroups', tags:'includeTags', prefix:'prefixes',
+    character:'includeCharacter', cgroups:'includeCharGroups'};
+  for (const [id, key] of Object.entries(fields)) $p.find('#ms-pub-'+id).on('change', function(){
+    d[key] = this.checked;
+    if (key !== 'auto') rememberPublisherOptions({[key]:this.checked});
     publisherPick(view,selected);
   });
   publisherPick(view,selected);

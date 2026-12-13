@@ -17,9 +17,24 @@ function getPublishedCollections() {
   if (!Array.isArray(data.settings.publishedCollections)) data.settings.publishedCollections = [];
   return data.settings.publishedCollections;
 }
-function publisherDraft() {
-  return { key: uid(), name: '', groups: [], ids: [], auto: true, includeGroups: true, includeTags: true,
-    includeCharacter: false, includeCharGroups: false, prefixes: false, log: [] };
+const publisherOptionDefaults = {
+  includeGroups:true, includeTags:true, prefixes:true, includeCharacter:false, includeCharGroups:false,
+};
+function publisherOptions(saved = data.settings.publisherOptions) {
+  const options = {...publisherOptionDefaults};
+  for (const key of Object.keys(options)) {
+    if (typeof saved?.[key] === 'boolean') options[key] = saved[key];
+  }
+  return options;
+}
+function publisherDraft(options = data.settings.publisherOptions) {
+  return { key: uid(), name: '', groups: [], ids: [], auto: true, ...publisherOptions(options), log: [] };
+}
+function rememberPublisherOptions(changes) {
+  const options = publisherOptions();
+  if (!Object.keys(options).some(key => typeof changes[key] === 'boolean' && changes[key] !== options[key])) return;
+  data.settings.publisherOptions = publisherOptions({...options, ...changes});
+  saveData();
 }
 function publisherSelection(draft) {
   const groups = new Set(draft.auto ? draft.groups : []), ids = new Set(draft.ids);
@@ -222,7 +237,8 @@ async function publisherAssociate(view, existing) {
   let item = existing;
   if (!item) {
     const ids = new Set(cloud.payload.prompts.map(p => p.sourceId || p.id));
-    item = {...publisherDraft(), name:String(cloud.payload.collectionName || cloud.title).slice(0,100), auto:false,
+    // Linking skips the options form. Do not expand an existing publication's scope from local preferences.
+    item = {...publisherDraft({prefixes:false}), name:String(cloud.payload.collectionName || cloud.title).slice(0,100), auto:false,
       ids:data.prompts.filter(p => ids.has(p.sourceId || p.id)).map(p => p.id)};
   }
   const next = publisherAdopt(item, cloud);

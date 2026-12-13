@@ -368,6 +368,9 @@
   function renderExportGroupOptions(v) {
     const $p = $("#" + PANEL_ID),
       allPrompts = getPromptsInGroup(v.groupId);
+    // Only explicit changes on this screen override remembered publishing choices.
+    const publishOverrides = {};
+    const publishFields = {groups:'includeGroups', tags:'includeTags', character:'includeCharacter', cgroups:'includeCharGroups'};
     const tagIds = new Set();
     allPrompts.forEach((p) => (p.tags || []).forEach((tid) => tagIds.add(tid)));
     const tagNames = [...tagIds].map((tid) => getTag(tid)).filter(Boolean);
@@ -525,6 +528,9 @@
     function rebindExport() {
       $p.find("#ms-body")
         .off(".mseg")
+        .on("change.mseg", "#ms-expg-groups,#ms-expg-tags,#ms-expg-character,#ms-expg-cgroups", function () {
+          publishOverrides[publishFields[this.id.slice('ms-expg-'.length)]] = this.checked;
+        })
         .on("change.mseg", "#ms-expg-selall", function () {
           var checked = $(this).is(":checked");
           if (checked)
@@ -577,12 +583,7 @@
             toast("warning", "请至少选择一条剧场");
             return;
           }
-          await publishSelectedGroup(v.groupId, v.groupName, prompts, {
-            includeGroups: $p.find("#ms-expg-groups").is(":checked"),
-            includeTags: $p.find("#ms-expg-tags").is(":checked"),
-            includeCharacter: $p.find("#ms-expg-character").is(":checked"),
-            includeCharGroups: $p.find("#ms-expg-character").is(":checked") && $p.find("#ms-expg-cgroups").is(":checked"),
-          });
+          await publishSelectedGroup(v.groupId, v.groupName, prompts, publishOverrides);
         })
         .on("click.mseg", "#ms-expg-go", () => {
           const prompts = allPrompts.filter((p) => exportSet.has(p.id));
