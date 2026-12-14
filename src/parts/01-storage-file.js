@@ -380,10 +380,46 @@ function flushSave() {
   return _stageSaveTask;
 }
 
+async function restoreStageBackup(backup) {
+  const { data: payload } = parseStageBackup(backup);
+  if (!_stageRevision || _stageResetDone || _stageWriteConflict || _stageResetAttempt) {
+    throw new Error("当前存档不可写，请先备份本页数据并刷新");
+  }
+  if (_stageResetting) throw new Error("正在处理剧场存档，请稍等");
+
+  // 在等待锁之前固定已验证的内容。迁移记录属于目标账号，不使用备份中的旧档。
+  const json = JSON.stringify(makeStageRecord(payload, _stageLegacyDigest, _stageLegacyVerified));
+  if (!await flushSave() || hasPendingStageStorage() || _stageResetDone) {
+    throw new Error("当前存档尚未稳定保存，请核对后重试");
+  }
+  _stageResetting = true;
+  try {
+    await withStageFileLock(async () => {
+      assertStageFileRevision(await readStageRecord());
+      if (_stageDirty !== _stageSaved || _msShuttingDown) {
+        throw new Error("页面状态已变化，请重新确认恢复");
+      }
+      try {
+        await commitAndVerifyStageRecord(json);
+      } catch (error) {
+        // 服务器可能已写入，禁止旧内存再次保存或接着执行清空操作。
+        disableStageStorageWrites();
+        console.error("[小剧场] 无法确认备份恢复结果", error);
+        throw new Error("无法确认恢复结果，已暂停写入。请刷新页面核对存档");
+      }
+      // 由页面刷新载入完整快照，避免沿用原账号的旧设置或缓存。
+      _stageResetDone = true;
+    });
+  } finally {
+    _stageResetting = false;
+    queueStageSave(300);
+  }
+}
+
 async function resetStageStorage() {
   if (_stageResetDone) return;
   if (!_stageRevision) throw new Error("剧场存储尚未就绪");
-  if (_stageResetting) throw new Error("正在清空剧场数据，请稍等");
+  if (_stageResetting) throw new Error("正在处理剧场存档，请稍等");
   _stageResetting = true;
   cancelStageSaveTimer();
   try {

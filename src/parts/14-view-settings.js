@@ -732,7 +732,7 @@ function renderSettingsData() {
   var html = "";
   html += _msSetHead(
     "存储占用",
-    "数据全部保存在酒馆的扩展设置里，超过 2 MB 建议清理版本历史",
+    "主存档保存在当前酒馆账号的用户文件中，超过 2 MB 建议清理版本历史",
   );
   html += _msSetRow({
     icon: "fa-database",
@@ -750,12 +750,12 @@ function renderSettingsData() {
         : esc(sizeInfo.text),
   });
 
-  html += _msSetHead("导入与备份", "导出的 JSON 可以在其它设备或酒馆账号里导入还原");
+  html += _msSetHead("导入与备份", "换设备或清空数据前，请先导出所有数据并确认文件已下载");
   html += _msSetRow({
-    nav: "batch-import",
-    icon: "fa-list-check",
-    title: "批量导入",
-    desc: "粘贴文本或导入文件，预览后写入剧场库",
+    act: "export-all",
+    icon: "fa-box-archive",
+    title: "导出所有数据",
+    desc: "完整备份剧场、历史、统计、快捷短语、订阅、生日和设置。含个人数据，请勿公开分享",
     focusable: true,
   });
   html += _msSetRow({
@@ -768,7 +768,15 @@ function renderSettingsData() {
     act: "import",
     icon: "fa-file-import",
     title: "导入数据",
-    desc: "从本地 JSON 文件导入，可选择合并或覆盖",
+    desc: "普通文件可合并或覆盖，完整备份需确认后整体恢复",
+    focusable: true,
+  });
+  html += _msSetRow({
+    nav: "batch-import",
+    icon: "fa-list-check",
+    title: "批量导入",
+    desc: "粘贴文本或导入文件，预览后写入剧场库",
+    focusable: true,
   });
 
   html += _msSetHead(
@@ -832,6 +840,7 @@ function renderSettingsData() {
   _msBindSetRows($p);
 
   var $body = $p.find("#ms-body");
+  $body.on("click.ms", "[data-set-act='export-all']", exportStageBackup);
   $body.on("click.ms", "[data-set-act='export']", function () {
     navigateTo({ name: "export" });
   });

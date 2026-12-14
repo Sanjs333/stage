@@ -213,6 +213,10 @@ function doImport(file) {
   reader.onload = function (e) {
     try {
       const imported = JSON.parse(e.target.result);
+      if (imported && imported.format === "mini-stage-backup") {
+        confirmStageBackupRestore(imported);
+        return;
+      }
       if (!imported.prompts && !imported.groups)
         throw new Error("无效的小剧场数据");
       navigateTo({
