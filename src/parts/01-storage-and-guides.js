@@ -894,29 +894,6 @@ function getPromptsInSubGroup(gid, sgid) {
     return p.subGroupId === sgid;
   });
 }
-function getSubGroupsInScope(gid, charScope) {
-  var g = getGroup(gid);
-  if (!isSubGroupEnabled(g)) return [];
-  var counts = {};
-  data.prompts.forEach(function (p) {
-    if (p.groupId !== gid) return;
-    if (charScope === "_general") {
-      if (p.character) return;
-    } else if (charScope) {
-      if (p.character !== charScope) return;
-    }
-    if (p.subGroupId && getSubGroup(gid, p.subGroupId)) {
-      counts[p.subGroupId] = (counts[p.subGroupId] || 0) + 1;
-    }
-  });
-  var result = [];
-  var showEmpty = !charScope || charScope === "_general";
-  getSubGroups(g).forEach(function (sg) {
-    var c = counts[sg.id] || 0;
-    if (c > 0 || showEmpty) result.push({ subGroup: sg, count: c });
-  });
-  return result;
-}
 function cleanOrphanSubGroupIds() {
   var changed = 0;
   data.prompts.forEach(function (p) {

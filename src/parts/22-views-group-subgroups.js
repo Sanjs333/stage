@@ -1,7 +1,7 @@
 function showGroupAssignDialog(opts) {
-  var allPrompts = getPromptsInGroup(opts.groupId);
+  var allPrompts = opts.prompts || getPromptsInGroup(opts.groupId);
   if (allPrompts.length === 0) {
-    toast("info", "本分组还没有剧场");
+    toast("info", opts.emptyMessage || "本分组还没有剧场");
     return;
   }
   enterBirthdayPanelMode();
@@ -210,10 +210,55 @@ function showGroupAssignDialog(opts) {
   });
 }
 
-function showSubGroupEditDialog(gid, sgid, onDone) {
-  var g = getGroup(gid);
-  var sg = getSubGroup(gid, sgid);
-  if (!g || !sg) return;
+// 文件夹界面共用，读写时只操作当前角色或分组的归属字段。
+function getFolderScope({ groupId, charKey }) {
+  const group = charKey ? null : getGroup(groupId);
+  if (!charKey && !group) return null;
+  const field = charKey ? "charFolderId" : "subGroupId";
+  const folders = () => charKey ? getCharFolders(charKey) : getSubGroups(group);
+  const prompts = () => charKey ? getPromptsByCharacter(charKey) : getPromptsInGroup(groupId);
+  const get = (id) => charKey ? getCharFolder(charKey, id) : getSubGroup(groupId, id);
+  return {
+    name: charKey ? getCharDisplayName(charKey) : group.name,
+    color: charKey ? "#b48cc8" : group.color,
+    field, folders, prompts, get,
+    contents: (id) => prompts().filter((p) => p[field] === id),
+    duplicate: (name, id) => charKey && folders().some((f) => f.id !== id && f.name === name),
+    create(name) {
+      if (!charKey) return createSubGroup(groupId, name);
+      createCharFolder(charKey, name);
+      saveData();
+    },
+    update(id, changes) {
+      if (!charKey) return updateSubGroup(groupId, id, changes);
+      const folder = get(id);
+      if (folder) {
+        Object.assign(folder, changes);
+        saveData();
+      }
+    },
+    setOrder(ordered) {
+      if (!charKey) return; // 分组排序直接修改原数组，角色列表是筛选后的副本。
+      let index = 0;
+      data.settings.charFolders = data.settings.charFolders.map((f) =>
+        f.character === charKey ? ordered[index++] : f,
+      );
+    },
+    remove(id, mode, target) {
+      if (!charKey) return deleteSubGroup(groupId, id, mode, target);
+      if (mode === "move" && get(target)) {
+        for (const p of prompts()) if (p.charFolderId === id) p.charFolderId = target;
+      }
+      deleteCharFolder(charKey, id);
+      saveData();
+    },
+  };
+}
+
+function showSubGroupEditDialog(v, sgid, onDone) {
+  const scope = getFolderScope(v);
+  const sg = scope?.get(sgid);
+  if (!sg) return;
   var work = {
     name: sg.name || "",
     color: sg.color || GROUP_COLORS[0],
@@ -222,8 +267,8 @@ function showSubGroupEditDialog(gid, sgid, onDone) {
   var _sgeSuffix = Math.random().toString(36).slice(2);
   var nameId = "ms-sge-name-" + _sgeSuffix;
   var noteId = "ms-sge-note-" + _sgeSuffix;
-  var cnt = getPromptsInSubGroup(gid, sgid).length;
-  var sgTotal = getSubGroups(g).length;
+  var cnt = scope.contents(sgid).length;
+  var sgTotal = scope.folders().length;
 
   function captureInputs($overlay) {
     var $n = $overlay.find("#" + nameId);
@@ -241,7 +286,7 @@ function showSubGroupEditDialog(gid, sgid, onDone) {
       escAttr(work.color) +
       ';font-size:13px;flex-shrink:0;"></i>' +
       '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' +
-      esc(g.name) +
+      esc(scope.name) +
       " · 共 " +
       sgTotal +
       " 个文件夹</span>" +
@@ -281,7 +326,7 @@ function showSubGroupEditDialog(gid, sgid, onDone) {
       esc(work.note) +
       "</textarea>";
     h +=
-      '<div style="margin-top:10px;text-align:right;"><a id="ms-sge-goto-manage" style="font-size:11px;color:var(--ms-accent);cursor:pointer;text-decoration:none;"><i class="fa-solid fa-sliders" style="margin-right:4px;"></i>管理本分组全部文件夹</a></div>';
+      '<div style="margin-top:10px;text-align:right;"><a id="ms-sge-goto-manage" style="font-size:11px;color:var(--ms-accent);cursor:pointer;text-decoration:none;"><i class="fa-solid fa-sliders" style="margin-right:4px;"></i>管理全部文件夹</a></div>';
     return h;
   }
 
@@ -305,7 +350,11 @@ function showSubGroupEditDialog(gid, sgid, onDone) {
             toast("warning", "名称不能为空");
             return false;
           }
-          updateSubGroup(gid, sgid, {
+          if (scope.duplicate(name, sgid)) {
+            toast("warning", "该角色已有同名文件夹");
+            return false;
+          }
+          scope.update(sgid, {
             name: name,
             color: work.color,
             note: (work.note || "").trim(),
@@ -341,7 +390,7 @@ function showSubGroupEditDialog(gid, sgid, onDone) {
         captureInputs($overlay);
         close(null);
         setTimeout(function () {
-          navigateTo({ name: "group-subgroups", groupId: gid });
+          navigateTo({ name: "group-subgroups", groupId: v.groupId, charKey: v.charKey });
         }, 200);
       });
     },
@@ -350,33 +399,25 @@ function showSubGroupEditDialog(gid, sgid, onDone) {
   });
 }
 function renderGroupSubGroups(v) {
-  var g = v.groupId ? getGroup(v.groupId) : null;
-  if (!g) {
-    navigateBack();
-    return;
-  }
+  const scope = getFolderScope(v);
+  if (!scope) return navigateBack();
   var expandedSgColorId = null;
-  var $p = setupPage("文件夹", "文件夹 · " + truncate(g.name, 14));
+  var $p = setupPage("文件夹", "文件夹 · " + truncate(scope.name, 14));
 
   function buildBody() {
     return '<div class="ms-page-minh">' + buildBodyInner() + "</div>";
   }
 
   function buildBodyInner() {
-    var gg = getGroup(v.groupId);
-    if (!gg) return "";
-    if (!Array.isArray(gg.subGroups)) gg.subGroups = [];
-    var sgList = getSubGroups(gg);
+    const sgList = scope.folders();
     var html = "";
-    var sgCounts = {};
-    var sgNoneCount = 0;
-    getPromptsInGroup(v.groupId).forEach(function (p) {
-      if (p.subGroupId && getSubGroup(v.groupId, p.subGroupId)) {
-        sgCounts[p.subGroupId] = (sgCounts[p.subGroupId] || 0) + 1;
-      } else {
-        sgNoneCount++;
-      }
-    });
+    const sgCounts = new Map(sgList.map((sg) => [sg.id, 0]));
+    let sgNoneCount = 0;
+    for (const p of scope.prompts()) {
+      const id = p[scope.field];
+      if (sgCounts.has(id)) sgCounts.set(id, sgCounts.get(id) + 1);
+      else sgNoneCount++;
+    }
     html +=
       '<div style="padding:6px 14px;font-size:11px;color:var(--SmartThemeQuoteColor,#888);font-style:italic;line-height:1.6;">' +
       '<i class="fa-solid fa-circle-info" style="color:var(--ms-accent);margin-right:4px;"></i>未归入任何文件夹的剧场会直接列在文件夹入口下方' +
@@ -398,7 +439,7 @@ function renderGroupSubGroups(v) {
     }
     html += '<div style="padding:0 14px;">';
     sgList.forEach(function (sg, sgIdx) {
-      var _sgCnt = sgCounts[sg.id] || 0;
+      var _sgCnt = sgCounts.get(sg.id) || 0;
       html +=
         '<div class="ms-sg-item">' +
         '<div class="ms-sg-row">' +
@@ -406,45 +447,45 @@ function renderGroupSubGroups(v) {
         (sgIdx + 1) +
         "</span>" +
         '<span class="ms-sg-dot" data-sg-color-toggle="' +
-        sg.id +
+        escAttr(sg.id) +
         '" style="background:' +
-        sg.color +
+        escAttr(sg.color || GROUP_COLORS[0]) +
         ';" title="点击更换颜色"></span>' +
         '<input type="text" class="ms-sg-input ms-sg-name-input" data-sg-id="' +
-        sg.id +
+        escAttr(sg.id) +
         '" value="' +
         escAttr(sg.name) +
         '" placeholder="文件夹名称">' +
         '<i class="fa-solid fa-angle-up ms-sg-icon-btn ms-sg-move" data-sg-dir="up" data-sg-id="' +
-        sg.id +
+        escAttr(sg.id) +
         '" title="上移" style="color:var(--SmartThemeQuoteColor,#888);' +
         (sgIdx === 0 ? "opacity:0.22;pointer-events:none;" : "") +
         '"></i>' +
         '<i class="fa-solid fa-angle-down ms-sg-icon-btn ms-sg-move" data-sg-dir="down" data-sg-id="' +
-        sg.id +
+        escAttr(sg.id) +
         '" title="下移" style="color:var(--SmartThemeQuoteColor,#888);' +
         (sgIdx === sgList.length - 1
           ? "opacity:0.22;pointer-events:none;"
           : "") +
         '"></i>' +
         '<i class="fa-solid fa-trash ms-sg-icon-btn ms-sg-del" data-sg-id="' +
-        sg.id +
+        escAttr(sg.id) +
         '" title="删除文件夹" style="color:var(--ms-danger);"></i>' +
         "</div>";
       if (expandedSgColorId === sg.id) {
         html +=
           '<div class="ms-sg-color-wrap">' +
-          buildColorPickerHTML(sg.color, "data-sg-id", sg.id) +
+          buildColorPickerHTML(sg.color || GROUP_COLORS[0], "data-sg-id", escAttr(sg.id)) +
           "</div>";
       }
       html +=
         '<div class="ms-sg-note"><input type="text" class="ms-sg-input ms-sg-note-input" data-sg-id="' +
-        sg.id +
+        escAttr(sg.id) +
         '" value="' +
         escAttr(sg.note || "") +
         '" placeholder="备注（可选）"></div>' +
         '<button class="ms-tbtn ms-sg-config" data-sg-id="' +
-        sg.id +
+        escAttr(sg.id) +
         '" style="width:calc(100% - 30px);margin-left:30px;text-align:center;font-size:11px;padding:5px 10px;display:flex;align-items:center;justify-content:center;gap:6px;">' +
         '<i class="fa-solid fa-list-check" style="color:var(--ms-accent);"></i><span>配置包含剧场</span>' +
         (_sgCnt > 0
@@ -462,15 +503,13 @@ function renderGroupSubGroups(v) {
   }
 
   function buildFooter() {
-    var gg = getGroup(v.groupId);
-    if (!gg) return "";
-    var total = getPromptsInGroup(v.groupId).length;
-    var cnt = Array.isArray(gg.subGroups) ? gg.subGroups.length : 0;
+    var total = scope.prompts().length;
+    var cnt = scope.folders().length;
     return (
       '<span><i class="fa-solid fa-folder" style="color:' +
-      gg.color +
+      scope.color +
       ';margin-right:4px;font-size:10px;"></i>' +
-      esc(gg.name) +
+      esc(scope.name) +
       " · " +
       cnt +
       " 个文件夹 · " +
@@ -497,17 +536,18 @@ function renderGroupSubGroups(v) {
       placeholder: "例如：日常 / 剧情 / 节日",
       validate: function (val) {
         if (!val || !val.trim()) return "名称不能为空";
+        if (scope.duplicate(val.trim())) return "该角色已有同名文件夹";
         return null;
       },
     }).then(function (name) {
       if (!name || !name.trim()) return;
-      createSubGroup(v.groupId, name.trim());
+      scope.create(name.trim());
       refresh();
     });
   });
 
   $p.find("#ms-body").on("click.ms", "#ms-sgp-reorder", function () {
-    navigateTo({ name: "reorder-subgroups", groupId: v.groupId });
+    navigateTo({ name: "reorder-subgroups", groupId: v.groupId, charKey: v.charKey });
   });
 
   $p.find("#ms-body").on("click.ms", "[data-sg-color-toggle]", function (e) {
@@ -525,7 +565,7 @@ function renderGroupSubGroups(v) {
       var sgid = $(this).attr("data-sg-id");
       var color = $(this).data("color");
       if (!sgid || !color) return;
-      updateSubGroup(v.groupId, sgid, { color: color });
+      scope.update(sgid, { color });
       refresh();
     },
   );
@@ -538,44 +578,40 @@ function renderGroupSubGroups(v) {
       var sgid = $(this).attr("data-sg-id");
       var color = $(this).val();
       if (!sgid || !color) return;
-      updateSubGroup(v.groupId, sgid, { color: color });
+      scope.update(sgid, { color });
       refresh();
     },
   );
 
   $p.find("#ms-body").on("click.ms", ".ms-sg-move", function () {
-    var sgid = $(this).data("sg-id");
+    var sgid = $(this).attr("data-sg-id");
     var dir = $(this).data("sg-dir");
-    var gg = getGroup(v.groupId);
-    if (!gg || !Array.isArray(gg.subGroups)) return;
-    var idx = -1;
-    for (var i = 0; i < gg.subGroups.length; i++) {
-      if (gg.subGroups[i].id === sgid) {
-        idx = i;
-        break;
-      }
-    }
-    if (idx < 0) return;
-    var swap = dir === "up" ? idx - 1 : idx + 1;
-    if (swap < 0 || swap >= gg.subGroups.length) return;
-    var tmp = gg.subGroups[idx];
-    gg.subGroups[idx] = gg.subGroups[swap];
-    gg.subGroups[swap] = tmp;
+    const folders = scope.folders();
+    const idx = folders.findIndex((item) => item.id === sgid);
+    const swap = dir === "up" ? idx - 1 : idx + 1;
+    if (idx < 0 || swap < 0 || swap >= folders.length) return;
+    [folders[idx], folders[swap]] = [folders[swap], folders[idx]];
+    scope.setOrder(folders);
     saveData();
     refresh();
   });
 
   $p.find("#ms-body").on("input.ms", ".ms-sg-name-input", function () {
-    var sg = getSubGroup(v.groupId, $(this).data("sg-id"));
-    if (!sg) return;
+    var sg = scope.get($(this).attr("data-sg-id"));
+    if (!sg || v.charKey) return;
     sg.name = $(this).val();
     saveData();
   });
 
   $p.find("#ms-body").on("change.ms", ".ms-sg-name-input", function () {
-    var sg = getSubGroup(v.groupId, $(this).data("sg-id"));
+    var sg = scope.get($(this).attr("data-sg-id"));
     if (!sg) return;
     var val = ($(this).val() || "").trim();
+    if (v.charKey && (!val || scope.duplicate(val, sg.id))) {
+      $(this).val(sg.name);
+      toast("warning", val ? "该角色已有同名文件夹" : "名称不能为空");
+      return;
+    }
     if (!val) {
       val = "未命名";
       $(this).val(val);
@@ -585,18 +621,18 @@ function renderGroupSubGroups(v) {
   });
 
   $p.find("#ms-body").on("input.ms", ".ms-sg-note-input", function () {
-    var sg = getSubGroup(v.groupId, $(this).data("sg-id"));
+    var sg = scope.get($(this).attr("data-sg-id"));
     if (!sg) return;
     sg.note = $(this).val();
     saveData();
   });
 
   $p.find("#ms-body").on("click.ms", ".ms-sg-del", function () {
-    var sgid = $(this).data("sg-id");
-    var sg = getSubGroup(v.groupId, sgid);
+    var sgid = $(this).attr("data-sg-id");
+    var sg = scope.get(sgid);
     if (!sg) return;
     var sgName = sg.name;
-    var affected = getPromptsInSubGroup(v.groupId, sgid);
+    var affected = scope.contents(sgid);
     if (affected.length === 0) {
       msConfirm("确定删除文件夹「" + sgName + "」吗？", {
         title: "删除文件夹",
@@ -604,13 +640,13 @@ function renderGroupSubGroups(v) {
         okText: "删除",
       }).then(function (ok) {
         if (!ok) return;
-        deleteSubGroup(v.groupId, sgid);
+        scope.remove(sgid);
         expandedSgColorId = null;
         refresh();
       });
       return;
     }
-    var others = getSubGroups(getGroup(v.groupId)).filter(function (x) {
+    var others = scope.folders().filter(function (x) {
       return x.id !== sgid;
     });
     var moveOptsH = "";
@@ -620,10 +656,10 @@ function renderGroupSubGroups(v) {
       others.forEach(function (o) {
         moveOptsH +=
           '<div class="ms-import-opt" data-sg-del-mode="move" data-sg-del-target="' +
-          o.id +
+          escAttr(o.id) +
           '" style="padding:8px 12px;margin-bottom:4px;display:flex;align-items:center;gap:8px;">' +
           '<span class="ms-sg-dot" style="cursor:default;background:' +
-          o.color +
+          escAttr(o.color || GROUP_COLORS[0]) +
           ';"></span><span style="font-size:12px;">' +
           esc(o.name) +
           "</span></div>";
@@ -642,9 +678,9 @@ function renderGroupSubGroups(v) {
         affected.length +
         " 条剧场</strong>，请选择处理方式：</div>" +
         '<div class="ms-import-opt" data-sg-del-mode="detach"><div class="ms-import-opt-title"><i class="fa-solid fa-inbox"></i> 仅解除归属</div><div class="ms-import-opt-desc">剧场保留，归入「未分类」</div></div>' +
-        '<div class="ms-import-opt" data-sg-del-mode="delete" style="border-color:rgba(var(--ms-danger-rgb),0.4);"><div class="ms-import-opt-title" style="color:var(--ms-danger);"><i class="fa-solid fa-trash"></i> 连剧场一起删除</div><div class="ms-import-opt-desc">' +
+        (v.charKey ? "" : '<div class="ms-import-opt" data-sg-del-mode="delete" style="border-color:rgba(var(--ms-danger-rgb),0.4);"><div class="ms-import-opt-title" style="color:var(--ms-danger);"><i class="fa-solid fa-trash"></i> 连剧场一起删除</div><div class="ms-import-opt-desc">' +
         affected.length +
-        " 条剧场将被永久删除，不可撤销</div></div>" +
+        " 条剧场将被永久删除，不可撤销</div></div>") +
         moveOptsH,
       buttons: [{ text: "取消", value: null }],
       cancelValue: null,
@@ -652,7 +688,7 @@ function renderGroupSubGroups(v) {
         $overlay.on("click", "[data-sg-del-mode]", function () {
           var mode = $(this).attr("data-sg-del-mode");
           var target = $(this).attr("data-sg-del-target") || null;
-          if (mode === "delete") {
+          if (mode === "delete" && !v.charKey) {
             close(null);
             setTimeout(function () {
               msConfirm(
@@ -664,19 +700,14 @@ function renderGroupSubGroups(v) {
                 { title: "二次确认", dangerous: true, okText: "删除" },
               ).then(function (ok2) {
                 if (!ok2) return;
-                deleteSubGroup(v.groupId, sgid, "delete");
+                scope.remove(sgid, "delete");
                 expandedSgColorId = null;
                 refresh();
               });
             }, 220);
             return;
           }
-          deleteSubGroup(
-            v.groupId,
-            sgid,
-            mode === "move" ? "move" : "detach",
-            target,
-          );
+          scope.remove(sgid, mode, target);
           close("done");
           expandedSgColorId = null;
           refresh();
@@ -686,12 +717,13 @@ function renderGroupSubGroups(v) {
   });
 
   $p.find("#ms-body").on("click.ms", ".ms-sg-config", function () {
-    var sgid = $(this).data("sg-id");
-    var sg = getSubGroup(v.groupId, sgid);
+    var sgid = $(this).attr("data-sg-id");
+    var sg = scope.get(sgid);
     if (!sg) return;
     showGroupAssignDialog({
       title: "配置「" + truncate(sg.name, 18) + "」的包含剧场",
-      groupId: v.groupId,
+      prompts: scope.prompts(),
+      emptyMessage: v.charKey ? "该角色还没有剧场" : "",
       ownerId: sgid,
       desc:
         "勾选要归入「<strong>" +
@@ -700,19 +732,17 @@ function renderGroupSubGroups(v) {
       otherLabel: "属于其它文件夹",
       freeHint: "只勾选尚未归入任何文件夹的剧场",
       getOwner: function (p) {
-        if (p.subGroupId && getSubGroup(v.groupId, p.subGroupId))
-          return p.subGroupId;
-        return null;
+        return scope.get(p[scope.field])?.id || null;
       },
       ownerNameOf: function (id) {
-        var o = getSubGroup(v.groupId, id);
+        var o = scope.get(id);
         return o ? o.name : "";
       },
       apply: function (working, allPrompts) {
         allPrompts.forEach(function (p) {
           var target = working[p.id] || null;
-          if ((p.subGroupId || null) !== target) {
-            p.subGroupId = target;
+          if ((p[scope.field] || null) !== target) {
+            p[scope.field] = target;
             p.updatedAt = Date.now();
           }
         });

@@ -403,21 +403,17 @@ function renderReorderTags() {
   });
 }
 function renderReorderSubGroups(v) {
-  var g = getGroup(v.groupId);
-  if (!g || !Array.isArray(g.subGroups) || g.subGroups.length < 2) {
-    navigateBack();
-    return;
-  }
+  const scope = getFolderScope(v);
+  const folders = scope?.folders();
+  if (!folders || folders.length < 2) return navigateBack();
   renderReorderList({
     title: "调整文件夹顺序",
-    getList: function () {
-      var gg = getGroup(v.groupId);
-      return gg && Array.isArray(gg.subGroups) ? gg.subGroups : [];
-    },
+    getList: () => folders,
+    afterChange: () => scope.setOrder(folders),
     renderIcon: function (sg) {
       return (
         '<i class="fa-solid fa-folder-open" style="color:' +
-        sg.color +
+        escAttr(sg.color || GROUP_COLORS[0]) +
         ';font-size:13px;flex-shrink:0;"></i>'
       );
     },

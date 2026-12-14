@@ -3,9 +3,9 @@
 
 (function () {
   "use strict";
-const SCRIPT_BUILD_ID = "91e4996fdacc5420d8729bdb645841828d9825b471382c064f109f1869b53394";
+const SCRIPT_BUILD_ID = "ee559f07cf5377f52dc76bc6d3b8bd91257f94c6c76b50a104e3f94b4e5dcefd";
 
-const STAGE_RELEASE = {"serial":1797258244731,"version":"3.9.5","notice":"**角色专属功能升级**\n\n- 支持独立的文件夹管理、系列管理及自定义排序。\n- 支持批量管理及按角色、文件夹导出剧场。\n- 新建剧场时自动继承当前角色及文件夹归属。\n- 角色专属与普通分组独立管理，支持同时归类。\n\n**剧场归类优化**\n\n- 已绑定有效角色的剧场不再显示于「未分组」。\n- 优化角色解绑、失联及重新绑定时的数据处理。\n- 同步优化搜索筛选、导入导出及随机抽取逻辑。","noticeId":"bde6304932b1215afc2a6edc1a5f3ec9c8c18270188e27c3e87c38dd118f08ea"};
+const STAGE_RELEASE = {"serial":1797262499247,"version":"3.9.5","notice":"**角色专属功能升级**\n\n- 支持独立的文件夹管理、系列管理及自定义排序。\n- 支持批量管理及按角色、文件夹导出剧场。\n- 新建剧场时自动继承当前角色及文件夹归属。\n- 角色专属与普通分组独立管理，支持同时归类。\n\n**剧场归类优化**\n\n- 已绑定有效角色的剧场不再显示于「未分组」。\n- 优化角色解绑、失联及重新绑定时的数据处理。\n- 同步优化搜索筛选、导入导出及随机抽取逻辑。","noticeId":"bde6304932b1215afc2a6edc1a5f3ec9c8c18270188e27c3e87c38dd118f08ea"};
 const STAGE_SCRIPT_IMPORT = "function miniStagePackages() {\n  const roots = [\"https://sanjs333.github.io/stage/\", \"https://cdn.jsdelivr.net/gh/Sanjs333/stage@main/\"];\n  const key = \"miniStage_installed\";\n  const file = slot => \"mini-stage-app-\" + slot + \".json\";\n  const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, \"0\")).join(\"\");\n\n  async function digest(text) {\n    const bytes = new TextEncoder().encode(text);\n    if (globalThis.crypto?.subtle) return hex(new Uint8Array(await crypto.subtle.digest(\"SHA-256\", bytes)));\n    const state = new Uint32Array(8), k = new Uint32Array(64);\n    for (let p = 2, i = 0; i < 64; p++) {\n      let prime = true;\n      for (let j = 2; j * j <= p; j++) if (p % j === 0) prime = false;\n      if (!prime) continue;\n      if (i < 8) state[i] = Math.sqrt(p) * 0x100000000;\n      k[i++] = Math.cbrt(p) * 0x100000000;\n    }\n    const padded = new Uint8Array(Math.ceil((bytes.length + 9) / 64) * 64);\n    padded.set(bytes);\n    padded[bytes.length] = 128;\n    const view = new DataView(padded.buffer);\n    view.setUint32(padded.length - 4, bytes.length * 8);\n    const w = new Uint32Array(64);\n    const rot = (x, n) => (x >>> n) | (x << (32 - n));\n    for (let offset = 0; offset < padded.length; offset += 64) {\n      for (let i = 0; i < 16; i++) w[i] = view.getUint32(offset + i * 4);\n      for (let i = 16; i < 64; i++) {\n        const x = w[i - 15], y = w[i - 2];\n        w[i] = w[i - 16] + (rot(x, 7) ^ rot(x, 18) ^ (x >>> 3)) + w[i - 7] + (rot(y, 17) ^ rot(y, 19) ^ (y >>> 10));\n      }\n      let [a,b,c,d,e,f,g,h] = state;\n      for (let i = 0; i < 64; i++) {\n        const t = h + (rot(e, 6) ^ rot(e, 11) ^ rot(e, 25)) + ((e & f) ^ (~e & g)) + k[i] + w[i];\n        const u = (rot(a, 2) ^ rot(a, 13) ^ rot(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));\n        h = g; g = f; f = e; e = (d + t) | 0; d = c; c = b; b = a; a = (t + u) | 0;\n      }\n      [a,b,c,d,e,f,g,h].forEach((v,i) => state[i] += v);\n    }\n    return Array.from(state, x => x.toString(16).padStart(8, \"0\")).join(\"\");\n  }\n\n  function runtime() {\n    for (const host of [window.parent, window]) {\n      const st = host.SillyTavern || globalThis.SillyTavern;\n      for (const api of [st?.getContext?.(), st]) {\n        if (api?.extensionSettings && api.getRequestHeaders && api.saveSettingsDebounced) {\n          return { host, api, settings: api.extensionSettings };\n        }\n      }\n    }\n    throw Error(\"尚未连接酒馆，请稍后刷新\");\n  }\n  async function request(url, body) {\n    const { host, api } = runtime();\n    const remote = url.startsWith(\"https://\");\n    const controller = new AbortController();\n    const timer = setTimeout(() => controller.abort(), remote ? 12000 : 20000);\n    try {\n      const response = await host.fetch(url, {\n        signal: controller.signal, cache: \"no-store\", credentials: remote ? \"omit\" : \"same-origin\",\n        redirect: \"error\", referrerPolicy: \"no-referrer\",\n        ...(body && { method: \"POST\", headers: api.getRequestHeaders(), body: JSON.stringify(body) }),\n      });\n      if (!response.ok) throw Error(\"HTTP \" + response.status);\n      return await response.text();\n    } finally { clearTimeout(timer); }\n  }\n  async function saveFile(name, value) {\n    const json = JSON.stringify(value);\n    const bytes = new TextEncoder().encode(json);\n    const chunks = [];\n    for (let i = 0; i < bytes.length; i += 8192) chunks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));\n    await request(\"/api/files/upload\", { name, data: btoa(chunks.join(\"\")) });\n    if (await request(\"/user/files/\" + name) !== json) throw Error(\"酒馆文件写入校验失败\");\n  }\n\n  function valid(info) {\n    return Number.isSafeInteger(info?.serial) && info.serial > 0 && /^\\d+(?:\\.\\d+)*$/.test(info.version) && /^[a-f0-9]{64}$/.test(info.build);\n  }\n  async function verify(source, expected) {\n    const line = /^const SCRIPT_BUILD_ID = \"([a-f0-9]{64})\";\\n/m;\n    const build = source.match(line)?.[1];\n    const release = JSON.parse(source.match(/^const STAGE_RELEASE = (.+);$/m)?.[1] || \"null\");\n    const info = { ...release, build };\n    if (!valid(info) || (expected && (build !== expected.build || info.serial !== expected.serial || info.version !== expected.version)) ||\n        !source.startsWith(\"// Auto-generated from src/parts\") || !source.endsWith(\"\\n})();\\n\") ||\n        await digest(source.replace(line, \"\")) !== build) throw Error(\"小剧场构建校验失败\");\n    return { ...info, source };\n  }\n  async function fromSites(read) {\n    for (const root of roots) {\n      try { return await read(root); }\n      catch { continue; }\n    }\n    throw Error(\"两条线路都未取得可用版本，请稍后重试\");\n  }\n  function latest() {\n    return fromSites(async root => {\n      const info = JSON.parse(await request(root + \"src/parts/stage-release.json?t=\" + Date.now()));\n      if (!valid(info)) throw Error(\"版本清单无效\");\n      return info;\n    });\n  }\n  function download(expected, minimum = 0) {\n    return fromSites(async root => {\n      const source = await request(root + \"stage.js?t=\" + Date.now());\n      const pkg = await verify(source.replace(/\\r\\n/g, \"\\n\"), expected);\n      if (pkg.serial < minimum) throw Error(\"线路上的脚本版本过旧\");\n      return pkg;\n    });\n  }\n  function state() { return runtime().settings[key] || {}; }\n  async function persist(api) {\n    const event = (api.eventTypes || api.event_types)?.SETTINGS_UPDATED;\n    const events = api.eventSource;\n    if (!event || !events?.on || !events?.removeListener) return api.saveSettingsDebounced();\n    let timer, done;\n    const saved = new Promise((resolve, reject) => {\n      done = resolve;\n      timer = setTimeout(() => reject(Error(\"酒馆未确认保存设置，请稍后重试\")), 20000);\n      events.on(event, done);\n    });\n    try {\n      api.saveSettingsDebounced();\n      await saved;\n    } finally {\n      clearTimeout(timer);\n      events.removeListener(event, done);\n    }\n  }\n  async function local(info) {\n    if (!valid(info) || ![0, 1].includes(info.slot)) throw Error(\"无本地副本\");\n    const record = JSON.parse(await request(\"/user/files/\" + file(info.slot)));\n    return verify(record.source, info);\n  }\n  async function install(pkg, runningBuild) {\n    const { host, api, settings } = runtime();\n    const commit = async () => {\n      const { current, previous } = state();\n      if (current && (current.serial > pkg.serial || (current.serial === pkg.serial && current.build !== pkg.build))) {\n        throw Error(\"已保存更新的版本，未覆盖\");\n      }\n      const keep = previous && previous.build === runningBuild ? previous : current;\n      const slot = keep?.slot === 0 ? 1 : 0;\n      await saveFile(file(slot), { source: pkg.source });\n      if (state().current?.build !== current?.build) throw Error(\"另一个页面正在更新，请刷新\");\n      const { serial, build, version } = pkg;\n      const before = settings[key];\n      settings[key] = { current: { serial, build, version, slot }, previous: keep };\n      try { await persist(api); }\n      catch (error) {\n        if (settings[key]?.current?.build === build) settings[key] = before;\n        throw error;\n      }\n      return pkg;\n    };\n    return host.navigator?.locks ? host.navigator.locks.request(\"mini-stage:install\", commit) : commit();\n  }\n  return { runtime, saveFile, state, local, latest, download, install, digest };\n}\n\nasync function startMiniStage() {\n  // 停用时放弃仍在加载的副本。往返缓存恢复时继续使用同一个实例。\n  let stopped = false;\n  function onHide(event) {\n    if (!event.persisted) stopped = true;\n  }\n  window.addEventListener(\"pagehide\", onHide);\n  try {\n    await loadMiniStage(() => stopped);\n  } catch (error) {\n    if (!stopped) throw error;\n  } finally {\n    window.removeEventListener(\"pagehide\", onHide);\n  }\n}\n\nasync function loadMiniStage(isStopped) {\n  const packages = miniStagePackages();\n  for (let i = 0; i < 40; i++) {\n    if (isStopped()) return;\n    try { packages.runtime(); break; }\n    catch { await new Promise(resolve => setTimeout(resolve, 250)); }\n  }\n  const { current, previous } = packages.state();\n  let app;\n  for (const info of [current, previous]) {\n    if (!info) continue;\n    try { app = await packages.local(info); break; }\n    catch { continue; }\n  }\n  if (isStopped()) return;\n  if (!app) {\n    const pkg = await packages.download(null, current?.serial);\n    if (isStopped()) return;\n    app = await packages.install(pkg);\n  }\n  if (isStopped()) return;\n  globalThis.__miniStageLocalBuild = app.build;\n  const url = URL.createObjectURL(new Blob([app.source], { type: \"text/javascript\" }));\n  try { await import(url); }\n  finally { URL.revokeObjectURL(url); }\n}\n\nstartMiniStage().catch(() => {\n  const message = \"小剧场启动失败，请检查网络和酒馆文件权限后刷新重试。\";\n  if (globalThis.toastr?.error) toastr.error(message);\n  else window.parent.alert(message);\n});";
 function miniStagePackages() {
   const roots = ["https://sanjs333.github.io/stage/", "https://cdn.jsdelivr.net/gh/Sanjs333/stage@main/"];
@@ -3290,29 +3290,6 @@ function getPromptsInSubGroup(gid, sgid) {
     if (isNone) return !p.subGroupId || !getSubGroup(gid, p.subGroupId);
     return p.subGroupId === sgid;
   });
-}
-function getSubGroupsInScope(gid, charScope) {
-  var g = getGroup(gid);
-  if (!isSubGroupEnabled(g)) return [];
-  var counts = {};
-  data.prompts.forEach(function (p) {
-    if (p.groupId !== gid) return;
-    if (charScope === "_general") {
-      if (p.character) return;
-    } else if (charScope) {
-      if (p.character !== charScope) return;
-    }
-    if (p.subGroupId && getSubGroup(gid, p.subGroupId)) {
-      counts[p.subGroupId] = (counts[p.subGroupId] || 0) + 1;
-    }
-  });
-  var result = [];
-  var showEmpty = !charScope || charScope === "_general";
-  getSubGroups(g).forEach(function (sg) {
-    var c = counts[sg.id] || 0;
-    if (c > 0 || showEmpty) result.push({ subGroup: sg, count: c });
-  });
-  return result;
 }
 function cleanOrphanSubGroupIds() {
   var changed = 0;
@@ -8129,6 +8106,7 @@ function getCSS() {
 .ms-bd-text strong{background:linear-gradient(90deg,#e88aaa,var(--ms-accent),#ffb088,#e88aaa);background-size:200% auto;-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;font-weight:700;animation:ms-bd-text-shimmer 3s linear infinite;}
 .ms-section-label{padding:14px 14px 6px 0;font-size:13px;font-weight:600;color:var(--SmartThemeBodyColor,#ddd);letter-spacing:0.02em;text-transform:none;display:flex;align-items:center;gap:8px;}
 .ms-section-label::before{content:"";display:inline-block;width:3px;height:14px;background:var(--ms-accent);border-radius:2px;flex-shrink:0;}
+.ms-section-label.ms-char-section{padding-left:14px;}
 .ms-divider{height:1px;background:var(--SmartThemeBorderColor,#333);margin:6px 14px;}
 .ms-hl{background:rgba(var(--ms-accent-rgb),0.3);color:inherit;padding:0 1px;border-radius:2px;}
 .ms-preview-content{padding:14px;line-height:1.7;font-size:13px;color:var(--SmartThemeBodyColor,#ccc);overflow-wrap:break-word;word-break:break-word;}
@@ -8928,19 +8906,6 @@ button.ms-pv-chip:hover{background:rgba(var(--ms-accent-rgb),0.12);border-color:
 .ms-sg-entry-name{font-size:13px;font-weight:500;color:var(--SmartThemeBodyColor,#ddd);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .ms-sg-entry-note{font-size:10px;color:var(--SmartThemeQuoteColor,#555);margin-top:2px;font-style:italic;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .ms-sg-entry-cnt{font-size:10px;color:var(--SmartThemeQuoteColor,#777);flex-shrink:0;display:inline-flex;align-items:center;gap:5px;}
-.ms-char-folder-bar,.ms-char-folder-row{display:flex;align-items:center;gap:6px;padding:4px 12px 4px 0;border-bottom:1px solid rgba(255,255,255,0.04);}
-.ms-char-folder-bar .ms-section-label{padding:0;margin-right:auto;}
-.ms-char-folder-path{padding-left:14px;min-height:36px;color:var(--SmartThemeQuoteColor,#999);font-size:12px;}
-.ms-char-folder-path .ms-subgroup-parent{min-width:0;min-height:32px;}
-.ms-char-folder-path .ms-subgroup-parent:last-child{color:var(--ms-accent);}
-.ms-char-folder-path .ms-subgroup-parent span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.ms-char-folder-row{padding-block:0;gap:4px;}
-.ms-char-folder-row .ms-sg-entry{flex:1;min-width:0;min-height:44px;text-align:left;padding:6px 4px 6px 12px;background:none;color:inherit;font:inherit;border:none;}
-.ms-char-folder-row .ms-sg-entry:hover{background:rgba(var(--ms-accent-rgb),0.06);}
-.ms-char-folder-row .ms-sg-entry-icon{background:rgba(var(--ms-accent-rgb),0.1);}
-.ms-char-folder-row .ms-tbtn,.ms-char-folder-bar .ms-tbtn{min-width:32px;min-height:32px;padding:5px 8px;}
-.ms-char-folder-row .ms-tbtn:disabled{opacity:0.3;cursor:default;}
-:is(.ms-char-folder-row,.ms-char-folder-bar) button:focus-visible{outline:2px solid var(--ms-accent);outline-offset:-2px;}
 .ms-adv-entry{display:flex;align-items:center;gap:10px;padding:10px 14px;cursor:pointer;transition:background 0.12s;border-bottom:1px solid rgba(255,255,255,0.03);}
 .ms-adv-entry:hover{background:rgba(255,255,255,0.04);}
 .ms-adv-entry-icon{width:30px;height:30px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:13px;flex-shrink:0;background:rgba(var(--ms-accent-rgb),0.12);color:var(--ms-accent);}
@@ -9581,28 +9546,19 @@ function buildListBody() {
   return html;
 }
 
-function buildSubGroupEntries(g, charScope) {
-  if (!isSubGroupEnabled(g)) return "";
-  var list = getSubGroupsInScope(g.id, charScope);
-  if (list.length === 0) return "";
+function buildSubGroupEntries(ownerId, folders, prompts, folderField, charScope = null) {
+  const contents = new Map(folders.map((folder) => [folder.id, []]));
+  for (const prompt of prompts) contents.get(prompt[folderField])?.push(prompt);
   var stageIds = data.settings.stageSelectedIds || [];
-  function _inScope(p) {
-    if (charScope === "_general") {
-      return !p.character;
-    }
-    if (charScope) return p.character === charScope;
-    return true;
-  }
   var html = "";
-  list.forEach(function (it) {
-    var sg = it.subGroup;
-    if (!sg) return;
-    var sgid = sg.id;
-    var iconBg = sg.color + "22";
-    var iconColor = sg.color;
-    var iconCls = "fa-folder-open";
-    var name = sg.name;
-    var scopePrompts = getPromptsInSubGroup(g.id, sgid).filter(_inScope);
+  folders.forEach(function (sg) {
+    const sgid = sg.id;
+    const scopePrompts = contents.get(sgid);
+    if (!scopePrompts.length && charScope && charScope !== "_general") return;
+    const iconColor = /^#[0-9a-f]{6}$/i.test(sg.color) ? sg.color : GROUP_COLORS[0];
+    const iconBg = iconColor + "22";
+    const iconCls = "fa-folder-open";
+    const name = sg.name;
     var hasStage =
       stageIds.length > 0 &&
       scopePrompts.some(function (p) {
@@ -9621,14 +9577,14 @@ function buildSubGroupEntries(g, charScope) {
           "</span>",
       );
     }
-    if (it.count === 0) {
+    if (scopePrompts.length === 0) {
       cntParts.push(
         '<span style="display:inline-flex;align-items:center;gap:2px;opacity:0.45;"><i class="fa-solid fa-masks-theater" style="font-size:8px;"></i>0</span>',
       );
     } else {
       cntParts.push(
         '<span style="display:inline-flex;align-items:center;gap:2px;"><i class="fa-solid fa-masks-theater" style="font-size:8px;opacity:0.7;"></i>' +
-          it.count +
+          scopePrompts.length +
           "</span>",
       );
     }
@@ -9652,9 +9608,9 @@ function buildSubGroupEntries(g, charScope) {
         '<div class="ms-series-check' +
         scCls +
         "\" data-series-ids='" +
-        JSON.stringify(scopeIds) +
+        escAttr(JSON.stringify(scopeIds)) +
         "' data-series-key=\"" +
-        escAttr(g.id + ":" + sgid + ":" + (charScope || "")) +
+        escAttr(ownerId + ":" + sgid + ":" + (charScope || "")) +
         '"><i class="fa-solid ' +
         (someSel && !allSel ? "fa-minus" : "fa-check") +
         '"></i></div>';
@@ -9662,7 +9618,7 @@ function buildSubGroupEntries(g, charScope) {
     html +=
       '<div class="ms-sg-entry' +
       (hasStage ? " ms-stage-injecting" : "") +
-      (it.count === 0 ? '" style="opacity:0.6;' : "") +
+      (scopePrompts.length === 0 ? '" style="opacity:0.6;' : "") +
       '" data-sg-nav="' +
       escAttr(sgid) +
       '" data-sg-scope="' +
@@ -9692,17 +9648,11 @@ function buildSubGroupEntries(g, charScope) {
   return html;
 }
 function buildSubGroupSection(g, charScope) {
-  var html = buildSubGroupEntries(g, charScope);
-  var noneList = getPromptsInSubGroup(g.id, SUBGROUP_NONE);
-  if (charScope === "_general") {
-    noneList = noneList.filter(function (p) {
-      return !p.character;
-    });
-  } else if (charScope) {
-    noneList = noneList.filter(function (p) {
-      return p.character === charScope;
-    });
-  }
+  const prompts = getPromptsInGroup(g.id).filter((p) =>
+    charScope === "_general" ? !p.character : !charScope || p.character === charScope,
+  );
+  let html = buildSubGroupEntries(g.id, getSubGroups(g), prompts, "subGroupId", charScope);
+  const noneList = prompts.filter((p) => !getSubGroup(g.id, p.subGroupId));
   if (noneList.length === 0) return html;
   html += renderGroupBodyWithSeries(sortPrompts(noneList));
   return html;
@@ -12282,8 +12232,8 @@ function bindAllEvents() {
   $footer.on("click.ms", "[data-action='library-organize']", (e) => {
     e.preventDefault();
     const view = currentView();
-    if (!["list", "group", "subgroup"].includes(view.name)) return;
-    if (hasStagePromptResultFilters() || (view.name === "subgroup" && view.charScope)) {
+    if (!["list", "group", "subgroup", "character"].includes(view.name)) return;
+    if (view.name === "character" || hasStagePromptResultFilters() || (view.name === "subgroup" && view.charScope)) {
       openStageLibraryOrganize({ promptIds: getVisiblePromptIds() });
     } else if (view.name === "subgroup") {
       openStageLibraryOrganize({ groupId: view.groupId, folderId: view.subGroupId || SUBGROUP_NONE });
@@ -12943,6 +12893,50 @@ function renderGroup(v) {
   }
 }
 
+function buildFolderHeader(g, sg, scopeLabel) {
+  const sgName = sg ? sg.name : "未分类";
+  var headerH =
+    '<div style="padding:8px 14px;border-bottom:1px solid rgba(255,255,255,0.04);font-size:11px;color:var(--SmartThemeQuoteColor,#888);display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+    '<button type="button" class="ms-subgroup-parent" data-action="subgroup-back"><i class="fa-solid fa-folder" aria-hidden="true" style="color:' +
+    g.color +
+    ';font-size:10px;"></i><span>' +
+    esc(g.name) +
+    "</span></button>" +
+    (scopeLabel
+      ? '<span style="opacity:0.4;">/</span><button type="button" class="ms-subgroup-parent" data-action="subgroup-back" style="color:#b48cc8;"><span>' +
+        esc(scopeLabel) +
+        "</span></button>"
+      : "") +
+    '<span style="opacity:0.4;">/</span>' +
+    (sg
+      ? '<span data-action="subgroup-settings" title="点击编辑此文件夹" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;color:' +
+        escAttr(sg.color || GROUP_COLORS[0]) +
+        ';font-weight:600;"><i class="fa-solid fa-folder-open" style="font-size:10px;"></i>' +
+        esc(sgName) +
+        '<i class="fa-solid fa-pen" style="font-size:8px;opacity:0.5;"></i></span>'
+      : '<span style="display:inline-flex;align-items:center;gap:4px;color:var(--SmartThemeQuoteColor,#888);font-weight:600;"><i class="fa-solid fa-inbox" style="font-size:10px;"></i>' +
+        esc(sgName) +
+        "</span>") +
+    "</div>";
+  if (sg && sg.note) {
+    headerH +=
+      '<div style="padding:6px 14px;font-size:11px;color:var(--SmartThemeQuoteColor,#999);font-style:italic;line-height:1.6;border-bottom:1px solid rgba(255,255,255,0.04);">' +
+      esc(sg.note) +
+      "</div>";
+  }
+  return headerH;
+}
+
+function buildFolderFooter(count, sg) {
+  return selectMode
+    ? buildBatchFooter(true)
+    : `<span>${count}</span><div class="ms-footer-btns">${buildLibraryOrganizeFooterAction()}<a data-action="group-subgroups" title="管理文件夹"><i class="fa-solid fa-folder-open"></i> 管理文件夹</a>${
+        sg
+          ? '<a data-action="subgroup-settings" title="文件夹设置"><i class="fa-solid fa-gear"></i> 文件夹设置</a>'
+          : ""
+      }</div>`;
+}
+
 function renderSubGroup(v) {
   const $p = $("#" + PANEL_ID);
   var g = getGroup(v.groupId);
@@ -12989,35 +12983,7 @@ function renderSubGroup(v) {
   var scopeLabel = "";
   if (v.charScope === "_general") scopeLabel = "通用剧场";
   else if (v.charScope) scopeLabel = getCharDisplayName(v.charScope);
-  var headerH =
-    '<div style="padding:8px 14px;border-bottom:1px solid rgba(255,255,255,0.04);font-size:11px;color:var(--SmartThemeQuoteColor,#888);display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
-    '<button type="button" class="ms-subgroup-parent" data-action="subgroup-back"><i class="fa-solid fa-folder" aria-hidden="true" style="color:' +
-    g.color +
-    ';font-size:10px;"></i><span>' +
-    esc(g.name) +
-    "</span></button>" +
-    (scopeLabel
-      ? '<span style="opacity:0.4;">/</span><button type="button" class="ms-subgroup-parent" data-action="subgroup-back" style="color:#b48cc8;"><span>' +
-        esc(scopeLabel) +
-        "</span></button>"
-      : "") +
-    '<span style="opacity:0.4;">/</span>' +
-    (sg
-      ? '<span data-action="subgroup-settings" title="点击编辑此文件夹" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;color:' +
-        sg.color +
-        ';font-weight:600;"><i class="fa-solid fa-folder-open" style="font-size:10px;"></i>' +
-        esc(sgName) +
-        '<i class="fa-solid fa-pen" style="font-size:8px;opacity:0.5;"></i></span>'
-      : '<span style="display:inline-flex;align-items:center;gap:4px;color:var(--SmartThemeQuoteColor,#888);font-weight:600;"><i class="fa-solid fa-inbox" style="font-size:10px;"></i>' +
-        esc(sgName) +
-        "</span>") +
-    "</div>";
-  if (sg && sg.note) {
-    headerH +=
-      '<div style="padding:6px 14px;font-size:11px;color:var(--SmartThemeQuoteColor,#999);font-style:italic;line-height:1.6;border-bottom:1px solid rgba(255,255,255,0.04);">' +
-      esc(sg.note) +
-      "</div>";
-  }
+  const headerH = buildFolderHeader(g, sg, scopeLabel);
   var bodyH = headerH + buildRangeModeHint();
   if (filtered.length === 0) {
     bodyH +=
@@ -13036,17 +13002,7 @@ function renderSubGroup(v) {
   var _sgCntText = _sgHasFilter
     ? filtered.length + "/" + list.length + " 条"
     : list.length + " 条";
-  $p.find("#ms-footer")
-    .html(
-      selectMode
-        ? buildBatchFooter(true)
-        : `<span>${_sgCntText}</span><div class="ms-footer-btns">${buildLibraryOrganizeFooterAction()}<a data-action="group-subgroups" title="管理文件夹"><i class="fa-solid fa-folder-open"></i> 管理文件夹</a>${
-            sg
-              ? '<a data-action="subgroup-settings"><i class="fa-solid fa-gear"></i> 文件夹设置</a>'
-              : ""
-          }</div>`,
-    )
-    .show();
+  $p.find("#ms-footer").html(buildFolderFooter(_sgCntText, sg)).show();
   bindAllEvents();
   $p.find("#ms-toolbar").on("click.ms", "#ms-btn-new-in-subgroup", function () {
     navigateTo({
@@ -13066,45 +13022,7 @@ function renderSubGroup(v) {
       charScope: v.charScope || null,
     });
   });
-  function openSubGroupSettings() {
-    if (isNone || !sg) {
-      navigateTo({ name: "group-subgroups", groupId: v.groupId });
-      return;
-    }
-    showSubGroupEditDialog(v.groupId, v.subGroupId, function () {
-      renderView();
-    });
-  }
-  $p.find("#ms-body").on(
-    "click.ms",
-    "[data-action='subgroup-back']",
-    function () {
-      const parent = viewStack[viewStack.length - 2];
-      if (parent?.name === "group" && parent.groupId === v.groupId) navigateBack();
-      else navigateTo({
-        name: "group",
-        groupId: v.groupId,
-        _promptLocation: { kind: "group", folderId: v.subGroupId, charScope: v.charScope },
-      });
-    },
-  );
-  $p.find("#ms-body").on(
-    "click.ms",
-    "[data-action='subgroup-settings']",
-    openSubGroupSettings,
-  );
-  $p.find("#ms-footer").on(
-    "click.ms",
-    "[data-action='subgroup-settings']",
-    openSubGroupSettings,
-  );
-  $p.find("#ms-footer").on(
-    "click.ms",
-    "[data-action='group-subgroups']",
-    function () {
-      navigateTo({ name: "group-subgroups", groupId: v.groupId });
-    },
-  );
+  bindFolderActions($p, v, sg);
 }
 function renderStarred() {
   const $p = $("#" + PANEL_ID),
@@ -13215,7 +13133,7 @@ function renderCharacters() {
   }
   var _ipGroupsForList = getIPGroups();
   if (!searchQuery && _ipGroupsForList.length > 0) {
-    html += '<div class="ms-section-label">IP 分组</div>';
+    html += '<div class="ms-section-label ms-char-section">IP 分组</div>';
     _ipGroupsForList.forEach(function (cg) {
       var charsInGroup = getIPGroupCharKeys(cg).filter(function (k) {
         return charMap[k];
@@ -13253,7 +13171,7 @@ function renderCharacters() {
   });
   var hasCharGroups = _ipGroupsForList.length > 0;
   if (!searchQuery && hasCharGroups && ungroupedKeys.length > 0) {
-    html += '<div class="ms-section-label">未分组角色</div>';
+    html += '<div class="ms-section-label ms-char-section">未分组角色</div>';
   }
   var displayKeys = searchQuery ? keys : hasCharGroups ? ungroupedKeys : keys;
   if (displayKeys.length === 0 && (searchQuery || !hasCharGroups)) {
@@ -13323,68 +13241,24 @@ function renderCharacters() {
   );
 }
 
-function buildCharFolderSection(v, folders, counts) {
-  const managing = v._manageCharFolders && folders.length > 0;
-  let html = `<div class="ms-char-folder-bar">
-    <span class="ms-section-label">角色文件夹</span>
-    <button type="button" class="ms-tbtn" data-char-folder-action="create"><i class="fa-solid fa-folder-plus" aria-hidden="true"></i> 新建文件夹</button>
-    ${folders.length ? `<button type="button" class="ms-tbtn${managing ? " active" : ""}" data-char-folder-action="manage">${managing ? "完成" : "管理"}</button>` : ""}
-  </div>`;
-  folders.forEach((folder, index) => {
-    const color = /^#[0-9a-f]{6}$/i.test(folder.color) ? folder.color : "var(--ms-accent)";
-    const action = (name, label, icon, disabled = false) =>
-      `<button type="button" class="ms-tbtn${name === "delete" ? " danger" : ""}" data-char-folder-action="${name}" title="${label}" aria-label="${label} ${escAttr(folder.name)}"${disabled ? " disabled" : ""}><i class="fa-solid fa-${icon}" aria-hidden="true"></i></button>`;
-    html += `<div class="ms-char-folder-row" data-char-folder-id="${escAttr(folder.id)}">
-      <button type="button" class="ms-sg-entry" data-char-folder-action="open" title="${escAttr(folder.name)}">
-        <span class="ms-sg-entry-icon" style="color:${color}"><i class="fa-solid fa-folder-open" aria-hidden="true"></i></span>
-        <span class="ms-sg-entry-info ms-sg-entry-name">${esc(folder.name)}</span>
-        <span class="ms-sg-entry-cnt">${counts.get(folder.id)} 条</span>
-        ${managing ? "" : '<i class="ms-nav-chevron fa-solid fa-angle-right" aria-hidden="true"></i>'}
-      </button>
-      ${managing ? action("up", "上移", "arrow-up", !index) + action("down", "下移", "arrow-down", index === folders.length - 1) + action("rename", "重命名", "pen") + action("delete", "删除文件夹", "trash") : ""}
-    </div>`;
+function bindFolderActions($p, v, folder) {
+  const charKey = v.charKey || v.charName;
+  const manage = () => navigateTo({ name: "group-subgroups", groupId: v.groupId, charKey });
+  $p.find("#ms-footer").on("click.ms", "[data-action='group-subgroups']", manage);
+  $p.find("#ms-body, #ms-footer").on("click.ms", "[data-action='subgroup-settings']", () => {
+    if (!folder) return manage();
+    showSubGroupEditDialog({ groupId: v.groupId, charKey }, folder.id, renderView);
   });
-  return html;
-}
-
-function bindCharFolderEvents($p, v, key) {
-  const $body = $p.find("#ms-body");
-  $body.on("click.ms", "[data-char-folder-action]", async function () {
-    const action = this.dataset.charFolderAction;
-    const folderId = $(this).closest("[data-char-folder-id]").attr("data-char-folder-id");
-    const folder = getCharFolder(key, folderId);
-    if (action === "back") {
-      const parent = viewStack[viewStack.length - 2];
-      if (parent?.name === "character" && (parent.charKey || parent.charName) === key && !parent.charFolderId) navigateBack();
-      else navigateTo({ name: "character", charKey: key });
-      return;
-    }
-    if (action === "open" && folder) {
-      navigateTo({ name: "character", charKey: key, charFolderId: folder.id });
-      return;
-    }
-    if (action === "manage") {
-      v._manageCharFolders = !v._manageCharFolders;
-    } else {
-      if (action === "create" || (action === "rename" && folder)) {
-        const name = await promptCharFolderName(key, folder);
-        if (!name || currentView() !== v) return;
-        if (folder) folder.name = name.trim();
-        else createCharFolder(key, name.trim());
-      } else if (action === "delete" && folder) {
-        const ok = await msConfirm(`删除「${folder.name}」？文件夹内的剧场会移回角色主页，原有分组和系列会保留。`, {
-          title: "删除角色文件夹", dangerous: true, okText: "删除文件夹",
-        });
-        if (!ok || currentView() !== v) return;
-        deleteCharFolder(key, folder.id);
-        if (!getCharFolders(key).length) v._manageCharFolders = false;
-      } else if ((action === "up" || action === "down") && folder) {
-        moveCharFolder(key, folder.id, action === "up" ? -1 : 1);
-      } else return;
-      saveData();
-    }
-    v._savedScrollTop = $body.scrollTop();
-    renderView();
+  $p.find("#ms-body").on("click.ms", "[data-action='subgroup-back']", () => {
+    const parent = viewStack[viewStack.length - 2];
+    if (charKey) {
+      if (parent?.name === "character" && (parent.charKey || parent.charName) === charKey && !parent.charFolderId) navigateBack();
+      else navigateTo({ name: "character", charKey });
+    } else if (parent?.name === "group" && parent.groupId === v.groupId) navigateBack();
+    else navigateTo({
+      name: "group", groupId: v.groupId,
+      _promptLocation: { kind: "group", folderId: v.subGroupId, charScope: v.charScope },
+    });
   });
 }
 
@@ -13434,22 +13308,14 @@ function renderCharacter(v) {
   );
   $p.find("#ms-btn-export-group").attr("title", folder ? "导出此文件夹" : "导出该角色的全部剧场");
   const hasFilter = hasStagePromptResultFilters();
-  let body = buildRangeModeHint();
+  let body = folder ? buildFolderHeader({ name: displayName, color: "#b48cc8" }, folder) : "";
+  body += buildRangeModeHint();
   let visible = filtered;
-  if (folder) {
-    body += `<div class="ms-char-folder-bar ms-char-folder-path" data-char-folder-id="${escAttr(folder.id)}">
-      <button type="button" class="ms-subgroup-parent" data-char-folder-action="back"><i class="fa-solid fa-user" aria-hidden="true"></i><span>${esc(displayName)}</span></button>
-      <span>/</span><button type="button" class="ms-subgroup-parent" data-char-folder-action="rename" title="重命名角色文件夹"><i class="fa-solid fa-folder-open" aria-hidden="true"></i><span>${esc(folder.name)}</span><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
-    </div>`;
-  } else if (!hasFilter && !selectMode) {
+  if (!folder && !hasFilter && !selectMode) {
     const folders = getCharFolders(key);
-    const counts = new Map(folders.map((item) => [item.id, 0]));
-    visible = filtered.filter((prompt) => {
-      if (!counts.has(prompt.charFolderId)) return true;
-      counts.set(prompt.charFolderId, counts.get(prompt.charFolderId) + 1);
-      return false;
-    });
-    body += buildCharFolderSection(v, folders, counts);
+    const ids = new Set(folders.map((item) => item.id));
+    visible = filtered.filter((prompt) => !ids.has(prompt.charFolderId));
+    body += buildSubGroupEntries(key, folders, filtered, "charFolderId");
   }
   if (visible.length) body += renderPagedGroupBodyWithSeries(visible, true);
   else if (!filtered.length) {
@@ -13471,24 +13337,27 @@ function renderCharacter(v) {
     : list.length + " 条";
   $p.find("#ms-footer")
     .html(
-      selectMode
-        ? buildBatchFooter()
+      folder
+        ? buildFolderFooter(_cCntText, folder)
+        : selectMode
+        ? buildBatchFooter(true)
         : "<span>" +
             _cCntText +
             " · 角色专属" +
             (metaParts.length ? " · " + metaParts.join(" · ") : "") +
             '</span><div class="ms-footer-btns">' +
+            '<a data-action="group-subgroups" title="管理文件夹"><i class="fa-solid fa-folder-open"></i> 文件夹</a>' +
             (canEditBd
-              ? '<a data-action="char-bd"><i class="fa-solid fa-cake-candles"></i> ' +
+              ? '<a data-action="char-bd" title="设置生日"><i class="fa-solid fa-cake-candles"></i> ' +
                 (charBd ? "改生日 " + esc(charBd) : "设生日") +
                 "</a>"
               : '<span style="color:var(--SmartThemeQuoteColor,#666);font-size:11px;font-style:italic;opacity:0.7;"><i class="fa-solid fa-cake-candles" style="margin-right:3px;font-size:9px;color:#e88;"></i>生日 ' +
                 esc(charBd) +
                 " (作者已锁定)</span>") +
             (canShowPreview
-              ? ' <a data-action="char-bd-preview"><i class="fa-solid fa-eye"></i> 预览祝福</a>'
+              ? ' <a data-action="char-bd-preview" title="预览祝福"><i class="fa-solid fa-eye"></i> 预览祝福</a>'
               : "") +
-            ' <a data-action="char-bd-msg"><i class="fa-solid fa-envelope-open-text"></i> ' +
+            ' <a data-action="char-bd-msg" title="编辑祝福"><i class="fa-solid fa-envelope-open-text"></i> ' +
             (hasOwnBdVer ? "改祝福" : hasAnyBd ? "添加祝福" : "写祝福") +
             "</a>" +
             (isLockedByDate
@@ -13498,7 +13367,10 @@ function renderCharacter(v) {
     )
     .show();
   bindAllEvents();
-  bindCharFolderEvents($p, v, key);
+  bindFolderActions($p, v, folder);
+  $p.find("#ms-body").on("click.ms", "[data-sg-nav]", function () {
+    navigateTo({ name: "character", charKey: key, charFolderId: this.dataset.sgNav });
+  });
   $p.find("#ms-toolbar").on("click.ms", "#ms-btn-reorder", function () {
     navigateTo({ name: "reorder-prompts", charKey: key, charFolderId: v.charFolderId || null });
   });
@@ -22382,21 +22254,17 @@ function renderReorderTags() {
   });
 }
 function renderReorderSubGroups(v) {
-  var g = getGroup(v.groupId);
-  if (!g || !Array.isArray(g.subGroups) || g.subGroups.length < 2) {
-    navigateBack();
-    return;
-  }
+  const scope = getFolderScope(v);
+  const folders = scope?.folders();
+  if (!folders || folders.length < 2) return navigateBack();
   renderReorderList({
     title: "调整文件夹顺序",
-    getList: function () {
-      var gg = getGroup(v.groupId);
-      return gg && Array.isArray(gg.subGroups) ? gg.subGroups : [];
-    },
+    getList: () => folders,
+    afterChange: () => scope.setOrder(folders),
     renderIcon: function (sg) {
       return (
         '<i class="fa-solid fa-folder-open" style="color:' +
-        sg.color +
+        escAttr(sg.color || GROUP_COLORS[0]) +
         ';font-size:13px;flex-shrink:0;"></i>'
       );
     },
@@ -31286,9 +31154,9 @@ else {
 }
 
 function showGroupAssignDialog(opts) {
-  var allPrompts = getPromptsInGroup(opts.groupId);
+  var allPrompts = opts.prompts || getPromptsInGroup(opts.groupId);
   if (allPrompts.length === 0) {
-    toast("info", "本分组还没有剧场");
+    toast("info", opts.emptyMessage || "本分组还没有剧场");
     return;
   }
   enterBirthdayPanelMode();
@@ -31497,10 +31365,55 @@ function showGroupAssignDialog(opts) {
   });
 }
 
-function showSubGroupEditDialog(gid, sgid, onDone) {
-  var g = getGroup(gid);
-  var sg = getSubGroup(gid, sgid);
-  if (!g || !sg) return;
+// 文件夹界面共用，读写时只操作当前角色或分组的归属字段。
+function getFolderScope({ groupId, charKey }) {
+  const group = charKey ? null : getGroup(groupId);
+  if (!charKey && !group) return null;
+  const field = charKey ? "charFolderId" : "subGroupId";
+  const folders = () => charKey ? getCharFolders(charKey) : getSubGroups(group);
+  const prompts = () => charKey ? getPromptsByCharacter(charKey) : getPromptsInGroup(groupId);
+  const get = (id) => charKey ? getCharFolder(charKey, id) : getSubGroup(groupId, id);
+  return {
+    name: charKey ? getCharDisplayName(charKey) : group.name,
+    color: charKey ? "#b48cc8" : group.color,
+    field, folders, prompts, get,
+    contents: (id) => prompts().filter((p) => p[field] === id),
+    duplicate: (name, id) => charKey && folders().some((f) => f.id !== id && f.name === name),
+    create(name) {
+      if (!charKey) return createSubGroup(groupId, name);
+      createCharFolder(charKey, name);
+      saveData();
+    },
+    update(id, changes) {
+      if (!charKey) return updateSubGroup(groupId, id, changes);
+      const folder = get(id);
+      if (folder) {
+        Object.assign(folder, changes);
+        saveData();
+      }
+    },
+    setOrder(ordered) {
+      if (!charKey) return; // 分组排序直接修改原数组，角色列表是筛选后的副本。
+      let index = 0;
+      data.settings.charFolders = data.settings.charFolders.map((f) =>
+        f.character === charKey ? ordered[index++] : f,
+      );
+    },
+    remove(id, mode, target) {
+      if (!charKey) return deleteSubGroup(groupId, id, mode, target);
+      if (mode === "move" && get(target)) {
+        for (const p of prompts()) if (p.charFolderId === id) p.charFolderId = target;
+      }
+      deleteCharFolder(charKey, id);
+      saveData();
+    },
+  };
+}
+
+function showSubGroupEditDialog(v, sgid, onDone) {
+  const scope = getFolderScope(v);
+  const sg = scope?.get(sgid);
+  if (!sg) return;
   var work = {
     name: sg.name || "",
     color: sg.color || GROUP_COLORS[0],
@@ -31509,8 +31422,8 @@ function showSubGroupEditDialog(gid, sgid, onDone) {
   var _sgeSuffix = Math.random().toString(36).slice(2);
   var nameId = "ms-sge-name-" + _sgeSuffix;
   var noteId = "ms-sge-note-" + _sgeSuffix;
-  var cnt = getPromptsInSubGroup(gid, sgid).length;
-  var sgTotal = getSubGroups(g).length;
+  var cnt = scope.contents(sgid).length;
+  var sgTotal = scope.folders().length;
 
   function captureInputs($overlay) {
     var $n = $overlay.find("#" + nameId);
@@ -31528,7 +31441,7 @@ function showSubGroupEditDialog(gid, sgid, onDone) {
       escAttr(work.color) +
       ';font-size:13px;flex-shrink:0;"></i>' +
       '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' +
-      esc(g.name) +
+      esc(scope.name) +
       " · 共 " +
       sgTotal +
       " 个文件夹</span>" +
@@ -31568,7 +31481,7 @@ function showSubGroupEditDialog(gid, sgid, onDone) {
       esc(work.note) +
       "</textarea>";
     h +=
-      '<div style="margin-top:10px;text-align:right;"><a id="ms-sge-goto-manage" style="font-size:11px;color:var(--ms-accent);cursor:pointer;text-decoration:none;"><i class="fa-solid fa-sliders" style="margin-right:4px;"></i>管理本分组全部文件夹</a></div>';
+      '<div style="margin-top:10px;text-align:right;"><a id="ms-sge-goto-manage" style="font-size:11px;color:var(--ms-accent);cursor:pointer;text-decoration:none;"><i class="fa-solid fa-sliders" style="margin-right:4px;"></i>管理全部文件夹</a></div>';
     return h;
   }
 
@@ -31592,7 +31505,11 @@ function showSubGroupEditDialog(gid, sgid, onDone) {
             toast("warning", "名称不能为空");
             return false;
           }
-          updateSubGroup(gid, sgid, {
+          if (scope.duplicate(name, sgid)) {
+            toast("warning", "该角色已有同名文件夹");
+            return false;
+          }
+          scope.update(sgid, {
             name: name,
             color: work.color,
             note: (work.note || "").trim(),
@@ -31628,7 +31545,7 @@ function showSubGroupEditDialog(gid, sgid, onDone) {
         captureInputs($overlay);
         close(null);
         setTimeout(function () {
-          navigateTo({ name: "group-subgroups", groupId: gid });
+          navigateTo({ name: "group-subgroups", groupId: v.groupId, charKey: v.charKey });
         }, 200);
       });
     },
@@ -31637,33 +31554,25 @@ function showSubGroupEditDialog(gid, sgid, onDone) {
   });
 }
 function renderGroupSubGroups(v) {
-  var g = v.groupId ? getGroup(v.groupId) : null;
-  if (!g) {
-    navigateBack();
-    return;
-  }
+  const scope = getFolderScope(v);
+  if (!scope) return navigateBack();
   var expandedSgColorId = null;
-  var $p = setupPage("文件夹", "文件夹 · " + truncate(g.name, 14));
+  var $p = setupPage("文件夹", "文件夹 · " + truncate(scope.name, 14));
 
   function buildBody() {
     return '<div class="ms-page-minh">' + buildBodyInner() + "</div>";
   }
 
   function buildBodyInner() {
-    var gg = getGroup(v.groupId);
-    if (!gg) return "";
-    if (!Array.isArray(gg.subGroups)) gg.subGroups = [];
-    var sgList = getSubGroups(gg);
+    const sgList = scope.folders();
     var html = "";
-    var sgCounts = {};
-    var sgNoneCount = 0;
-    getPromptsInGroup(v.groupId).forEach(function (p) {
-      if (p.subGroupId && getSubGroup(v.groupId, p.subGroupId)) {
-        sgCounts[p.subGroupId] = (sgCounts[p.subGroupId] || 0) + 1;
-      } else {
-        sgNoneCount++;
-      }
-    });
+    const sgCounts = new Map(sgList.map((sg) => [sg.id, 0]));
+    let sgNoneCount = 0;
+    for (const p of scope.prompts()) {
+      const id = p[scope.field];
+      if (sgCounts.has(id)) sgCounts.set(id, sgCounts.get(id) + 1);
+      else sgNoneCount++;
+    }
     html +=
       '<div style="padding:6px 14px;font-size:11px;color:var(--SmartThemeQuoteColor,#888);font-style:italic;line-height:1.6;">' +
       '<i class="fa-solid fa-circle-info" style="color:var(--ms-accent);margin-right:4px;"></i>未归入任何文件夹的剧场会直接列在文件夹入口下方' +
@@ -31685,7 +31594,7 @@ function renderGroupSubGroups(v) {
     }
     html += '<div style="padding:0 14px;">';
     sgList.forEach(function (sg, sgIdx) {
-      var _sgCnt = sgCounts[sg.id] || 0;
+      var _sgCnt = sgCounts.get(sg.id) || 0;
       html +=
         '<div class="ms-sg-item">' +
         '<div class="ms-sg-row">' +
@@ -31693,45 +31602,45 @@ function renderGroupSubGroups(v) {
         (sgIdx + 1) +
         "</span>" +
         '<span class="ms-sg-dot" data-sg-color-toggle="' +
-        sg.id +
+        escAttr(sg.id) +
         '" style="background:' +
-        sg.color +
+        escAttr(sg.color || GROUP_COLORS[0]) +
         ';" title="点击更换颜色"></span>' +
         '<input type="text" class="ms-sg-input ms-sg-name-input" data-sg-id="' +
-        sg.id +
+        escAttr(sg.id) +
         '" value="' +
         escAttr(sg.name) +
         '" placeholder="文件夹名称">' +
         '<i class="fa-solid fa-angle-up ms-sg-icon-btn ms-sg-move" data-sg-dir="up" data-sg-id="' +
-        sg.id +
+        escAttr(sg.id) +
         '" title="上移" style="color:var(--SmartThemeQuoteColor,#888);' +
         (sgIdx === 0 ? "opacity:0.22;pointer-events:none;" : "") +
         '"></i>' +
         '<i class="fa-solid fa-angle-down ms-sg-icon-btn ms-sg-move" data-sg-dir="down" data-sg-id="' +
-        sg.id +
+        escAttr(sg.id) +
         '" title="下移" style="color:var(--SmartThemeQuoteColor,#888);' +
         (sgIdx === sgList.length - 1
           ? "opacity:0.22;pointer-events:none;"
           : "") +
         '"></i>' +
         '<i class="fa-solid fa-trash ms-sg-icon-btn ms-sg-del" data-sg-id="' +
-        sg.id +
+        escAttr(sg.id) +
         '" title="删除文件夹" style="color:var(--ms-danger);"></i>' +
         "</div>";
       if (expandedSgColorId === sg.id) {
         html +=
           '<div class="ms-sg-color-wrap">' +
-          buildColorPickerHTML(sg.color, "data-sg-id", sg.id) +
+          buildColorPickerHTML(sg.color || GROUP_COLORS[0], "data-sg-id", escAttr(sg.id)) +
           "</div>";
       }
       html +=
         '<div class="ms-sg-note"><input type="text" class="ms-sg-input ms-sg-note-input" data-sg-id="' +
-        sg.id +
+        escAttr(sg.id) +
         '" value="' +
         escAttr(sg.note || "") +
         '" placeholder="备注（可选）"></div>' +
         '<button class="ms-tbtn ms-sg-config" data-sg-id="' +
-        sg.id +
+        escAttr(sg.id) +
         '" style="width:calc(100% - 30px);margin-left:30px;text-align:center;font-size:11px;padding:5px 10px;display:flex;align-items:center;justify-content:center;gap:6px;">' +
         '<i class="fa-solid fa-list-check" style="color:var(--ms-accent);"></i><span>配置包含剧场</span>' +
         (_sgCnt > 0
@@ -31749,15 +31658,13 @@ function renderGroupSubGroups(v) {
   }
 
   function buildFooter() {
-    var gg = getGroup(v.groupId);
-    if (!gg) return "";
-    var total = getPromptsInGroup(v.groupId).length;
-    var cnt = Array.isArray(gg.subGroups) ? gg.subGroups.length : 0;
+    var total = scope.prompts().length;
+    var cnt = scope.folders().length;
     return (
       '<span><i class="fa-solid fa-folder" style="color:' +
-      gg.color +
+      scope.color +
       ';margin-right:4px;font-size:10px;"></i>' +
-      esc(gg.name) +
+      esc(scope.name) +
       " · " +
       cnt +
       " 个文件夹 · " +
@@ -31784,17 +31691,18 @@ function renderGroupSubGroups(v) {
       placeholder: "例如：日常 / 剧情 / 节日",
       validate: function (val) {
         if (!val || !val.trim()) return "名称不能为空";
+        if (scope.duplicate(val.trim())) return "该角色已有同名文件夹";
         return null;
       },
     }).then(function (name) {
       if (!name || !name.trim()) return;
-      createSubGroup(v.groupId, name.trim());
+      scope.create(name.trim());
       refresh();
     });
   });
 
   $p.find("#ms-body").on("click.ms", "#ms-sgp-reorder", function () {
-    navigateTo({ name: "reorder-subgroups", groupId: v.groupId });
+    navigateTo({ name: "reorder-subgroups", groupId: v.groupId, charKey: v.charKey });
   });
 
   $p.find("#ms-body").on("click.ms", "[data-sg-color-toggle]", function (e) {
@@ -31812,7 +31720,7 @@ function renderGroupSubGroups(v) {
       var sgid = $(this).attr("data-sg-id");
       var color = $(this).data("color");
       if (!sgid || !color) return;
-      updateSubGroup(v.groupId, sgid, { color: color });
+      scope.update(sgid, { color });
       refresh();
     },
   );
@@ -31825,44 +31733,40 @@ function renderGroupSubGroups(v) {
       var sgid = $(this).attr("data-sg-id");
       var color = $(this).val();
       if (!sgid || !color) return;
-      updateSubGroup(v.groupId, sgid, { color: color });
+      scope.update(sgid, { color });
       refresh();
     },
   );
 
   $p.find("#ms-body").on("click.ms", ".ms-sg-move", function () {
-    var sgid = $(this).data("sg-id");
+    var sgid = $(this).attr("data-sg-id");
     var dir = $(this).data("sg-dir");
-    var gg = getGroup(v.groupId);
-    if (!gg || !Array.isArray(gg.subGroups)) return;
-    var idx = -1;
-    for (var i = 0; i < gg.subGroups.length; i++) {
-      if (gg.subGroups[i].id === sgid) {
-        idx = i;
-        break;
-      }
-    }
-    if (idx < 0) return;
-    var swap = dir === "up" ? idx - 1 : idx + 1;
-    if (swap < 0 || swap >= gg.subGroups.length) return;
-    var tmp = gg.subGroups[idx];
-    gg.subGroups[idx] = gg.subGroups[swap];
-    gg.subGroups[swap] = tmp;
+    const folders = scope.folders();
+    const idx = folders.findIndex((item) => item.id === sgid);
+    const swap = dir === "up" ? idx - 1 : idx + 1;
+    if (idx < 0 || swap < 0 || swap >= folders.length) return;
+    [folders[idx], folders[swap]] = [folders[swap], folders[idx]];
+    scope.setOrder(folders);
     saveData();
     refresh();
   });
 
   $p.find("#ms-body").on("input.ms", ".ms-sg-name-input", function () {
-    var sg = getSubGroup(v.groupId, $(this).data("sg-id"));
-    if (!sg) return;
+    var sg = scope.get($(this).attr("data-sg-id"));
+    if (!sg || v.charKey) return;
     sg.name = $(this).val();
     saveData();
   });
 
   $p.find("#ms-body").on("change.ms", ".ms-sg-name-input", function () {
-    var sg = getSubGroup(v.groupId, $(this).data("sg-id"));
+    var sg = scope.get($(this).attr("data-sg-id"));
     if (!sg) return;
     var val = ($(this).val() || "").trim();
+    if (v.charKey && (!val || scope.duplicate(val, sg.id))) {
+      $(this).val(sg.name);
+      toast("warning", val ? "该角色已有同名文件夹" : "名称不能为空");
+      return;
+    }
     if (!val) {
       val = "未命名";
       $(this).val(val);
@@ -31872,18 +31776,18 @@ function renderGroupSubGroups(v) {
   });
 
   $p.find("#ms-body").on("input.ms", ".ms-sg-note-input", function () {
-    var sg = getSubGroup(v.groupId, $(this).data("sg-id"));
+    var sg = scope.get($(this).attr("data-sg-id"));
     if (!sg) return;
     sg.note = $(this).val();
     saveData();
   });
 
   $p.find("#ms-body").on("click.ms", ".ms-sg-del", function () {
-    var sgid = $(this).data("sg-id");
-    var sg = getSubGroup(v.groupId, sgid);
+    var sgid = $(this).attr("data-sg-id");
+    var sg = scope.get(sgid);
     if (!sg) return;
     var sgName = sg.name;
-    var affected = getPromptsInSubGroup(v.groupId, sgid);
+    var affected = scope.contents(sgid);
     if (affected.length === 0) {
       msConfirm("确定删除文件夹「" + sgName + "」吗？", {
         title: "删除文件夹",
@@ -31891,13 +31795,13 @@ function renderGroupSubGroups(v) {
         okText: "删除",
       }).then(function (ok) {
         if (!ok) return;
-        deleteSubGroup(v.groupId, sgid);
+        scope.remove(sgid);
         expandedSgColorId = null;
         refresh();
       });
       return;
     }
-    var others = getSubGroups(getGroup(v.groupId)).filter(function (x) {
+    var others = scope.folders().filter(function (x) {
       return x.id !== sgid;
     });
     var moveOptsH = "";
@@ -31907,10 +31811,10 @@ function renderGroupSubGroups(v) {
       others.forEach(function (o) {
         moveOptsH +=
           '<div class="ms-import-opt" data-sg-del-mode="move" data-sg-del-target="' +
-          o.id +
+          escAttr(o.id) +
           '" style="padding:8px 12px;margin-bottom:4px;display:flex;align-items:center;gap:8px;">' +
           '<span class="ms-sg-dot" style="cursor:default;background:' +
-          o.color +
+          escAttr(o.color || GROUP_COLORS[0]) +
           ';"></span><span style="font-size:12px;">' +
           esc(o.name) +
           "</span></div>";
@@ -31929,9 +31833,9 @@ function renderGroupSubGroups(v) {
         affected.length +
         " 条剧场</strong>，请选择处理方式：</div>" +
         '<div class="ms-import-opt" data-sg-del-mode="detach"><div class="ms-import-opt-title"><i class="fa-solid fa-inbox"></i> 仅解除归属</div><div class="ms-import-opt-desc">剧场保留，归入「未分类」</div></div>' +
-        '<div class="ms-import-opt" data-sg-del-mode="delete" style="border-color:rgba(var(--ms-danger-rgb),0.4);"><div class="ms-import-opt-title" style="color:var(--ms-danger);"><i class="fa-solid fa-trash"></i> 连剧场一起删除</div><div class="ms-import-opt-desc">' +
+        (v.charKey ? "" : '<div class="ms-import-opt" data-sg-del-mode="delete" style="border-color:rgba(var(--ms-danger-rgb),0.4);"><div class="ms-import-opt-title" style="color:var(--ms-danger);"><i class="fa-solid fa-trash"></i> 连剧场一起删除</div><div class="ms-import-opt-desc">' +
         affected.length +
-        " 条剧场将被永久删除，不可撤销</div></div>" +
+        " 条剧场将被永久删除，不可撤销</div></div>") +
         moveOptsH,
       buttons: [{ text: "取消", value: null }],
       cancelValue: null,
@@ -31939,7 +31843,7 @@ function renderGroupSubGroups(v) {
         $overlay.on("click", "[data-sg-del-mode]", function () {
           var mode = $(this).attr("data-sg-del-mode");
           var target = $(this).attr("data-sg-del-target") || null;
-          if (mode === "delete") {
+          if (mode === "delete" && !v.charKey) {
             close(null);
             setTimeout(function () {
               msConfirm(
@@ -31951,19 +31855,14 @@ function renderGroupSubGroups(v) {
                 { title: "二次确认", dangerous: true, okText: "删除" },
               ).then(function (ok2) {
                 if (!ok2) return;
-                deleteSubGroup(v.groupId, sgid, "delete");
+                scope.remove(sgid, "delete");
                 expandedSgColorId = null;
                 refresh();
               });
             }, 220);
             return;
           }
-          deleteSubGroup(
-            v.groupId,
-            sgid,
-            mode === "move" ? "move" : "detach",
-            target,
-          );
+          scope.remove(sgid, mode, target);
           close("done");
           expandedSgColorId = null;
           refresh();
@@ -31973,12 +31872,13 @@ function renderGroupSubGroups(v) {
   });
 
   $p.find("#ms-body").on("click.ms", ".ms-sg-config", function () {
-    var sgid = $(this).data("sg-id");
-    var sg = getSubGroup(v.groupId, sgid);
+    var sgid = $(this).attr("data-sg-id");
+    var sg = scope.get(sgid);
     if (!sg) return;
     showGroupAssignDialog({
       title: "配置「" + truncate(sg.name, 18) + "」的包含剧场",
-      groupId: v.groupId,
+      prompts: scope.prompts(),
+      emptyMessage: v.charKey ? "该角色还没有剧场" : "",
       ownerId: sgid,
       desc:
         "勾选要归入「<strong>" +
@@ -31987,19 +31887,17 @@ function renderGroupSubGroups(v) {
       otherLabel: "属于其它文件夹",
       freeHint: "只勾选尚未归入任何文件夹的剧场",
       getOwner: function (p) {
-        if (p.subGroupId && getSubGroup(v.groupId, p.subGroupId))
-          return p.subGroupId;
-        return null;
+        return scope.get(p[scope.field])?.id || null;
       },
       ownerNameOf: function (id) {
-        var o = getSubGroup(v.groupId, id);
+        var o = scope.get(id);
         return o ? o.name : "";
       },
       apply: function (working, allPrompts) {
         allPrompts.forEach(function (p) {
           var target = working[p.id] || null;
-          if ((p.subGroupId || null) !== target) {
-            p.subGroupId = target;
+          if ((p[scope.field] || null) !== target) {
+            p[scope.field] = target;
             p.updatedAt = Date.now();
           }
         });

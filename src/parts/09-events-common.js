@@ -691,8 +691,8 @@ function bindAllEvents() {
   $footer.on("click.ms", "[data-action='library-organize']", (e) => {
     e.preventDefault();
     const view = currentView();
-    if (!["list", "group", "subgroup"].includes(view.name)) return;
-    if (hasStagePromptResultFilters() || (view.name === "subgroup" && view.charScope)) {
+    if (!["list", "group", "subgroup", "character"].includes(view.name)) return;
+    if (view.name === "character" || hasStagePromptResultFilters() || (view.name === "subgroup" && view.charScope)) {
       openStageLibraryOrganize({ promptIds: getVisiblePromptIds() });
     } else if (view.name === "subgroup") {
       openStageLibraryOrganize({ groupId: view.groupId, folderId: view.subGroupId || SUBGROUP_NONE });

@@ -534,28 +534,19 @@ function buildListBody() {
   return html;
 }
 
-function buildSubGroupEntries(g, charScope) {
-  if (!isSubGroupEnabled(g)) return "";
-  var list = getSubGroupsInScope(g.id, charScope);
-  if (list.length === 0) return "";
+function buildSubGroupEntries(ownerId, folders, prompts, folderField, charScope = null) {
+  const contents = new Map(folders.map((folder) => [folder.id, []]));
+  for (const prompt of prompts) contents.get(prompt[folderField])?.push(prompt);
   var stageIds = data.settings.stageSelectedIds || [];
-  function _inScope(p) {
-    if (charScope === "_general") {
-      return !p.character;
-    }
-    if (charScope) return p.character === charScope;
-    return true;
-  }
   var html = "";
-  list.forEach(function (it) {
-    var sg = it.subGroup;
-    if (!sg) return;
-    var sgid = sg.id;
-    var iconBg = sg.color + "22";
-    var iconColor = sg.color;
-    var iconCls = "fa-folder-open";
-    var name = sg.name;
-    var scopePrompts = getPromptsInSubGroup(g.id, sgid).filter(_inScope);
+  folders.forEach(function (sg) {
+    const sgid = sg.id;
+    const scopePrompts = contents.get(sgid);
+    if (!scopePrompts.length && charScope && charScope !== "_general") return;
+    const iconColor = /^#[0-9a-f]{6}$/i.test(sg.color) ? sg.color : GROUP_COLORS[0];
+    const iconBg = iconColor + "22";
+    const iconCls = "fa-folder-open";
+    const name = sg.name;
     var hasStage =
       stageIds.length > 0 &&
       scopePrompts.some(function (p) {
@@ -574,14 +565,14 @@ function buildSubGroupEntries(g, charScope) {
           "</span>",
       );
     }
-    if (it.count === 0) {
+    if (scopePrompts.length === 0) {
       cntParts.push(
         '<span style="display:inline-flex;align-items:center;gap:2px;opacity:0.45;"><i class="fa-solid fa-masks-theater" style="font-size:8px;"></i>0</span>',
       );
     } else {
       cntParts.push(
         '<span style="display:inline-flex;align-items:center;gap:2px;"><i class="fa-solid fa-masks-theater" style="font-size:8px;opacity:0.7;"></i>' +
-          it.count +
+          scopePrompts.length +
           "</span>",
       );
     }
@@ -605,9 +596,9 @@ function buildSubGroupEntries(g, charScope) {
         '<div class="ms-series-check' +
         scCls +
         "\" data-series-ids='" +
-        JSON.stringify(scopeIds) +
+        escAttr(JSON.stringify(scopeIds)) +
         "' data-series-key=\"" +
-        escAttr(g.id + ":" + sgid + ":" + (charScope || "")) +
+        escAttr(ownerId + ":" + sgid + ":" + (charScope || "")) +
         '"><i class="fa-solid ' +
         (someSel && !allSel ? "fa-minus" : "fa-check") +
         '"></i></div>';
@@ -615,7 +606,7 @@ function buildSubGroupEntries(g, charScope) {
     html +=
       '<div class="ms-sg-entry' +
       (hasStage ? " ms-stage-injecting" : "") +
-      (it.count === 0 ? '" style="opacity:0.6;' : "") +
+      (scopePrompts.length === 0 ? '" style="opacity:0.6;' : "") +
       '" data-sg-nav="' +
       escAttr(sgid) +
       '" data-sg-scope="' +
@@ -645,17 +636,11 @@ function buildSubGroupEntries(g, charScope) {
   return html;
 }
 function buildSubGroupSection(g, charScope) {
-  var html = buildSubGroupEntries(g, charScope);
-  var noneList = getPromptsInSubGroup(g.id, SUBGROUP_NONE);
-  if (charScope === "_general") {
-    noneList = noneList.filter(function (p) {
-      return !p.character;
-    });
-  } else if (charScope) {
-    noneList = noneList.filter(function (p) {
-      return p.character === charScope;
-    });
-  }
+  const prompts = getPromptsInGroup(g.id).filter((p) =>
+    charScope === "_general" ? !p.character : !charScope || p.character === charScope,
+  );
+  let html = buildSubGroupEntries(g.id, getSubGroups(g), prompts, "subGroupId", charScope);
+  const noneList = prompts.filter((p) => !getSubGroup(g.id, p.subGroupId));
   if (noneList.length === 0) return html;
   html += renderGroupBodyWithSeries(sortPrompts(noneList));
   return html;
