@@ -160,8 +160,25 @@ function miniStagePackages() {
 }
 
 async function startMiniStage() {
+  // 停用时放弃仍在加载的副本。往返缓存恢复时继续使用同一个实例。
+  let stopped = false;
+  function onHide(event) {
+    if (!event.persisted) stopped = true;
+  }
+  window.addEventListener("pagehide", onHide);
+  try {
+    await loadMiniStage(() => stopped);
+  } catch (error) {
+    if (!stopped) throw error;
+  } finally {
+    window.removeEventListener("pagehide", onHide);
+  }
+}
+
+async function loadMiniStage(isStopped) {
   const packages = miniStagePackages();
   for (let i = 0; i < 40; i++) {
+    if (isStopped()) return;
     try { packages.runtime(); break; }
     catch { await new Promise(resolve => setTimeout(resolve, 250)); }
   }
@@ -172,7 +189,13 @@ async function startMiniStage() {
     try { app = await packages.local(info); break; }
     catch { continue; }
   }
-  if (!app) app = await packages.install(await packages.download(null, current?.serial));
+  if (isStopped()) return;
+  if (!app) {
+    const pkg = await packages.download(null, current?.serial);
+    if (isStopped()) return;
+    app = await packages.install(pkg);
+  }
+  if (isStopped()) return;
   globalThis.__miniStageLocalBuild = app.build;
   const url = URL.createObjectURL(new Blob([app.source], { type: "text/javascript" }));
   try { await import(url); }

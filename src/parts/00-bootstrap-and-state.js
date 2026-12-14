@@ -98,6 +98,7 @@ let flushGroupEdit = null;
 let activeDropdownCleanup = null;
 let longPressTimer = null;
 let _editDraftTimer = null;
+let pendingEditDraft = null;
 let longPressTriggered = false;
 let escKeyHandler = null;
 let _injectIndicatorIdx = 0;
@@ -496,16 +497,20 @@ function watchStageOverlayLayout(panel, overlay, layout, content) {
     )
       schedule();
   });
-  const changes = new MutationObserver(() => {
-    if (overlay.parentElement === panel && panel.isConnected) {
-      schedule();
-      return;
-    }
+  function disconnect() {
+    stageLifetime.signal.removeEventListener("abort", disconnect);
     resize.disconnect();
     changes.disconnect();
     win.cancelAnimationFrame(raf);
     toggleViewportListeners("removeEventListener");
     content?.removeEventListener("load", schedule, true);
+  }
+  const changes = new MutationObserver(() => {
+    if (overlay.parentElement === panel && (panel.isConnected || stageSuspended)) {
+      schedule();
+      return;
+    }
+    disconnect();
     if (
       !panel.querySelector(
         ":scope > .ms-fit-panel, :scope > .ms-bi-group-popup",
@@ -532,6 +537,7 @@ function watchStageOverlayLayout(panel, overlay, layout, content) {
     content.addEventListener("load", schedule, true);
   }
   toggleViewportListeners("addEventListener");
+  stageLifetime.signal.addEventListener("abort", disconnect, { once: true });
   return update;
 }
 
@@ -824,7 +830,7 @@ function showModal(opts) {
         }
       }
     };
-    document.addEventListener("keydown", keyHandler, true);
+    document.addEventListener("keydown", keyHandler, { capture: true, signal: stageLifetime.signal });
     if (typeof opts.onShow === "function") {
       setTimeout(function () {
         if (closed || !overlay.isConnected) return;
@@ -1057,7 +1063,7 @@ function showFullscreenEditor(opts) {
       $overlay.find("#ms-fs-save").trigger("click");
     }
   }
-  document.addEventListener("keydown", handleEditorKey, true);
+  document.addEventListener("keydown", handleEditorKey, { capture: true, signal: stageLifetime.signal });
   if (setupKeyboardAdapt.refresh) setupKeyboardAdapt.refresh();
 }
 

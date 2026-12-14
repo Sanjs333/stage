@@ -1437,11 +1437,17 @@ function setupKeyboardAdapt(el) {
     if (!raf) raf = win.requestAnimationFrame(adapt);
   }
   setupKeyboardAdapt.refresh = schedule;
+  const { signal } = stageLifetime;
+  signal.addEventListener("abort", () => {
+    win.cancelAnimationFrame(raf);
+    clearTimeout(blurTimer);
+    setupKeyboardAdapt.refresh = null;
+  }, { once: true });
   for (const { win: viewportWin } of msViewportChain(win)) {
-    viewportWin.visualViewport?.addEventListener("resize", schedule);
-    viewportWin.visualViewport?.addEventListener("scroll", schedule);
-    viewportWin.addEventListener("resize", schedule);
-    if (viewportWin !== win) viewportWin.addEventListener("scroll", schedule, { passive: true });
+    viewportWin.visualViewport?.addEventListener("resize", schedule, { signal });
+    viewportWin.visualViewport?.addEventListener("scroll", schedule, { signal });
+    viewportWin.addEventListener("resize", schedule, { signal });
+    if (viewportWin !== win) viewportWin.addEventListener("scroll", schedule, { passive: true, signal });
   }
   doc.addEventListener("focusin", function (e) {
     if (!keyboardField(e.target)) return;
@@ -1449,14 +1455,14 @@ function setupKeyboardAdapt(el) {
     lastFocus = e.target;
     lastEditLayout = "";
     schedule();
-  });
+  }, { signal });
   doc.addEventListener("focusout", function (e) {
     if (!keyboardField(e.target)) return;
     clearTimeout(blurTimer);
     // Keep buttons in place from pointer-down through click while the keyboard closes.
     blurTimer = setTimeout(function () { lastFocus = null; schedule(); }, 350);
     schedule();
-  });
+  }, { signal });
 }
 
 function makeDraggable() {
@@ -1573,5 +1579,6 @@ function addMenuButton() {
   $c.append(
     `<div id="${btnId}" class="list-group-item flex-container flexGap5 interactable" tabindex="0"><i class="fa-solid fa-masks-theater"></i><span>小剧场</span></div>`,
   );
-  $("#" + btnId).on("click", togglePanel);
+  const $button = $("#" + btnId).on("click", togglePanel);
+  trackStageRoot($button[0]);
 }

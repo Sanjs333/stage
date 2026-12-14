@@ -121,11 +121,14 @@ function setupEditMarkdownPreview(form, panel, renderMarkdown) {
     topButton.setAttribute("aria-disabled", String(target.scrollTop <= 1));
     bottomButton.setAttribute("aria-disabled", String(end - target.scrollTop <= 1));
   }
+  function disconnectPreview() {
+    resize.disconnect();
+    layout.disconnect();
+    stageLifetime.signal.removeEventListener("abort", disconnectPreview);
+  }
   function syncLayout() {
-    if (form.parentElement !== body || !form.isConnected) {
-      resize.disconnect();
-      layout.disconnect();
-    } else refresh();
+    if (form.parentElement !== body || (!form.isConnected && !stageSuspended)) disconnectPreview();
+    else refresh();
   }
   fields.addEventListener("scroll", (e) => { if (e.currentTarget === scroller) refresh(); }, { passive: true });
   function moveToEdge(e) {
@@ -141,8 +144,7 @@ function setupEditMarkdownPreview(form, panel, renderMarkdown) {
     const wasPreviewing = !!pane;
     if (pane) {
       refresh();
-      resize.disconnect();
-      layout.disconnect();
+      disconnectPreview();
       pane.remove();
       pane = scroller = mode = null;
       form.classList.remove("ms-edit-previewing");
@@ -178,6 +180,7 @@ function setupEditMarkdownPreview(form, panel, renderMarkdown) {
       layout = new MutationObserver(syncLayout);
       layout.observe(body, { childList: true });
       layout.observe(panel, { attributes: true, attributeFilter: ["class"] });
+      stageLifetime.signal.addEventListener("abort", disconnectPreview, { once: true });
       returnButton.focus({ preventScroll: true });
     }
     if (splitButton) splitButton.disabled = !wasPreviewing;
@@ -1314,6 +1317,7 @@ function renderEdit(v, draftMode = null) {
     } else if (_editDraftTimer) {
       clearTimeout(_editDraftTimer);
       _editDraftTimer = null;
+      pendingEditDraft = null;
     }
   }
   var _draftBannerH = "";
@@ -1715,22 +1719,19 @@ function renderEdit(v, draftMode = null) {
   });
   function scheduleDraftSave() {
     if (_editDraftTimer) clearTimeout(_editDraftTimer);
-    _editDraftTimer = setTimeout(function () {
+    pendingEditDraft = function () {
+      clearTimeout(_editDraftTimer);
       _editDraftTimer = null;
+      pendingEditDraft = null;
+      if (!$editForm[0]?.parentNode) return;
       saveDraft({
         promptId: v.promptId || null,
         charKey: getCurrentCharKeySafe() || null,
-        title: $p.find("#ms-edit-title").val() || "",
-        content: $p.find("#ms-edit-content").val() || "",
-        groupId: $p.find("#ms-edit-group").val() || "",
-        author: $p.find("#ms-edit-author").val() || "",
-        series: $p.find("#ms-edit-series").val() || "",
-        tags: editTags,
-        character: editCharacter,
-        subGroupId: editSubGroupId,
+        ...readEditForm(),
         savedAt: Date.now(),
       });
-    }, 2000);
+    };
+    _editDraftTimer = setTimeout(pendingEditDraft, 2000);
   }
   $editForm.on("input.ms", "#ms-edit-content", function () {
     um.scheduleCapture();

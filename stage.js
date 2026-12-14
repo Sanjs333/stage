@@ -3,10 +3,10 @@
 
 (function () {
   "use strict";
-const SCRIPT_BUILD_ID = "aeb13d2828af1fc23c29c6a9116ceecc77cc1c01b26b9f5fa806bd93ae5faa78";
+const SCRIPT_BUILD_ID = "f72982a8d8631aec59edc6f92a8186d4187a515e2853899ff570f71c7a8b5d1e";
 
-const STAGE_RELEASE = {"serial":1797182457789,"version":"3.9.4","notice":"**新增「我的发布」**\n\n创作者现可直接在小剧场内创建、管理及更新订阅合集，无需手动上传文件。\n\n- 支持连接 GitHub 账号，一键发布订阅合集。\n- 支持自由选择发布内容、保存草稿及管理多个合集。\n- 支持自动收录所选分组中的新增剧场。\n- 支持查看待推送变更及历史发布记录。\n- 支持关联已有 GitHub Gist 订阅，保留原链接。确认后自动保存关联，无需推送。\n- 支持一键复制订阅链接，方便分享。\n\n**角色专属订阅**\n\n角色卡作者可为单个角色或同一 IP 下的多个角色创建专属剧场合集。发布时可选择同步角色生日、专属祝福和生日海报。角色生日当天，读者可在小剧场内解锁祝福与海报。\n\n**功能入口** 设置 → 创作与订阅 → 我的发布，或底栏 → 订阅 → 我的发布。\n\n**使用说明** 仅创作者发布或关联合集时需授权 GitHub，读者可直接通过链接订阅。所有更新均由创作者手动推送。","noticeId":"3f3a98e82037341fca02b751a76012ee8b9aba9b88ba8f643eeb82cca233d514"};
-const STAGE_SCRIPT_IMPORT = "function miniStagePackages() {\n  const roots = [\"https://sanjs333.github.io/stage/\", \"https://cdn.jsdelivr.net/gh/Sanjs333/stage@main/\"];\n  const key = \"miniStage_installed\";\n  const file = slot => \"mini-stage-app-\" + slot + \".json\";\n  const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, \"0\")).join(\"\");\n\n  async function digest(text) {\n    const bytes = new TextEncoder().encode(text);\n    if (globalThis.crypto?.subtle) return hex(new Uint8Array(await crypto.subtle.digest(\"SHA-256\", bytes)));\n    const state = new Uint32Array(8), k = new Uint32Array(64);\n    for (let p = 2, i = 0; i < 64; p++) {\n      let prime = true;\n      for (let j = 2; j * j <= p; j++) if (p % j === 0) prime = false;\n      if (!prime) continue;\n      if (i < 8) state[i] = Math.sqrt(p) * 0x100000000;\n      k[i++] = Math.cbrt(p) * 0x100000000;\n    }\n    const padded = new Uint8Array(Math.ceil((bytes.length + 9) / 64) * 64);\n    padded.set(bytes);\n    padded[bytes.length] = 128;\n    const view = new DataView(padded.buffer);\n    view.setUint32(padded.length - 4, bytes.length * 8);\n    const w = new Uint32Array(64);\n    const rot = (x, n) => (x >>> n) | (x << (32 - n));\n    for (let offset = 0; offset < padded.length; offset += 64) {\n      for (let i = 0; i < 16; i++) w[i] = view.getUint32(offset + i * 4);\n      for (let i = 16; i < 64; i++) {\n        const x = w[i - 15], y = w[i - 2];\n        w[i] = w[i - 16] + (rot(x, 7) ^ rot(x, 18) ^ (x >>> 3)) + w[i - 7] + (rot(y, 17) ^ rot(y, 19) ^ (y >>> 10));\n      }\n      let [a,b,c,d,e,f,g,h] = state;\n      for (let i = 0; i < 64; i++) {\n        const t = h + (rot(e, 6) ^ rot(e, 11) ^ rot(e, 25)) + ((e & f) ^ (~e & g)) + k[i] + w[i];\n        const u = (rot(a, 2) ^ rot(a, 13) ^ rot(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));\n        h = g; g = f; f = e; e = (d + t) | 0; d = c; c = b; b = a; a = (t + u) | 0;\n      }\n      [a,b,c,d,e,f,g,h].forEach((v,i) => state[i] += v);\n    }\n    return Array.from(state, x => x.toString(16).padStart(8, \"0\")).join(\"\");\n  }\n\n  function runtime() {\n    for (const host of [window.parent, window]) {\n      const st = host.SillyTavern || globalThis.SillyTavern;\n      for (const api of [st?.getContext?.(), st]) {\n        if (api?.extensionSettings && api.getRequestHeaders && api.saveSettingsDebounced) {\n          return { host, api, settings: api.extensionSettings };\n        }\n      }\n    }\n    throw Error(\"尚未连接酒馆，请稍后刷新\");\n  }\n  async function request(url, body) {\n    const { host, api } = runtime();\n    const remote = url.startsWith(\"https://\");\n    const controller = new AbortController();\n    const timer = setTimeout(() => controller.abort(), remote ? 12000 : 20000);\n    try {\n      const response = await host.fetch(url, {\n        signal: controller.signal, cache: \"no-store\", credentials: remote ? \"omit\" : \"same-origin\",\n        redirect: \"error\", referrerPolicy: \"no-referrer\",\n        ...(body && { method: \"POST\", headers: api.getRequestHeaders(), body: JSON.stringify(body) }),\n      });\n      if (!response.ok) throw Error(\"HTTP \" + response.status);\n      return await response.text();\n    } finally { clearTimeout(timer); }\n  }\n  async function saveFile(name, value) {\n    const json = JSON.stringify(value);\n    const bytes = new TextEncoder().encode(json);\n    const chunks = [];\n    for (let i = 0; i < bytes.length; i += 8192) chunks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));\n    await request(\"/api/files/upload\", { name, data: btoa(chunks.join(\"\")) });\n    if (await request(\"/user/files/\" + name) !== json) throw Error(\"酒馆文件写入校验失败\");\n  }\n\n  function valid(info) {\n    return Number.isSafeInteger(info?.serial) && info.serial > 0 && /^\\d+(?:\\.\\d+)*$/.test(info.version) && /^[a-f0-9]{64}$/.test(info.build);\n  }\n  async function verify(source, expected) {\n    const line = /^const SCRIPT_BUILD_ID = \"([a-f0-9]{64})\";\\n/m;\n    const build = source.match(line)?.[1];\n    const release = JSON.parse(source.match(/^const STAGE_RELEASE = (.+);$/m)?.[1] || \"null\");\n    const info = { ...release, build };\n    if (!valid(info) || (expected && (build !== expected.build || info.serial !== expected.serial || info.version !== expected.version)) ||\n        !source.startsWith(\"// Auto-generated from src/parts\") || !source.endsWith(\"\\n})();\\n\") ||\n        await digest(source.replace(line, \"\")) !== build) throw Error(\"小剧场构建校验失败\");\n    return { ...info, source };\n  }\n  async function fromSites(read) {\n    for (const root of roots) {\n      try { return await read(root); }\n      catch { continue; }\n    }\n    throw Error(\"两条线路都未取得可用版本，请稍后重试\");\n  }\n  function latest() {\n    return fromSites(async root => {\n      const info = JSON.parse(await request(root + \"src/parts/stage-release.json?t=\" + Date.now()));\n      if (!valid(info)) throw Error(\"版本清单无效\");\n      return info;\n    });\n  }\n  function download(expected, minimum = 0) {\n    return fromSites(async root => {\n      const source = await request(root + \"stage.js?t=\" + Date.now());\n      const pkg = await verify(source.replace(/\\r\\n/g, \"\\n\"), expected);\n      if (pkg.serial < minimum) throw Error(\"线路上的脚本版本过旧\");\n      return pkg;\n    });\n  }\n  function state() { return runtime().settings[key] || {}; }\n  async function persist(api) {\n    const event = (api.eventTypes || api.event_types)?.SETTINGS_UPDATED;\n    const events = api.eventSource;\n    if (!event || !events?.on || !events?.removeListener) return api.saveSettingsDebounced();\n    let timer, done;\n    const saved = new Promise((resolve, reject) => {\n      done = resolve;\n      timer = setTimeout(() => reject(Error(\"酒馆未确认保存设置，请稍后重试\")), 20000);\n      events.on(event, done);\n    });\n    try {\n      api.saveSettingsDebounced();\n      await saved;\n    } finally {\n      clearTimeout(timer);\n      events.removeListener(event, done);\n    }\n  }\n  async function local(info) {\n    if (!valid(info) || ![0, 1].includes(info.slot)) throw Error(\"无本地副本\");\n    const record = JSON.parse(await request(\"/user/files/\" + file(info.slot)));\n    return verify(record.source, info);\n  }\n  async function install(pkg, runningBuild) {\n    const { host, api, settings } = runtime();\n    const commit = async () => {\n      const { current, previous } = state();\n      if (current && (current.serial > pkg.serial || (current.serial === pkg.serial && current.build !== pkg.build))) {\n        throw Error(\"已保存更新的版本，未覆盖\");\n      }\n      const keep = previous && previous.build === runningBuild ? previous : current;\n      const slot = keep?.slot === 0 ? 1 : 0;\n      await saveFile(file(slot), { source: pkg.source });\n      if (state().current?.build !== current?.build) throw Error(\"另一个页面正在更新，请刷新\");\n      const { serial, build, version } = pkg;\n      const before = settings[key];\n      settings[key] = { current: { serial, build, version, slot }, previous: keep };\n      try { await persist(api); }\n      catch (error) {\n        if (settings[key]?.current?.build === build) settings[key] = before;\n        throw error;\n      }\n      return pkg;\n    };\n    return host.navigator?.locks ? host.navigator.locks.request(\"mini-stage:install\", commit) : commit();\n  }\n  return { runtime, saveFile, state, local, latest, download, install, digest };\n}\n\nasync function startMiniStage() {\n  const packages = miniStagePackages();\n  for (let i = 0; i < 40; i++) {\n    try { packages.runtime(); break; }\n    catch { await new Promise(resolve => setTimeout(resolve, 250)); }\n  }\n  const { current, previous } = packages.state();\n  let app;\n  for (const info of [current, previous]) {\n    if (!info) continue;\n    try { app = await packages.local(info); break; }\n    catch { continue; }\n  }\n  if (!app) app = await packages.install(await packages.download(null, current?.serial));\n  globalThis.__miniStageLocalBuild = app.build;\n  const url = URL.createObjectURL(new Blob([app.source], { type: \"text/javascript\" }));\n  try { await import(url); }\n  finally { URL.revokeObjectURL(url); }\n}\n\nstartMiniStage().catch(() => {\n  const message = \"小剧场启动失败，请检查网络和酒馆文件权限后刷新重试。\";\n  if (globalThis.toastr?.error) toastr.error(message);\n  else window.parent.alert(message);\n});";
+const STAGE_RELEASE = {"serial":1797212319507,"version":"3.9.4","notice":"**新增「我的发布」**\n\n创作者现可直接在小剧场内创建、管理及更新订阅合集，无需手动上传文件。\n\n- 支持连接 GitHub 账号，一键发布订阅合集。\n- 支持自由选择发布内容、保存草稿及管理多个合集。\n- 支持自动收录所选分组中的新增剧场。\n- 支持查看待推送变更及历史发布记录。\n- 支持关联已有 GitHub Gist 订阅，保留原链接。确认后自动保存关联，无需推送。\n- 支持一键复制订阅链接，方便分享。\n\n**角色专属订阅**\n\n角色卡作者可为单个角色或同一 IP 下的多个角色创建专属剧场合集。发布时可选择同步角色生日、专属祝福和生日海报。角色生日当天，读者可在小剧场内解锁祝福与海报。\n\n**功能入口** 设置 → 创作与订阅 → 我的发布，或底栏 → 订阅 → 我的发布。\n\n**使用说明** 仅创作者发布或关联合集时需授权 GitHub，读者可直接通过链接订阅。所有更新均由创作者手动推送。","noticeId":"3f3a98e82037341fca02b751a76012ee8b9aba9b88ba8f643eeb82cca233d514"};
+const STAGE_SCRIPT_IMPORT = "function miniStagePackages() {\n  const roots = [\"https://sanjs333.github.io/stage/\", \"https://cdn.jsdelivr.net/gh/Sanjs333/stage@main/\"];\n  const key = \"miniStage_installed\";\n  const file = slot => \"mini-stage-app-\" + slot + \".json\";\n  const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, \"0\")).join(\"\");\n\n  async function digest(text) {\n    const bytes = new TextEncoder().encode(text);\n    if (globalThis.crypto?.subtle) return hex(new Uint8Array(await crypto.subtle.digest(\"SHA-256\", bytes)));\n    const state = new Uint32Array(8), k = new Uint32Array(64);\n    for (let p = 2, i = 0; i < 64; p++) {\n      let prime = true;\n      for (let j = 2; j * j <= p; j++) if (p % j === 0) prime = false;\n      if (!prime) continue;\n      if (i < 8) state[i] = Math.sqrt(p) * 0x100000000;\n      k[i++] = Math.cbrt(p) * 0x100000000;\n    }\n    const padded = new Uint8Array(Math.ceil((bytes.length + 9) / 64) * 64);\n    padded.set(bytes);\n    padded[bytes.length] = 128;\n    const view = new DataView(padded.buffer);\n    view.setUint32(padded.length - 4, bytes.length * 8);\n    const w = new Uint32Array(64);\n    const rot = (x, n) => (x >>> n) | (x << (32 - n));\n    for (let offset = 0; offset < padded.length; offset += 64) {\n      for (let i = 0; i < 16; i++) w[i] = view.getUint32(offset + i * 4);\n      for (let i = 16; i < 64; i++) {\n        const x = w[i - 15], y = w[i - 2];\n        w[i] = w[i - 16] + (rot(x, 7) ^ rot(x, 18) ^ (x >>> 3)) + w[i - 7] + (rot(y, 17) ^ rot(y, 19) ^ (y >>> 10));\n      }\n      let [a,b,c,d,e,f,g,h] = state;\n      for (let i = 0; i < 64; i++) {\n        const t = h + (rot(e, 6) ^ rot(e, 11) ^ rot(e, 25)) + ((e & f) ^ (~e & g)) + k[i] + w[i];\n        const u = (rot(a, 2) ^ rot(a, 13) ^ rot(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));\n        h = g; g = f; f = e; e = (d + t) | 0; d = c; c = b; b = a; a = (t + u) | 0;\n      }\n      [a,b,c,d,e,f,g,h].forEach((v,i) => state[i] += v);\n    }\n    return Array.from(state, x => x.toString(16).padStart(8, \"0\")).join(\"\");\n  }\n\n  function runtime() {\n    for (const host of [window.parent, window]) {\n      const st = host.SillyTavern || globalThis.SillyTavern;\n      for (const api of [st?.getContext?.(), st]) {\n        if (api?.extensionSettings && api.getRequestHeaders && api.saveSettingsDebounced) {\n          return { host, api, settings: api.extensionSettings };\n        }\n      }\n    }\n    throw Error(\"尚未连接酒馆，请稍后刷新\");\n  }\n  async function request(url, body) {\n    const { host, api } = runtime();\n    const remote = url.startsWith(\"https://\");\n    const controller = new AbortController();\n    const timer = setTimeout(() => controller.abort(), remote ? 12000 : 20000);\n    try {\n      const response = await host.fetch(url, {\n        signal: controller.signal, cache: \"no-store\", credentials: remote ? \"omit\" : \"same-origin\",\n        redirect: \"error\", referrerPolicy: \"no-referrer\",\n        ...(body && { method: \"POST\", headers: api.getRequestHeaders(), body: JSON.stringify(body) }),\n      });\n      if (!response.ok) throw Error(\"HTTP \" + response.status);\n      return await response.text();\n    } finally { clearTimeout(timer); }\n  }\n  async function saveFile(name, value) {\n    const json = JSON.stringify(value);\n    const bytes = new TextEncoder().encode(json);\n    const chunks = [];\n    for (let i = 0; i < bytes.length; i += 8192) chunks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));\n    await request(\"/api/files/upload\", { name, data: btoa(chunks.join(\"\")) });\n    if (await request(\"/user/files/\" + name) !== json) throw Error(\"酒馆文件写入校验失败\");\n  }\n\n  function valid(info) {\n    return Number.isSafeInteger(info?.serial) && info.serial > 0 && /^\\d+(?:\\.\\d+)*$/.test(info.version) && /^[a-f0-9]{64}$/.test(info.build);\n  }\n  async function verify(source, expected) {\n    const line = /^const SCRIPT_BUILD_ID = \"([a-f0-9]{64})\";\\n/m;\n    const build = source.match(line)?.[1];\n    const release = JSON.parse(source.match(/^const STAGE_RELEASE = (.+);$/m)?.[1] || \"null\");\n    const info = { ...release, build };\n    if (!valid(info) || (expected && (build !== expected.build || info.serial !== expected.serial || info.version !== expected.version)) ||\n        !source.startsWith(\"// Auto-generated from src/parts\") || !source.endsWith(\"\\n})();\\n\") ||\n        await digest(source.replace(line, \"\")) !== build) throw Error(\"小剧场构建校验失败\");\n    return { ...info, source };\n  }\n  async function fromSites(read) {\n    for (const root of roots) {\n      try { return await read(root); }\n      catch { continue; }\n    }\n    throw Error(\"两条线路都未取得可用版本，请稍后重试\");\n  }\n  function latest() {\n    return fromSites(async root => {\n      const info = JSON.parse(await request(root + \"src/parts/stage-release.json?t=\" + Date.now()));\n      if (!valid(info)) throw Error(\"版本清单无效\");\n      return info;\n    });\n  }\n  function download(expected, minimum = 0) {\n    return fromSites(async root => {\n      const source = await request(root + \"stage.js?t=\" + Date.now());\n      const pkg = await verify(source.replace(/\\r\\n/g, \"\\n\"), expected);\n      if (pkg.serial < minimum) throw Error(\"线路上的脚本版本过旧\");\n      return pkg;\n    });\n  }\n  function state() { return runtime().settings[key] || {}; }\n  async function persist(api) {\n    const event = (api.eventTypes || api.event_types)?.SETTINGS_UPDATED;\n    const events = api.eventSource;\n    if (!event || !events?.on || !events?.removeListener) return api.saveSettingsDebounced();\n    let timer, done;\n    const saved = new Promise((resolve, reject) => {\n      done = resolve;\n      timer = setTimeout(() => reject(Error(\"酒馆未确认保存设置，请稍后重试\")), 20000);\n      events.on(event, done);\n    });\n    try {\n      api.saveSettingsDebounced();\n      await saved;\n    } finally {\n      clearTimeout(timer);\n      events.removeListener(event, done);\n    }\n  }\n  async function local(info) {\n    if (!valid(info) || ![0, 1].includes(info.slot)) throw Error(\"无本地副本\");\n    const record = JSON.parse(await request(\"/user/files/\" + file(info.slot)));\n    return verify(record.source, info);\n  }\n  async function install(pkg, runningBuild) {\n    const { host, api, settings } = runtime();\n    const commit = async () => {\n      const { current, previous } = state();\n      if (current && (current.serial > pkg.serial || (current.serial === pkg.serial && current.build !== pkg.build))) {\n        throw Error(\"已保存更新的版本，未覆盖\");\n      }\n      const keep = previous && previous.build === runningBuild ? previous : current;\n      const slot = keep?.slot === 0 ? 1 : 0;\n      await saveFile(file(slot), { source: pkg.source });\n      if (state().current?.build !== current?.build) throw Error(\"另一个页面正在更新，请刷新\");\n      const { serial, build, version } = pkg;\n      const before = settings[key];\n      settings[key] = { current: { serial, build, version, slot }, previous: keep };\n      try { await persist(api); }\n      catch (error) {\n        if (settings[key]?.current?.build === build) settings[key] = before;\n        throw error;\n      }\n      return pkg;\n    };\n    return host.navigator?.locks ? host.navigator.locks.request(\"mini-stage:install\", commit) : commit();\n  }\n  return { runtime, saveFile, state, local, latest, download, install, digest };\n}\n\nasync function startMiniStage() {\n  // 停用时放弃仍在加载的副本。往返缓存恢复时继续使用同一个实例。\n  let stopped = false;\n  function onHide(event) {\n    if (!event.persisted) stopped = true;\n  }\n  window.addEventListener(\"pagehide\", onHide);\n  try {\n    await loadMiniStage(() => stopped);\n  } catch (error) {\n    if (!stopped) throw error;\n  } finally {\n    window.removeEventListener(\"pagehide\", onHide);\n  }\n}\n\nasync function loadMiniStage(isStopped) {\n  const packages = miniStagePackages();\n  for (let i = 0; i < 40; i++) {\n    if (isStopped()) return;\n    try { packages.runtime(); break; }\n    catch { await new Promise(resolve => setTimeout(resolve, 250)); }\n  }\n  const { current, previous } = packages.state();\n  let app;\n  for (const info of [current, previous]) {\n    if (!info) continue;\n    try { app = await packages.local(info); break; }\n    catch { continue; }\n  }\n  if (isStopped()) return;\n  if (!app) {\n    const pkg = await packages.download(null, current?.serial);\n    if (isStopped()) return;\n    app = await packages.install(pkg);\n  }\n  if (isStopped()) return;\n  globalThis.__miniStageLocalBuild = app.build;\n  const url = URL.createObjectURL(new Blob([app.source], { type: \"text/javascript\" }));\n  try { await import(url); }\n  finally { URL.revokeObjectURL(url); }\n}\n\nstartMiniStage().catch(() => {\n  const message = \"小剧场启动失败，请检查网络和酒馆文件权限后刷新重试。\";\n  if (globalThis.toastr?.error) toastr.error(message);\n  else window.parent.alert(message);\n});";
 function miniStagePackages() {
   const roots = ["https://sanjs333.github.io/stage/", "https://cdn.jsdelivr.net/gh/Sanjs333/stage@main/"];
   const key = "miniStage_installed";
@@ -268,6 +268,7 @@ let flushGroupEdit = null;
 let activeDropdownCleanup = null;
 let longPressTimer = null;
 let _editDraftTimer = null;
+let pendingEditDraft = null;
 let longPressTriggered = false;
 let escKeyHandler = null;
 let _injectIndicatorIdx = 0;
@@ -666,16 +667,20 @@ function watchStageOverlayLayout(panel, overlay, layout, content) {
     )
       schedule();
   });
-  const changes = new MutationObserver(() => {
-    if (overlay.parentElement === panel && panel.isConnected) {
-      schedule();
-      return;
-    }
+  function disconnect() {
+    stageLifetime.signal.removeEventListener("abort", disconnect);
     resize.disconnect();
     changes.disconnect();
     win.cancelAnimationFrame(raf);
     toggleViewportListeners("removeEventListener");
     content?.removeEventListener("load", schedule, true);
+  }
+  const changes = new MutationObserver(() => {
+    if (overlay.parentElement === panel && (panel.isConnected || stageSuspended)) {
+      schedule();
+      return;
+    }
+    disconnect();
     if (
       !panel.querySelector(
         ":scope > .ms-fit-panel, :scope > .ms-bi-group-popup",
@@ -702,6 +707,7 @@ function watchStageOverlayLayout(panel, overlay, layout, content) {
     content.addEventListener("load", schedule, true);
   }
   toggleViewportListeners("addEventListener");
+  stageLifetime.signal.addEventListener("abort", disconnect, { once: true });
   return update;
 }
 
@@ -994,7 +1000,7 @@ function showModal(opts) {
         }
       }
     };
-    document.addEventListener("keydown", keyHandler, true);
+    document.addEventListener("keydown", keyHandler, { capture: true, signal: stageLifetime.signal });
     if (typeof opts.onShow === "function") {
       setTimeout(function () {
         if (closed || !overlay.isConnected) return;
@@ -1227,7 +1233,7 @@ function showFullscreenEditor(opts) {
       $overlay.find("#ms-fs-save").trigger("click");
     }
   }
-  document.addEventListener("keydown", handleEditorKey, true);
+  document.addEventListener("keydown", handleEditorKey, { capture: true, signal: stageLifetime.signal });
   if (setupKeyboardAdapt.refresh) setupKeyboardAdapt.refresh();
 }
 
@@ -3211,6 +3217,7 @@ function loadDraft() {
   return d;
 }
 function clearDraft() {
+  pendingEditDraft = null;
   if (_editDraftTimer) {
     clearTimeout(_editDraftTimer);
     _editDraftTimer = null;
@@ -13754,11 +13761,14 @@ function setupEditMarkdownPreview(form, panel, renderMarkdown) {
     topButton.setAttribute("aria-disabled", String(target.scrollTop <= 1));
     bottomButton.setAttribute("aria-disabled", String(end - target.scrollTop <= 1));
   }
+  function disconnectPreview() {
+    resize.disconnect();
+    layout.disconnect();
+    stageLifetime.signal.removeEventListener("abort", disconnectPreview);
+  }
   function syncLayout() {
-    if (form.parentElement !== body || !form.isConnected) {
-      resize.disconnect();
-      layout.disconnect();
-    } else refresh();
+    if (form.parentElement !== body || (!form.isConnected && !stageSuspended)) disconnectPreview();
+    else refresh();
   }
   fields.addEventListener("scroll", (e) => { if (e.currentTarget === scroller) refresh(); }, { passive: true });
   function moveToEdge(e) {
@@ -13774,8 +13784,7 @@ function setupEditMarkdownPreview(form, panel, renderMarkdown) {
     const wasPreviewing = !!pane;
     if (pane) {
       refresh();
-      resize.disconnect();
-      layout.disconnect();
+      disconnectPreview();
       pane.remove();
       pane = scroller = mode = null;
       form.classList.remove("ms-edit-previewing");
@@ -13811,6 +13820,7 @@ function setupEditMarkdownPreview(form, panel, renderMarkdown) {
       layout = new MutationObserver(syncLayout);
       layout.observe(body, { childList: true });
       layout.observe(panel, { attributes: true, attributeFilter: ["class"] });
+      stageLifetime.signal.addEventListener("abort", disconnectPreview, { once: true });
       returnButton.focus({ preventScroll: true });
     }
     if (splitButton) splitButton.disabled = !wasPreviewing;
@@ -14947,6 +14957,7 @@ function renderEdit(v, draftMode = null) {
     } else if (_editDraftTimer) {
       clearTimeout(_editDraftTimer);
       _editDraftTimer = null;
+      pendingEditDraft = null;
     }
   }
   var _draftBannerH = "";
@@ -15348,22 +15359,19 @@ function renderEdit(v, draftMode = null) {
   });
   function scheduleDraftSave() {
     if (_editDraftTimer) clearTimeout(_editDraftTimer);
-    _editDraftTimer = setTimeout(function () {
+    pendingEditDraft = function () {
+      clearTimeout(_editDraftTimer);
       _editDraftTimer = null;
+      pendingEditDraft = null;
+      if (!$editForm[0]?.parentNode) return;
       saveDraft({
         promptId: v.promptId || null,
         charKey: getCurrentCharKeySafe() || null,
-        title: $p.find("#ms-edit-title").val() || "",
-        content: $p.find("#ms-edit-content").val() || "",
-        groupId: $p.find("#ms-edit-group").val() || "",
-        author: $p.find("#ms-edit-author").val() || "",
-        series: $p.find("#ms-edit-series").val() || "",
-        tags: editTags,
-        character: editCharacter,
-        subGroupId: editSubGroupId,
+        ...readEditForm(),
         savedAt: Date.now(),
       });
-    }, 2000);
+    };
+    _editDraftTimer = setTimeout(pendingEditDraft, 2000);
   }
   $editForm.on("input.ms", "#ms-edit-content", function () {
     um.scheduleCapture();
@@ -18958,10 +18966,15 @@ async function checkAndShowChangelog() {
   }
 }
 
-function startStageUpdates() {
+function startStageUpdates(signal) {
   if (!isStageLocal()) return;
+  let noticeTimer, updateTimer;
+  signal?.addEventListener("abort", () => {
+    clearTimeout(noticeTimer);
+    clearTimeout(updateTimer);
+  }, { once: true });
   if (STAGE_RELEASE.noticeId) {
-    if (miniStagePackages().state().previous) setTimeout(checkAndShowChangelog, 1500);
+    if (miniStagePackages().state().previous) noticeTimer = setTimeout(checkAndShowChangelog, 1500);
     else if (!data.settings.lastStageNotice) {
       data.settings.lastStageNotice = STAGE_RELEASE.noticeId;
       saveData();
@@ -18975,9 +18988,9 @@ function startStageUpdates() {
     } catch (error) {
       if (!_msShuttingDown) console.info("[小剧场] 暂时无法更新，继续使用当前版本", error);
     }
-    if (!_msShuttingDown) setTimeout(tick, 6 * 3600000);
+    if (!_msShuttingDown) updateTimer = setTimeout(tick, 6 * 3600000);
   }
-  setTimeout(tick, 5000);
+  updateTimer = setTimeout(tick, 5000);
 }
 
 function _msSetHead(title, desc) {
@@ -27793,6 +27806,29 @@ function resetPanelPosition() {
   toast("info", "面板已回到默认位置", 500);
 }
 var _ballRestoring = false;
+// 只管理本次运行创建的节点。旧启动器下助手可能在进入往返缓存时移除它们。
+const stageRoots = new Map();
+function trackStageRoot(node) {
+  stageRoots.set(node, node.parentNode);
+}
+
+function restoreStageRoots() {
+  for (const [node, parent] of stageRoots) {
+    if (!node.isConnected && parent.isConnected && !parent.ownerDocument.getElementById(node.id)) {
+      parent.appendChild(node);
+    }
+  }
+  setupKeyboardAdapt.refresh?.();
+}
+
+function removeStageRoots() {
+  for (const node of stageRoots.keys()) {
+    node._msInputPrivacyObserver?.disconnect();
+    $(node).remove();
+  }
+  stageRoots.clear();
+}
+
 function ensurePanelStyles() {
   const doc = $("body")[0]?.ownerDocument || document;
   if (doc.getElementById(STYLE_ID)) return;
@@ -27800,6 +27836,7 @@ function ensurePanelStyles() {
   style.id = STYLE_ID;
   style.textContent = getCSS();
   doc.head.appendChild(style);
+  trackStageRoot(style);
 }
 function ensureFloatBall() {
   ensurePanelStyles();
@@ -27809,6 +27846,7 @@ function ensureFloatBall() {
     '<div id="ms-float-ball" title="小剧场"><i class="fa-solid fa-masks-theater"></i><span class="ms-ball-badge"></span></div>',
   );
   $b = $("#ms-float-ball");
+  trackStageRoot($b[0]);
   if (data.settings.ballPos) {
     $b[0].style.setProperty("top", data.settings.ballPos.top, "important");
     $b[0].style.setProperty("left", data.settings.ballPos.left, "important");
@@ -27888,7 +27926,7 @@ function syncBallBadge() {
 }
 
 function showFloatBall() {
-  if (data.settings.collapseMode !== "ball") return;
+  if (_msShuttingDown || data.settings.collapseMode !== "ball") return;
   var $b = ensureFloatBall();
   $b.addClass("visible");
   clampBallPos($b);
@@ -27971,12 +28009,14 @@ function makeBallDraggable($b) {
 }
 
 function showPanel() {
+  if (_msShuttingDown) return;
   hideFloatBall();
   ensurePanelStyles();
   let $p = $("#" + PANEL_ID);
   if ($p.length === 0) {
     $("body").append(getPanelHTML());
     $p = $("#" + PANEL_ID);
+    trackStageRoot($p[0]);
     if (data.settings.collapsed) {
       $p.addClass("ms-collapsed");
       $p.find("#ms-btn-collapse i").attr(
@@ -29712,11 +29752,17 @@ function setupKeyboardAdapt(el) {
     if (!raf) raf = win.requestAnimationFrame(adapt);
   }
   setupKeyboardAdapt.refresh = schedule;
+  const { signal } = stageLifetime;
+  signal.addEventListener("abort", () => {
+    win.cancelAnimationFrame(raf);
+    clearTimeout(blurTimer);
+    setupKeyboardAdapt.refresh = null;
+  }, { once: true });
   for (const { win: viewportWin } of msViewportChain(win)) {
-    viewportWin.visualViewport?.addEventListener("resize", schedule);
-    viewportWin.visualViewport?.addEventListener("scroll", schedule);
-    viewportWin.addEventListener("resize", schedule);
-    if (viewportWin !== win) viewportWin.addEventListener("scroll", schedule, { passive: true });
+    viewportWin.visualViewport?.addEventListener("resize", schedule, { signal });
+    viewportWin.visualViewport?.addEventListener("scroll", schedule, { signal });
+    viewportWin.addEventListener("resize", schedule, { signal });
+    if (viewportWin !== win) viewportWin.addEventListener("scroll", schedule, { passive: true, signal });
   }
   doc.addEventListener("focusin", function (e) {
     if (!keyboardField(e.target)) return;
@@ -29724,14 +29770,14 @@ function setupKeyboardAdapt(el) {
     lastFocus = e.target;
     lastEditLayout = "";
     schedule();
-  });
+  }, { signal });
   doc.addEventListener("focusout", function (e) {
     if (!keyboardField(e.target)) return;
     clearTimeout(blurTimer);
     // Keep buttons in place from pointer-down through click while the keyboard closes.
     blurTimer = setTimeout(function () { lastFocus = null; schedule(); }, 350);
     schedule();
-  });
+  }, { signal });
 }
 
 function makeDraggable() {
@@ -29848,7 +29894,8 @@ function addMenuButton() {
   $c.append(
     `<div id="${btnId}" class="list-group-item flex-container flexGap5 interactable" tabindex="0"><i class="fa-solid fa-masks-theater"></i><span>小剧场</span></div>`,
   );
-  $("#" + btnId).on("click", togglePanel);
+  const $button = $("#" + btnId).on("click", togglePanel);
+  trackStageRoot($button[0]);
 }
 
 async function deleteLastPair() {
@@ -29892,6 +29939,28 @@ async function hideLastPair() {
   toast("success", "已隐藏 " + idsToHide.length + " 条消息");
 }
 
+const stageLifetime = new AbortController();
+let stageSuspended = false;
+let stageReady = false;
+const stageBindings = [];
+
+// 酒馆助手在每次 pagehide 都会注销事件和宏，包括浏览器往返缓存。
+function listenStageEvent(event, listener) {
+  eventOn(event, listener);
+  if (typeof eventRemoveListener === "function") {
+    stageBindings.push(() => eventRemoveListener(event, listener));
+  }
+}
+
+function registerStageMacro(pattern, replace) {
+  const registration = registerMacroLike(pattern, replace);
+  if (registration?.unregister) {
+    // 同一回调由本实例统一注销，避免每次后退都在助手的 jQuery 事件队列里留一份。
+    $(window).off("pagehide", registration.unregister);
+    stageBindings.push(registration.unregister);
+  }
+}
+
 function addScriptButton() {
   try {
     if (
@@ -29904,14 +29973,15 @@ function addScriptButton() {
         { name: "删除本轮", visible: true },
         { name: "隐藏本轮", visible: true },
       ]);
-      eventOn(getButtonEvent("小剧场"), togglePanel);
-      eventOn(getButtonEvent("删除本轮"), deleteLastPair);
-      eventOn(getButtonEvent("隐藏本轮"), hideLastPair);
+      listenStageEvent(getButtonEvent("小剧场"), togglePanel);
+      listenStageEvent(getButtonEvent("删除本轮"), deleteLastPair);
+      listenStageEvent(getButtonEvent("隐藏本轮"), hideLastPair);
     }
   } catch (e) {}
 }
 
 async function init() {
+  if (_msShuttingDown) return;
   const ctx = getCtx();
   if (!ctx) {
     setTimeout(init, 500);
@@ -29920,16 +29990,20 @@ async function init() {
   try {
     await prepareStageStorage(ctx, loadData);
   } catch (e) {
+    if (_msShuttingDown) return;
     disableStageStorageWrites();
     console.error("[小剧场] 存储初始化失败", e);
     toast("error", "小剧场未启动：" + e.message + "。原有数据未被清空，请处理后刷新重试。", 12000);
     return;
   }
+  if (_msShuttingDown) return;
   markTodayBirthdaysUnlocked();
   ensurePanelStyles();
   addMenuButton();
-  addScriptButton();
-  startStageUpdates();
+  stageReady = true;
+  if (!stageSuspended) bindStageEvents();
+  watchStageHost();
+  startStageUpdates(stageLifetime.signal);
   if (data.settings.panelWasVisible) {
     window.requestAnimationFrame(function () {
       if (panelVisible || !data.settings.panelWasVisible) return;
@@ -29937,7 +30011,7 @@ async function init() {
       else showPanel();
     });
   }
-  setTimeout(function () {
+  const birthdayTimer = setTimeout(function () {
     try {
       cleanOldDismissedBirthdays();
       var todays = getTodayBirthdayChars();
@@ -29948,18 +30022,25 @@ async function init() {
       console.warn("[小剧场] 生日自动打开失败", e);
     }
   }, 3500);
-  setTimeout(async function () {
+  const guidesTimer = setTimeout(async function () {
     try {
       await updateBuiltinGuidesFromRemote();
     } catch (e) {
       console.warn("[小剧场] 拉取远程指南失败，下次启动重试", e);
     }
   }, 15000);
+  stageLifetime.signal.addEventListener("abort", () => {
+    clearTimeout(birthdayTimer);
+    clearTimeout(guidesTimer);
+  }, { once: true });
+}
 
+function bindStageEvents() {
+  addScriptButton();
   try {
     if (typeof eventOn === "function" && typeof tavern_events !== "undefined") {
-      if (tavern_events.MESSAGE_SENT) eventOn(tavern_events.MESSAGE_SENT, recordStageSentMessage);
-      eventOn(tavern_events.CHAT_CHANGED, function () {
+      if (tavern_events.MESSAGE_SENT) listenStageEvent(tavern_events.MESSAGE_SENT, recordStageSentMessage);
+      listenStageEvent(tavern_events.CHAT_CHANGED, function () {
         _inputAppendList = [];
         _onGenerationCleanup?.();
         _avatarPathCache = {};
@@ -29997,7 +30078,7 @@ async function init() {
       };
       if (tavern_events.CHARACTER_EDITED) {
         var _charEditDebounce = null;
-        eventOn(tavern_events.CHARACTER_EDITED, function () {
+        listenStageEvent(tavern_events.CHARACTER_EDITED, function () {
           if (_charEditDebounce) clearTimeout(_charEditDebounce);
           _charEditDebounce = setTimeout(function () {
             _charEditDebounce = null;
@@ -30006,7 +30087,7 @@ async function init() {
         });
       }
       if (tavern_events.CHARACTER_DELETED) {
-        eventOn(tavern_events.CHARACTER_DELETED, function (info) {
+        listenStageEvent(tavern_events.CHARACTER_DELETED, function (info) {
           try {
             var deletedAvatar = info && info.character && info.character.avatar;
             if (deletedAvatar) {
@@ -30064,13 +30145,13 @@ async function init() {
         });
       }
       if (tavern_events.CHARACTER_DUPLICATED) {
-        eventOn(
+        listenStageEvent(
           tavern_events.CHARACTER_DUPLICATED,
           _invalidateAvatarOnCharChange,
         );
       }
       if (tavern_events.CHARACTER_RENAMED) {
-        eventOn(
+        listenStageEvent(
           tavern_events.CHARACTER_RENAMED,
           function (old_avatar, new_avatar) {
             if (!old_avatar || !new_avatar || old_avatar === new_avatar) {
@@ -30174,13 +30255,13 @@ async function init() {
         );
       }
       if (tavern_events.CHARACTER_PAGE_LOADED) {
-        eventOn(
+        listenStageEvent(
           tavern_events.CHARACTER_PAGE_LOADED,
           _invalidateAvatarOnCharChange,
         );
       }
 
-      eventOn(
+      listenStageEvent(
         tavern_events.GENERATION_AFTER_COMMANDS,
         async function (type, option, dry_run) {
           if (dry_run) return;
@@ -30295,7 +30376,7 @@ async function init() {
       );
 
       if (tavern_events.GENERATE_AFTER_DATA) {
-        eventOn(tavern_events.GENERATE_AFTER_DATA, recordStageInjectionRequest);
+        listenStageEvent(tavern_events.GENERATE_AFTER_DATA, recordStageInjectionRequest);
       }
       var _onGenerationCleanup = function () {
         _stageInjectionUsage = null;
@@ -30356,13 +30437,13 @@ async function init() {
           updateInjectIndicator();
         }
       };
-      eventOn(tavern_events.GENERATION_ENDED, _onGenerationEnded);
-      eventOn(tavern_events.GENERATION_STOPPED, _onGenerationCleanup);
+      listenStageEvent(tavern_events.GENERATION_ENDED, _onGenerationEnded);
+      listenStageEvent(tavern_events.GENERATION_STOPPED, _onGenerationCleanup);
     }
   } catch (e) {}
   try {
     if (typeof registerMacroLike === "function") {
-      registerMacroLike(/\{\{stage\}\}/gi, function (context, substring) {
+      registerStageMacro(/\{\{stage\}\}/gi, function (context, substring) {
         if (!data.settings.stageInjectEnabled) return "";
         if (_currentStagePrompts.length === 0) return "";
         if (data.settings.stageInjectMode !== "macro") return "";
@@ -30371,7 +30452,7 @@ async function init() {
         }
         return rememberStageInjectionText(substitudeMacros(buildStageContent(_currentStagePrompts)));
       });
-      registerMacroLike(
+      registerStageMacro(
         /\{\{stage_prompt\}\}/gi,
         function (context, substring) {
           if (!data.settings.stageInjectEnabled) return "";
@@ -30380,7 +30461,7 @@ async function init() {
           return rememberStageInjectionText(substitudeMacros(buildStageContent(_currentStagePrompts)));
         },
       );
-      registerMacroLike(/\{\{stage_title\}\}/gi, function (context, substring) {
+      registerStageMacro(/\{\{stage_title\}\}/gi, function (context, substring) {
         if (!data.settings.stageInjectEnabled) return "";
         if (_currentStagePrompts.length === 0) return "";
         return _currentStagePrompts
@@ -30391,6 +30472,11 @@ async function init() {
       });
     }
   } catch (e) {}
+  stageBindings.push(() => clearTimeout(_charEditDebounce));
+}
+
+function watchStageHost() {
+  const { signal } = stageLifetime;
   let themeDebounce;
   try {
     window._msThemeObs?.disconnect();
@@ -30442,10 +30528,10 @@ async function init() {
         Math.max(0, w.innerWidth - 100) + "px",
         "important",
       );
-  });
+  }, { signal });
   const storageHost = stageStorageHost() || window;
   function saveWhenHidden() {
-    if (storageHost.document.visibilityState === "hidden") void flushSave();
+    if (storageHost.document.visibilityState === "hidden") saveStageBeforeHide();
   }
   function warnUnsaved(event) {
     if (!hasPendingStageStorage()) return;
@@ -30453,25 +30539,57 @@ async function init() {
     event.preventDefault();
     event.returnValue = "";
   }
-  storageHost.document.addEventListener("visibilitychange", saveWhenHidden);
-  storageHost.addEventListener("beforeunload", warnUnsaved);
-  window.addEventListener("pagehide", function (event) {
-    void flushSave();
-    if (event.persisted) return;
+  storageHost.document.addEventListener("visibilitychange", saveWhenHidden, { signal });
+  storageHost.addEventListener("beforeunload", warnUnsaved, { signal });
+  signal.addEventListener("abort", () => {
     clearTimeout(themeDebounce);
     clearInterval(window._msThemePoll);
-    storageHost.document.removeEventListener("visibilitychange", saveWhenHidden);
-    storageHost.removeEventListener("beforeunload", warnUnsaved);
-    abortActiveFetches();
-    removeEscHandler();
-    if (window._msThemeObs) {
-      try {
-        window._msThemeObs.disconnect();
-      } catch (e) {}
-      window._msThemeObs = null;
-    }
-  });
+    window._msThemeObs?.disconnect();
+    window._msThemeObs = null;
+  }, { once: true });
 }
+
+function saveStageBeforeHide() {
+  pendingEditDraft?.();
+  if (_draftSaveTimer) {
+    clearTimeout(_draftSaveTimer);
+    _draftSaveTimer = null;
+    saveData();
+  }
+  void flushSave();
+}
+
+window.addEventListener("pagehide", (event) => {
+  if (_msShuttingDown) return;
+  stageSuspended = event.persisted;
+  for (const unbind of stageBindings.splice(0)) {
+    try { unbind(); } catch (e) { console.warn("[小剧场] 解除事件绑定失败", e); }
+  }
+  if (stageReady) {
+    try { saveStageBeforeHide(); } catch (e) { console.error("[小剧场] 离开时保存失败", e); }
+  }
+  if (stageSuspended) return;
+
+  abortActiveFetches();
+  stageLifetime.abort();
+  panelVisible = false;
+  clearTimeout(window._msMacroBusyTimer);
+  clearTimeout(window._msInjectLockTimer);
+  clearTimeout(longPressTimer);
+  clearTimeout(_searchTimer);
+  removeEscHandler();
+  for (const cleanup of [activeDropdownCleanup, bindReorderDrag._cleanup, closeTransferStation, removeStageRoots]) {
+    try { cleanup?.(); } catch (e) { console.warn("[小剧场] 清理界面失败", e); }
+  }
+}, { signal: stageLifetime.signal });
+
+window.addEventListener("pageshow", (event) => {
+  if (!event.persisted || !stageSuspended) return;
+  stageSuspended = false;
+  if (!stageReady) return;
+  restoreStageRoots();
+  bindStageEvents();
+}, { signal: stageLifetime.signal });
 
 if (typeof $ !== "undefined" && getCtx()) $(init);
 else {
@@ -30483,6 +30601,7 @@ else {
       $(init);
     } else if (att > 40) clearInterval(w);
   }, 500);
+  stageLifetime.signal.addEventListener("abort", () => clearInterval(w), { once: true });
 }
 
 function showGroupAssignDialog(opts) {
@@ -31549,7 +31668,9 @@ function _tsEffectiveUrl() {
 }
 
 function _tsGetHostWindow() {
-  return getParentWindowSafe() || window;
+  // 与主面板共用宿主，避免旧启动器的代理在往返缓存期间拆掉转换台 iframe。
+  const host = typeof $ === "function" && $("body")[0]?.ownerDocument.defaultView;
+  return host || getParentWindowSafe() || window;
 }
 
 function _tsMakeToken(hostWindow) {
@@ -32532,10 +32653,6 @@ function receiveTransferFromPaste() {
   } catch (e) {}
 })();
 
-try {
-  window.addEventListener("pagehide", closeTransferStation, { once: true });
-} catch (e) {}
-
   function batchStageLegacyTitle(line) {
     const match = /^ {0,3}【小剧场[ \t]*ver[.．][ \t]*(.+?)】((?:[ \t]*(?:（[^）\r\n]+）|\([^\r\n)]+\)))*)[ \t]*(?:\\)?[ \t]*$/i.exec(line);
     return match ? (match[1] + match[2]).trim() : "";
@@ -32782,10 +32899,12 @@ function batchStageAbort(signal) {
 // file providers can keep an outstanding browser read waiting indefinitely.
 async function batchStageWithDeadline(signal, message, run) {
   batchStageAbort(signal);
+  batchStageAbort(stageLifetime.signal);
   const controller = new AbortController();
   const child = controller.signal;
   const abortFromParent = () => controller.abort();
   signal?.addEventListener("abort", abortFromParent, { once: true });
+  stageLifetime.signal.addEventListener("abort", abortFromParent, { once: true });
   let onAbort;
   const cancelled = new Promise((_, reject) => {
     onAbort = () => {
@@ -32803,6 +32922,7 @@ async function batchStageWithDeadline(signal, message, run) {
     clearTimeout(timer);
     child.removeEventListener("abort", onAbort);
     signal?.removeEventListener("abort", abortFromParent);
+    stageLifetime.signal.removeEventListener("abort", abortFromParent);
   }
 }
 
@@ -33586,7 +33706,7 @@ function batchStageAiHelper() {
 function batchStageAiCall(system, user, signal, request, { stream, onStream, onReasoning, onStop } = {}) {
   return new Promise((resolve, reject) => {
     const abortError = () => new Error("Batch import AI request cancelled");
-    if (signal?.aborted) return reject(abortError());
+    if (signal?.aborted || stageLifetime.signal.aborted) return reject(abortError());
     const helper = request === undefined ? batchStageAiHelper() : null;
     if (typeof request !== "function" && !helper) {
       return reject(new Error("Tavern Helper generateRaw unavailable"));
@@ -33612,6 +33732,7 @@ function batchStageAiCall(system, user, signal, request, { stream, onStream, onR
       if (settled) return;
       settled = true;
       signal?.removeEventListener("abort", onAbort);
+      stageLifetime.signal.removeEventListener("abort", onAbort);
       unsubscribeEvents?.();
       callback(value);
     }
@@ -33639,6 +33760,7 @@ function batchStageAiCall(system, user, signal, request, { stream, onStream, onR
       else settle(callback, value);
     }
     signal?.addEventListener("abort", onAbort, { once: true });
+    stageLifetime.signal.addEventListener("abort", onAbort, { once: true });
     if (signal?.aborted) return onAbort();
     try {
       if (helper && (config.should_stream || onStop)) {

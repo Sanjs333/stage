@@ -144,6 +144,29 @@ function resetPanelPosition() {
   toast("info", "面板已回到默认位置", 500);
 }
 var _ballRestoring = false;
+// 只管理本次运行创建的节点。旧启动器下助手可能在进入往返缓存时移除它们。
+const stageRoots = new Map();
+function trackStageRoot(node) {
+  stageRoots.set(node, node.parentNode);
+}
+
+function restoreStageRoots() {
+  for (const [node, parent] of stageRoots) {
+    if (!node.isConnected && parent.isConnected && !parent.ownerDocument.getElementById(node.id)) {
+      parent.appendChild(node);
+    }
+  }
+  setupKeyboardAdapt.refresh?.();
+}
+
+function removeStageRoots() {
+  for (const node of stageRoots.keys()) {
+    node._msInputPrivacyObserver?.disconnect();
+    $(node).remove();
+  }
+  stageRoots.clear();
+}
+
 function ensurePanelStyles() {
   const doc = $("body")[0]?.ownerDocument || document;
   if (doc.getElementById(STYLE_ID)) return;
@@ -151,6 +174,7 @@ function ensurePanelStyles() {
   style.id = STYLE_ID;
   style.textContent = getCSS();
   doc.head.appendChild(style);
+  trackStageRoot(style);
 }
 function ensureFloatBall() {
   ensurePanelStyles();
@@ -160,6 +184,7 @@ function ensureFloatBall() {
     '<div id="ms-float-ball" title="小剧场"><i class="fa-solid fa-masks-theater"></i><span class="ms-ball-badge"></span></div>',
   );
   $b = $("#ms-float-ball");
+  trackStageRoot($b[0]);
   if (data.settings.ballPos) {
     $b[0].style.setProperty("top", data.settings.ballPos.top, "important");
     $b[0].style.setProperty("left", data.settings.ballPos.left, "important");
@@ -239,7 +264,7 @@ function syncBallBadge() {
 }
 
 function showFloatBall() {
-  if (data.settings.collapseMode !== "ball") return;
+  if (_msShuttingDown || data.settings.collapseMode !== "ball") return;
   var $b = ensureFloatBall();
   $b.addClass("visible");
   clampBallPos($b);
@@ -322,12 +347,14 @@ function makeBallDraggable($b) {
 }
 
 function showPanel() {
+  if (_msShuttingDown) return;
   hideFloatBall();
   ensurePanelStyles();
   let $p = $("#" + PANEL_ID);
   if ($p.length === 0) {
     $("body").append(getPanelHTML());
     $p = $("#" + PANEL_ID);
+    trackStageRoot($p[0]);
     if (data.settings.collapsed) {
       $p.addClass("ms-collapsed");
       $p.find("#ms-btn-collapse i").attr(

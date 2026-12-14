@@ -226,10 +226,15 @@ async function checkAndShowChangelog() {
   }
 }
 
-function startStageUpdates() {
+function startStageUpdates(signal) {
   if (!isStageLocal()) return;
+  let noticeTimer, updateTimer;
+  signal?.addEventListener("abort", () => {
+    clearTimeout(noticeTimer);
+    clearTimeout(updateTimer);
+  }, { once: true });
   if (STAGE_RELEASE.noticeId) {
-    if (miniStagePackages().state().previous) setTimeout(checkAndShowChangelog, 1500);
+    if (miniStagePackages().state().previous) noticeTimer = setTimeout(checkAndShowChangelog, 1500);
     else if (!data.settings.lastStageNotice) {
       data.settings.lastStageNotice = STAGE_RELEASE.noticeId;
       saveData();
@@ -243,7 +248,7 @@ function startStageUpdates() {
     } catch (error) {
       if (!_msShuttingDown) console.info("[小剧场] 暂时无法更新，继续使用当前版本", error);
     }
-    if (!_msShuttingDown) setTimeout(tick, 6 * 3600000);
+    if (!_msShuttingDown) updateTimer = setTimeout(tick, 6 * 3600000);
   }
-  setTimeout(tick, 5000);
+  updateTimer = setTimeout(tick, 5000);
 }

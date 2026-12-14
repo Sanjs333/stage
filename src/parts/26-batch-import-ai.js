@@ -135,7 +135,7 @@ function batchStageAiHelper() {
 function batchStageAiCall(system, user, signal, request, { stream, onStream, onReasoning, onStop } = {}) {
   return new Promise((resolve, reject) => {
     const abortError = () => new Error("Batch import AI request cancelled");
-    if (signal?.aborted) return reject(abortError());
+    if (signal?.aborted || stageLifetime.signal.aborted) return reject(abortError());
     const helper = request === undefined ? batchStageAiHelper() : null;
     if (typeof request !== "function" && !helper) {
       return reject(new Error("Tavern Helper generateRaw unavailable"));
@@ -161,6 +161,7 @@ function batchStageAiCall(system, user, signal, request, { stream, onStream, onR
       if (settled) return;
       settled = true;
       signal?.removeEventListener("abort", onAbort);
+      stageLifetime.signal.removeEventListener("abort", onAbort);
       unsubscribeEvents?.();
       callback(value);
     }
@@ -188,6 +189,7 @@ function batchStageAiCall(system, user, signal, request, { stream, onStream, onR
       else settle(callback, value);
     }
     signal?.addEventListener("abort", onAbort, { once: true });
+    stageLifetime.signal.addEventListener("abort", onAbort, { once: true });
     if (signal?.aborted) return onAbort();
     try {
       if (helper && (config.should_stream || onStop)) {

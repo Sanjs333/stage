@@ -19,7 +19,9 @@ function _tsEffectiveUrl() {
 }
 
 function _tsGetHostWindow() {
-  return getParentWindowSafe() || window;
+  // 与主面板共用宿主，避免旧启动器的代理在往返缓存期间拆掉转换台 iframe。
+  const host = typeof $ === "function" && $("body")[0]?.ownerDocument.defaultView;
+  return host || getParentWindowSafe() || window;
 }
 
 function _tsMakeToken(hostWindow) {
@@ -1001,7 +1003,3 @@ function receiveTransferFromPaste() {
     }
   } catch (e) {}
 })();
-
-try {
-  window.addEventListener("pagehide", closeTransferStation, { once: true });
-} catch (e) {}

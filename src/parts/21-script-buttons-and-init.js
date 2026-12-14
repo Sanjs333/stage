@@ -39,6 +39,28 @@ async function hideLastPair() {
   toast("success", "已隐藏 " + idsToHide.length + " 条消息");
 }
 
+const stageLifetime = new AbortController();
+let stageSuspended = false;
+let stageReady = false;
+const stageBindings = [];
+
+// 酒馆助手在每次 pagehide 都会注销事件和宏，包括浏览器往返缓存。
+function listenStageEvent(event, listener) {
+  eventOn(event, listener);
+  if (typeof eventRemoveListener === "function") {
+    stageBindings.push(() => eventRemoveListener(event, listener));
+  }
+}
+
+function registerStageMacro(pattern, replace) {
+  const registration = registerMacroLike(pattern, replace);
+  if (registration?.unregister) {
+    // 同一回调由本实例统一注销，避免每次后退都在助手的 jQuery 事件队列里留一份。
+    $(window).off("pagehide", registration.unregister);
+    stageBindings.push(registration.unregister);
+  }
+}
+
 function addScriptButton() {
   try {
     if (
@@ -51,14 +73,15 @@ function addScriptButton() {
         { name: "删除本轮", visible: true },
         { name: "隐藏本轮", visible: true },
       ]);
-      eventOn(getButtonEvent("小剧场"), togglePanel);
-      eventOn(getButtonEvent("删除本轮"), deleteLastPair);
-      eventOn(getButtonEvent("隐藏本轮"), hideLastPair);
+      listenStageEvent(getButtonEvent("小剧场"), togglePanel);
+      listenStageEvent(getButtonEvent("删除本轮"), deleteLastPair);
+      listenStageEvent(getButtonEvent("隐藏本轮"), hideLastPair);
     }
   } catch (e) {}
 }
 
 async function init() {
+  if (_msShuttingDown) return;
   const ctx = getCtx();
   if (!ctx) {
     setTimeout(init, 500);
@@ -67,16 +90,20 @@ async function init() {
   try {
     await prepareStageStorage(ctx, loadData);
   } catch (e) {
+    if (_msShuttingDown) return;
     disableStageStorageWrites();
     console.error("[小剧场] 存储初始化失败", e);
     toast("error", "小剧场未启动：" + e.message + "。原有数据未被清空，请处理后刷新重试。", 12000);
     return;
   }
+  if (_msShuttingDown) return;
   markTodayBirthdaysUnlocked();
   ensurePanelStyles();
   addMenuButton();
-  addScriptButton();
-  startStageUpdates();
+  stageReady = true;
+  if (!stageSuspended) bindStageEvents();
+  watchStageHost();
+  startStageUpdates(stageLifetime.signal);
   if (data.settings.panelWasVisible) {
     window.requestAnimationFrame(function () {
       if (panelVisible || !data.settings.panelWasVisible) return;
@@ -84,7 +111,7 @@ async function init() {
       else showPanel();
     });
   }
-  setTimeout(function () {
+  const birthdayTimer = setTimeout(function () {
     try {
       cleanOldDismissedBirthdays();
       var todays = getTodayBirthdayChars();
@@ -95,18 +122,25 @@ async function init() {
       console.warn("[小剧场] 生日自动打开失败", e);
     }
   }, 3500);
-  setTimeout(async function () {
+  const guidesTimer = setTimeout(async function () {
     try {
       await updateBuiltinGuidesFromRemote();
     } catch (e) {
       console.warn("[小剧场] 拉取远程指南失败，下次启动重试", e);
     }
   }, 15000);
+  stageLifetime.signal.addEventListener("abort", () => {
+    clearTimeout(birthdayTimer);
+    clearTimeout(guidesTimer);
+  }, { once: true });
+}
 
+function bindStageEvents() {
+  addScriptButton();
   try {
     if (typeof eventOn === "function" && typeof tavern_events !== "undefined") {
-      if (tavern_events.MESSAGE_SENT) eventOn(tavern_events.MESSAGE_SENT, recordStageSentMessage);
-      eventOn(tavern_events.CHAT_CHANGED, function () {
+      if (tavern_events.MESSAGE_SENT) listenStageEvent(tavern_events.MESSAGE_SENT, recordStageSentMessage);
+      listenStageEvent(tavern_events.CHAT_CHANGED, function () {
         _inputAppendList = [];
         _onGenerationCleanup?.();
         _avatarPathCache = {};
@@ -144,7 +178,7 @@ async function init() {
       };
       if (tavern_events.CHARACTER_EDITED) {
         var _charEditDebounce = null;
-        eventOn(tavern_events.CHARACTER_EDITED, function () {
+        listenStageEvent(tavern_events.CHARACTER_EDITED, function () {
           if (_charEditDebounce) clearTimeout(_charEditDebounce);
           _charEditDebounce = setTimeout(function () {
             _charEditDebounce = null;
@@ -153,7 +187,7 @@ async function init() {
         });
       }
       if (tavern_events.CHARACTER_DELETED) {
-        eventOn(tavern_events.CHARACTER_DELETED, function (info) {
+        listenStageEvent(tavern_events.CHARACTER_DELETED, function (info) {
           try {
             var deletedAvatar = info && info.character && info.character.avatar;
             if (deletedAvatar) {
@@ -211,13 +245,13 @@ async function init() {
         });
       }
       if (tavern_events.CHARACTER_DUPLICATED) {
-        eventOn(
+        listenStageEvent(
           tavern_events.CHARACTER_DUPLICATED,
           _invalidateAvatarOnCharChange,
         );
       }
       if (tavern_events.CHARACTER_RENAMED) {
-        eventOn(
+        listenStageEvent(
           tavern_events.CHARACTER_RENAMED,
           function (old_avatar, new_avatar) {
             if (!old_avatar || !new_avatar || old_avatar === new_avatar) {
@@ -321,13 +355,13 @@ async function init() {
         );
       }
       if (tavern_events.CHARACTER_PAGE_LOADED) {
-        eventOn(
+        listenStageEvent(
           tavern_events.CHARACTER_PAGE_LOADED,
           _invalidateAvatarOnCharChange,
         );
       }
 
-      eventOn(
+      listenStageEvent(
         tavern_events.GENERATION_AFTER_COMMANDS,
         async function (type, option, dry_run) {
           if (dry_run) return;
@@ -442,7 +476,7 @@ async function init() {
       );
 
       if (tavern_events.GENERATE_AFTER_DATA) {
-        eventOn(tavern_events.GENERATE_AFTER_DATA, recordStageInjectionRequest);
+        listenStageEvent(tavern_events.GENERATE_AFTER_DATA, recordStageInjectionRequest);
       }
       var _onGenerationCleanup = function () {
         _stageInjectionUsage = null;
@@ -503,13 +537,13 @@ async function init() {
           updateInjectIndicator();
         }
       };
-      eventOn(tavern_events.GENERATION_ENDED, _onGenerationEnded);
-      eventOn(tavern_events.GENERATION_STOPPED, _onGenerationCleanup);
+      listenStageEvent(tavern_events.GENERATION_ENDED, _onGenerationEnded);
+      listenStageEvent(tavern_events.GENERATION_STOPPED, _onGenerationCleanup);
     }
   } catch (e) {}
   try {
     if (typeof registerMacroLike === "function") {
-      registerMacroLike(/\{\{stage\}\}/gi, function (context, substring) {
+      registerStageMacro(/\{\{stage\}\}/gi, function (context, substring) {
         if (!data.settings.stageInjectEnabled) return "";
         if (_currentStagePrompts.length === 0) return "";
         if (data.settings.stageInjectMode !== "macro") return "";
@@ -518,7 +552,7 @@ async function init() {
         }
         return rememberStageInjectionText(substitudeMacros(buildStageContent(_currentStagePrompts)));
       });
-      registerMacroLike(
+      registerStageMacro(
         /\{\{stage_prompt\}\}/gi,
         function (context, substring) {
           if (!data.settings.stageInjectEnabled) return "";
@@ -527,7 +561,7 @@ async function init() {
           return rememberStageInjectionText(substitudeMacros(buildStageContent(_currentStagePrompts)));
         },
       );
-      registerMacroLike(/\{\{stage_title\}\}/gi, function (context, substring) {
+      registerStageMacro(/\{\{stage_title\}\}/gi, function (context, substring) {
         if (!data.settings.stageInjectEnabled) return "";
         if (_currentStagePrompts.length === 0) return "";
         return _currentStagePrompts
@@ -538,6 +572,11 @@ async function init() {
       });
     }
   } catch (e) {}
+  stageBindings.push(() => clearTimeout(_charEditDebounce));
+}
+
+function watchStageHost() {
+  const { signal } = stageLifetime;
   let themeDebounce;
   try {
     window._msThemeObs?.disconnect();
@@ -589,10 +628,10 @@ async function init() {
         Math.max(0, w.innerWidth - 100) + "px",
         "important",
       );
-  });
+  }, { signal });
   const storageHost = stageStorageHost() || window;
   function saveWhenHidden() {
-    if (storageHost.document.visibilityState === "hidden") void flushSave();
+    if (storageHost.document.visibilityState === "hidden") saveStageBeforeHide();
   }
   function warnUnsaved(event) {
     if (!hasPendingStageStorage()) return;
@@ -600,25 +639,57 @@ async function init() {
     event.preventDefault();
     event.returnValue = "";
   }
-  storageHost.document.addEventListener("visibilitychange", saveWhenHidden);
-  storageHost.addEventListener("beforeunload", warnUnsaved);
-  window.addEventListener("pagehide", function (event) {
-    void flushSave();
-    if (event.persisted) return;
+  storageHost.document.addEventListener("visibilitychange", saveWhenHidden, { signal });
+  storageHost.addEventListener("beforeunload", warnUnsaved, { signal });
+  signal.addEventListener("abort", () => {
     clearTimeout(themeDebounce);
     clearInterval(window._msThemePoll);
-    storageHost.document.removeEventListener("visibilitychange", saveWhenHidden);
-    storageHost.removeEventListener("beforeunload", warnUnsaved);
-    abortActiveFetches();
-    removeEscHandler();
-    if (window._msThemeObs) {
-      try {
-        window._msThemeObs.disconnect();
-      } catch (e) {}
-      window._msThemeObs = null;
-    }
-  });
+    window._msThemeObs?.disconnect();
+    window._msThemeObs = null;
+  }, { once: true });
 }
+
+function saveStageBeforeHide() {
+  pendingEditDraft?.();
+  if (_draftSaveTimer) {
+    clearTimeout(_draftSaveTimer);
+    _draftSaveTimer = null;
+    saveData();
+  }
+  void flushSave();
+}
+
+window.addEventListener("pagehide", (event) => {
+  if (_msShuttingDown) return;
+  stageSuspended = event.persisted;
+  for (const unbind of stageBindings.splice(0)) {
+    try { unbind(); } catch (e) { console.warn("[小剧场] 解除事件绑定失败", e); }
+  }
+  if (stageReady) {
+    try { saveStageBeforeHide(); } catch (e) { console.error("[小剧场] 离开时保存失败", e); }
+  }
+  if (stageSuspended) return;
+
+  abortActiveFetches();
+  stageLifetime.abort();
+  panelVisible = false;
+  clearTimeout(window._msMacroBusyTimer);
+  clearTimeout(window._msInjectLockTimer);
+  clearTimeout(longPressTimer);
+  clearTimeout(_searchTimer);
+  removeEscHandler();
+  for (const cleanup of [activeDropdownCleanup, bindReorderDrag._cleanup, closeTransferStation, removeStageRoots]) {
+    try { cleanup?.(); } catch (e) { console.warn("[小剧场] 清理界面失败", e); }
+  }
+}, { signal: stageLifetime.signal });
+
+window.addEventListener("pageshow", (event) => {
+  if (!event.persisted || !stageSuspended) return;
+  stageSuspended = false;
+  if (!stageReady) return;
+  restoreStageRoots();
+  bindStageEvents();
+}, { signal: stageLifetime.signal });
 
 if (typeof $ !== "undefined" && getCtx()) $(init);
 else {
@@ -630,4 +701,5 @@ else {
       $(init);
     } else if (att > 40) clearInterval(w);
   }, 500);
+  stageLifetime.signal.addEventListener("abort", () => clearInterval(w), { once: true });
 }

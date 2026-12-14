@@ -22,10 +22,12 @@ function batchStageAbort(signal) {
 // file providers can keep an outstanding browser read waiting indefinitely.
 async function batchStageWithDeadline(signal, message, run) {
   batchStageAbort(signal);
+  batchStageAbort(stageLifetime.signal);
   const controller = new AbortController();
   const child = controller.signal;
   const abortFromParent = () => controller.abort();
   signal?.addEventListener("abort", abortFromParent, { once: true });
+  stageLifetime.signal.addEventListener("abort", abortFromParent, { once: true });
   let onAbort;
   const cancelled = new Promise((_, reject) => {
     onAbort = () => {
@@ -43,6 +45,7 @@ async function batchStageWithDeadline(signal, message, run) {
     clearTimeout(timer);
     child.removeEventListener("abort", onAbort);
     signal?.removeEventListener("abort", abortFromParent);
+    stageLifetime.signal.removeEventListener("abort", abortFromParent);
   }
 }
 

@@ -821,6 +821,7 @@ function loadDraft() {
   return d;
 }
 function clearDraft() {
+  pendingEditDraft = null;
   if (_editDraftTimer) {
     clearTimeout(_editDraftTimer);
     _editDraftTimer = null;
