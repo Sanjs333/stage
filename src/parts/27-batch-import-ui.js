@@ -1573,7 +1573,7 @@ async function batchStageCommit(s, mode, refresh) {
         tagIds.add(tag.id);
       }
     }
-    createPrompt({title: row.title.trim() || "未命名", content: row.content, author: row.author, series: row.series, character: row.character,
+    createPrompt({title: row.title.trim() || "未命名", content: row.content, author: row.author, series: row.series, character: row.character, charFolderId: row.charFolderId || null,
       groupId, subGroupId: folder?.id || row.folderId, tags: [...tagIds]}, {deferSave: true});
   }
   if (newGroup) {
@@ -1978,6 +1978,8 @@ function batchStageDetailSaveFields(session, row, form, initial) {
   const sameTags = form.tags.length === initial.tags.length && initial.tags.every((id) => form.tags.includes(id));
   if (!sameTags) update("tagIds", [...form.tags]);
   if (form.character !== initial.character) update("character", form.character);
+  const charFolderId = getCharFolder(form.character, form.charFolderId)?.id || null;
+  if (charFolderId !== (row.charFolderId || null)) update("charFolderId", charFolderId);
   if (changed) row.confirmed = false;
   if (session.dedupEnabled && changed) batchStageUpdateLocalDedup(session);
   if (!batchStageDetailCanInclude(row)) row.include = row.confirmed = false;
@@ -2008,7 +2010,7 @@ function renderBatchStageDetailEditor(v, row, pendingGroup, notices) {
     prompt: {
       title: row.title || "", content: row.content || "", groupId: row.groupId || "",
       subGroupId: row.groupId === "_new" ? null : row.folderId || null,
-      author: row.author, series: row.series, character: row.character, tags: row.tagIds,
+      author: row.author, series: row.series, character: row.character, charFolderId: row.charFolderId || null, tags: row.tagIds,
     },
     pendingGroup, notices: notices + (row.newFolder ? `<div class="ms-char-count" style="padding:4px 14px;text-align:left;">建议文件夹：${esc(batchStageDraftFolderLabel(row))}。更改归属会清除此建议。</div>` : ""),
     renderMarkdown: renderBatchStageDraftMarkdown,
@@ -2048,7 +2050,7 @@ function renderBatchStageDetailEditor(v, row, pendingGroup, notices) {
       const splitRow = {
         id, title: "", content: row.content.slice(rawAt), groupId: row.groupId, folderId: row.folderId,
         ...(row.newFolder ? {newFolder: row.newFolder} : {}),
-        tagIds: [...(row.tagIds || [])], author: row.author || "", series: row.series || "", character: row.character || "",
+        tagIds: [...(row.tagIds || [])], author: row.author || "", series: row.series || "", character: row.character || "", charFolderId: row.charFolderId || null,
         include: false, confirmed: false, review: "missing-title", source: row.source,
       };
       row.content = row.content.slice(0, rawAt);

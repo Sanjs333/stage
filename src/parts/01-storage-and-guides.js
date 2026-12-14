@@ -67,6 +67,11 @@ function loadData(stored) {
         ? stored.subscriptions
         : [];
       data.settings = { ...data.settings, ...(stored.settings || {}) };
+      data.settings.charFolders = Array.isArray(stored.settings?.charFolders)
+        ? stored.settings.charFolders.filter((f) => f && typeof f.id === "string" && f.id &&
+            typeof f.character === "string" && f.character && typeof f.name === "string" && f.name.trim())
+        : [];
+      data.settings.charSortMode = stored.settings?.charSortMode || null;
       // A snapshot without presets must not inherit them from the previous dataset.
       data.settings.batchAiPromptPresets = normalizeBatchAiPromptPresets(
         stored.settings?.batchAiPromptPresets,
@@ -954,7 +959,86 @@ function cleanOrphanSubGroupIds() {
   return changed;
 }
 function getUngroupedPrompts() {
-  return data.prompts.filter((p) => !p.groupId || !getGroup(p.groupId));
+  return data.prompts.filter(isStageUngrouped);
+}
+
+function isStageCharacterOnly(prompt) {
+  return !!(
+    prompt &&
+    (!prompt.groupId || !getGroup(prompt.groupId)) &&
+    prompt.character &&
+    isLocalCharKey(prompt.character)
+  );
+}
+
+function isStageUngrouped(prompt) {
+  return !!(
+    prompt &&
+    (!prompt.groupId || !getGroup(prompt.groupId)) &&
+    !isStageCharacterOnly(prompt)
+  );
+}
+
+function getCharFolders(charKey) {
+  if (!charKey) return [];
+  if (!Array.isArray(data.settings.charFolders)) data.settings.charFolders = [];
+  return data.settings.charFolders.filter(function (folder) {
+    return folder && folder.character === charKey && folder.id;
+  });
+}
+
+function getCharFolder(charKey, folderId) {
+  if (!folderId) return null;
+  return (data.settings.charFolders || []).find(function (folder) {
+    return folder?.character === charKey && folder.id === folderId;
+  }) || null;
+}
+
+function createCharFolder(charKey, name) {
+  if (!charKey || !String(name || "").trim()) return null;
+  if (!Array.isArray(data.settings.charFolders)) data.settings.charFolders = [];
+  var folder = {
+    id: uid(),
+    character: charKey,
+    name: String(name).trim(),
+    color: GROUP_COLORS[data.settings.charFolders.length % GROUP_COLORS.length],
+  };
+  data.settings.charFolders.push(folder);
+  return folder;
+}
+
+function deleteCharFolder(charKey, folderId) {
+  if (!folderId) return;
+  data.prompts.forEach(function (prompt) {
+    if (prompt.character === charKey && prompt.charFolderId === folderId) {
+      prompt.charFolderId = null;
+    }
+  });
+  data.settings.charFolders = (data.settings.charFolders || []).filter(
+    function (folder) {
+      return !(folder && folder.character === charKey && folder.id === folderId);
+    },
+  );
+}
+
+function moveCharFolder(charKey, folderId, delta) {
+  var folders = getCharFolders(charKey);
+  var index = folders.findIndex(function (folder) {
+    return folder.id === folderId;
+  });
+  var target = Math.max(0, Math.min(folders.length - 1, index + delta));
+  if (index < 0 || target === index) return;
+  var from = data.settings.charFolders.indexOf(folders[index]);
+  var to = data.settings.charFolders.indexOf(folders[target]);
+  var moved = data.settings.charFolders.splice(from, 1)[0];
+  data.settings.charFolders.splice(to, 0, moved);
+}
+
+function setStageCharacter(prompt, charKey) {
+  if (!prompt || prompt.character === (charKey || "")) return;
+  delete prompt.charOrder;
+  prompt.character = charKey || "";
+  prompt.charFolderId = null;
 }
 function getStarredPrompts() {
   return data.prompts.filter((p) => p.starred);
@@ -1435,7 +1519,10 @@ function getUpcomingBirthdayChars(days) {
   return result;
 }
 function getAllCharactersWithStages() {
-  const map = {};
+  const map = Object.create(null);
+  for (const folder of data.settings.charFolders || []) {
+    if (folder?.character) map[folder.character] = [];
+  }
   data.prompts.forEach((p) => {
     if (p.character && p.character.trim()) {
       const name = p.character.trim();
@@ -1565,6 +1652,9 @@ function getTagSourceGroups(tagId) {
     if (g) {
       if (!groupMap[g.id]) groupMap[g.id] = { group: g, count: 0 };
       groupMap[g.id].count++;
+    } else if (isStageCharacterOnly(p)) {
+      groupMap._character_only ??= { group: { id: "_character_only", name: "角色专属", color: "#b48cc8" }, count: 0 };
+      groupMap._character_only.count++;
     } else {
       ungroupedCount++;
     }
@@ -1628,8 +1718,18 @@ function sortTagIds(tagIds) {
   });
 }
 
-function sortPrompts(list) {
-  const mode = data.settings.sortMode || "created-desc";
+function getCharacterViewPrompts(v) {
+  const key = v.charKey || v.charName;
+  let list = getPromptsByCharacter(key);
+  if (v.charFolderId) {
+    if (!getCharFolder(key, v.charFolderId)) return [];
+    list = list.filter((p) => p.charFolderId === v.charFolderId);
+  }
+  return list.sort((a, b) => (a.charOrder ?? Infinity) - (b.charOrder ?? Infinity));
+}
+
+function sortPrompts(list, overrideMode) {
+  const mode = overrideMode || data.settings.sortMode || "created-desc";
   const sorted = [...list];
   sorted.sort((a, b) => {
     if (a.pinned && !b.pinned) return -1;

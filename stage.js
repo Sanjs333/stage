@@ -3,9 +3,9 @@
 
 (function () {
   "use strict";
-const SCRIPT_BUILD_ID = "f72982a8d8631aec59edc6f92a8186d4187a515e2853899ff570f71c7a8b5d1e";
+const SCRIPT_BUILD_ID = "f87f1f00f21f1d8d6f3822e13f02a5f58704d1dec278b7dbff7e27de0258fd77";
 
-const STAGE_RELEASE = {"serial":1797212319507,"version":"3.9.4","notice":"**新增「我的发布」**\n\n创作者现可直接在小剧场内创建、管理及更新订阅合集，无需手动上传文件。\n\n- 支持连接 GitHub 账号，一键发布订阅合集。\n- 支持自由选择发布内容、保存草稿及管理多个合集。\n- 支持自动收录所选分组中的新增剧场。\n- 支持查看待推送变更及历史发布记录。\n- 支持关联已有 GitHub Gist 订阅，保留原链接。确认后自动保存关联，无需推送。\n- 支持一键复制订阅链接，方便分享。\n\n**角色专属订阅**\n\n角色卡作者可为单个角色或同一 IP 下的多个角色创建专属剧场合集。发布时可选择同步角色生日、专属祝福和生日海报。角色生日当天，读者可在小剧场内解锁祝福与海报。\n\n**功能入口** 设置 → 创作与订阅 → 我的发布，或底栏 → 订阅 → 我的发布。\n\n**使用说明** 仅创作者发布或关联合集时需授权 GitHub，读者可直接通过链接订阅。所有更新均由创作者手动推送。","noticeId":"3f3a98e82037341fca02b751a76012ee8b9aba9b88ba8f643eeb82cca233d514"};
+const STAGE_RELEASE = {"serial":1797247778818,"version":"3.9.5","notice":"**角色专属功能升级**\n\n- 支持独立的文件夹管理、系列管理及自定义排序。\n- 支持批量管理及按角色、文件夹导出剧场。\n- 新建剧场时自动继承当前角色及文件夹归属。\n- 角色专属与普通分组独立管理，支持同时归类。\n\n**剧场归类优化**\n\n- 已绑定有效角色的剧场不再显示于「未分组」。\n- 优化角色解绑、失联及重新绑定时的数据处理。\n- 同步优化搜索筛选、导入导出及随机抽取逻辑。","noticeId":"bde6304932b1215afc2a6edc1a5f3ec9c8c18270188e27c3e87c38dd118f08ea"};
 const STAGE_SCRIPT_IMPORT = "function miniStagePackages() {\n  const roots = [\"https://sanjs333.github.io/stage/\", \"https://cdn.jsdelivr.net/gh/Sanjs333/stage@main/\"];\n  const key = \"miniStage_installed\";\n  const file = slot => \"mini-stage-app-\" + slot + \".json\";\n  const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, \"0\")).join(\"\");\n\n  async function digest(text) {\n    const bytes = new TextEncoder().encode(text);\n    if (globalThis.crypto?.subtle) return hex(new Uint8Array(await crypto.subtle.digest(\"SHA-256\", bytes)));\n    const state = new Uint32Array(8), k = new Uint32Array(64);\n    for (let p = 2, i = 0; i < 64; p++) {\n      let prime = true;\n      for (let j = 2; j * j <= p; j++) if (p % j === 0) prime = false;\n      if (!prime) continue;\n      if (i < 8) state[i] = Math.sqrt(p) * 0x100000000;\n      k[i++] = Math.cbrt(p) * 0x100000000;\n    }\n    const padded = new Uint8Array(Math.ceil((bytes.length + 9) / 64) * 64);\n    padded.set(bytes);\n    padded[bytes.length] = 128;\n    const view = new DataView(padded.buffer);\n    view.setUint32(padded.length - 4, bytes.length * 8);\n    const w = new Uint32Array(64);\n    const rot = (x, n) => (x >>> n) | (x << (32 - n));\n    for (let offset = 0; offset < padded.length; offset += 64) {\n      for (let i = 0; i < 16; i++) w[i] = view.getUint32(offset + i * 4);\n      for (let i = 16; i < 64; i++) {\n        const x = w[i - 15], y = w[i - 2];\n        w[i] = w[i - 16] + (rot(x, 7) ^ rot(x, 18) ^ (x >>> 3)) + w[i - 7] + (rot(y, 17) ^ rot(y, 19) ^ (y >>> 10));\n      }\n      let [a,b,c,d,e,f,g,h] = state;\n      for (let i = 0; i < 64; i++) {\n        const t = h + (rot(e, 6) ^ rot(e, 11) ^ rot(e, 25)) + ((e & f) ^ (~e & g)) + k[i] + w[i];\n        const u = (rot(a, 2) ^ rot(a, 13) ^ rot(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));\n        h = g; g = f; f = e; e = (d + t) | 0; d = c; c = b; b = a; a = (t + u) | 0;\n      }\n      [a,b,c,d,e,f,g,h].forEach((v,i) => state[i] += v);\n    }\n    return Array.from(state, x => x.toString(16).padStart(8, \"0\")).join(\"\");\n  }\n\n  function runtime() {\n    for (const host of [window.parent, window]) {\n      const st = host.SillyTavern || globalThis.SillyTavern;\n      for (const api of [st?.getContext?.(), st]) {\n        if (api?.extensionSettings && api.getRequestHeaders && api.saveSettingsDebounced) {\n          return { host, api, settings: api.extensionSettings };\n        }\n      }\n    }\n    throw Error(\"尚未连接酒馆，请稍后刷新\");\n  }\n  async function request(url, body) {\n    const { host, api } = runtime();\n    const remote = url.startsWith(\"https://\");\n    const controller = new AbortController();\n    const timer = setTimeout(() => controller.abort(), remote ? 12000 : 20000);\n    try {\n      const response = await host.fetch(url, {\n        signal: controller.signal, cache: \"no-store\", credentials: remote ? \"omit\" : \"same-origin\",\n        redirect: \"error\", referrerPolicy: \"no-referrer\",\n        ...(body && { method: \"POST\", headers: api.getRequestHeaders(), body: JSON.stringify(body) }),\n      });\n      if (!response.ok) throw Error(\"HTTP \" + response.status);\n      return await response.text();\n    } finally { clearTimeout(timer); }\n  }\n  async function saveFile(name, value) {\n    const json = JSON.stringify(value);\n    const bytes = new TextEncoder().encode(json);\n    const chunks = [];\n    for (let i = 0; i < bytes.length; i += 8192) chunks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));\n    await request(\"/api/files/upload\", { name, data: btoa(chunks.join(\"\")) });\n    if (await request(\"/user/files/\" + name) !== json) throw Error(\"酒馆文件写入校验失败\");\n  }\n\n  function valid(info) {\n    return Number.isSafeInteger(info?.serial) && info.serial > 0 && /^\\d+(?:\\.\\d+)*$/.test(info.version) && /^[a-f0-9]{64}$/.test(info.build);\n  }\n  async function verify(source, expected) {\n    const line = /^const SCRIPT_BUILD_ID = \"([a-f0-9]{64})\";\\n/m;\n    const build = source.match(line)?.[1];\n    const release = JSON.parse(source.match(/^const STAGE_RELEASE = (.+);$/m)?.[1] || \"null\");\n    const info = { ...release, build };\n    if (!valid(info) || (expected && (build !== expected.build || info.serial !== expected.serial || info.version !== expected.version)) ||\n        !source.startsWith(\"// Auto-generated from src/parts\") || !source.endsWith(\"\\n})();\\n\") ||\n        await digest(source.replace(line, \"\")) !== build) throw Error(\"小剧场构建校验失败\");\n    return { ...info, source };\n  }\n  async function fromSites(read) {\n    for (const root of roots) {\n      try { return await read(root); }\n      catch { continue; }\n    }\n    throw Error(\"两条线路都未取得可用版本，请稍后重试\");\n  }\n  function latest() {\n    return fromSites(async root => {\n      const info = JSON.parse(await request(root + \"src/parts/stage-release.json?t=\" + Date.now()));\n      if (!valid(info)) throw Error(\"版本清单无效\");\n      return info;\n    });\n  }\n  function download(expected, minimum = 0) {\n    return fromSites(async root => {\n      const source = await request(root + \"stage.js?t=\" + Date.now());\n      const pkg = await verify(source.replace(/\\r\\n/g, \"\\n\"), expected);\n      if (pkg.serial < minimum) throw Error(\"线路上的脚本版本过旧\");\n      return pkg;\n    });\n  }\n  function state() { return runtime().settings[key] || {}; }\n  async function persist(api) {\n    const event = (api.eventTypes || api.event_types)?.SETTINGS_UPDATED;\n    const events = api.eventSource;\n    if (!event || !events?.on || !events?.removeListener) return api.saveSettingsDebounced();\n    let timer, done;\n    const saved = new Promise((resolve, reject) => {\n      done = resolve;\n      timer = setTimeout(() => reject(Error(\"酒馆未确认保存设置，请稍后重试\")), 20000);\n      events.on(event, done);\n    });\n    try {\n      api.saveSettingsDebounced();\n      await saved;\n    } finally {\n      clearTimeout(timer);\n      events.removeListener(event, done);\n    }\n  }\n  async function local(info) {\n    if (!valid(info) || ![0, 1].includes(info.slot)) throw Error(\"无本地副本\");\n    const record = JSON.parse(await request(\"/user/files/\" + file(info.slot)));\n    return verify(record.source, info);\n  }\n  async function install(pkg, runningBuild) {\n    const { host, api, settings } = runtime();\n    const commit = async () => {\n      const { current, previous } = state();\n      if (current && (current.serial > pkg.serial || (current.serial === pkg.serial && current.build !== pkg.build))) {\n        throw Error(\"已保存更新的版本，未覆盖\");\n      }\n      const keep = previous && previous.build === runningBuild ? previous : current;\n      const slot = keep?.slot === 0 ? 1 : 0;\n      await saveFile(file(slot), { source: pkg.source });\n      if (state().current?.build !== current?.build) throw Error(\"另一个页面正在更新，请刷新\");\n      const { serial, build, version } = pkg;\n      const before = settings[key];\n      settings[key] = { current: { serial, build, version, slot }, previous: keep };\n      try { await persist(api); }\n      catch (error) {\n        if (settings[key]?.current?.build === build) settings[key] = before;\n        throw error;\n      }\n      return pkg;\n    };\n    return host.navigator?.locks ? host.navigator.locks.request(\"mini-stage:install\", commit) : commit();\n  }\n  return { runtime, saveFile, state, local, latest, download, install, digest };\n}\n\nasync function startMiniStage() {\n  // 停用时放弃仍在加载的副本。往返缓存恢复时继续使用同一个实例。\n  let stopped = false;\n  function onHide(event) {\n    if (!event.persisted) stopped = true;\n  }\n  window.addEventListener(\"pagehide\", onHide);\n  try {\n    await loadMiniStage(() => stopped);\n  } catch (error) {\n    if (!stopped) throw error;\n  } finally {\n    window.removeEventListener(\"pagehide\", onHide);\n  }\n}\n\nasync function loadMiniStage(isStopped) {\n  const packages = miniStagePackages();\n  for (let i = 0; i < 40; i++) {\n    if (isStopped()) return;\n    try { packages.runtime(); break; }\n    catch { await new Promise(resolve => setTimeout(resolve, 250)); }\n  }\n  const { current, previous } = packages.state();\n  let app;\n  for (const info of [current, previous]) {\n    if (!info) continue;\n    try { app = await packages.local(info); break; }\n    catch { continue; }\n  }\n  if (isStopped()) return;\n  if (!app) {\n    const pkg = await packages.download(null, current?.serial);\n    if (isStopped()) return;\n    app = await packages.install(pkg);\n  }\n  if (isStopped()) return;\n  globalThis.__miniStageLocalBuild = app.build;\n  const url = URL.createObjectURL(new Blob([app.source], { type: \"text/javascript\" }));\n  try { await import(url); }\n  finally { URL.revokeObjectURL(url); }\n}\n\nstartMiniStage().catch(() => {\n  const message = \"小剧场启动失败，请检查网络和酒馆文件权限后刷新重试。\";\n  if (globalThis.toastr?.error) toastr.error(message);\n  else window.parent.alert(message);\n});";
 function miniStagePackages() {
   const roots = ["https://sanjs333.github.io/stage/", "https://cdn.jsdelivr.net/gh/Sanjs333/stage@main/"];
@@ -172,7 +172,7 @@ const STORAGE_KEY = "miniStage_data";
 const PANEL_ID = "mini-stage-panel";
 const STYLE_ID = "mini-stage-styles";
 const SUBGROUP_NONE = "_nosub";
-const SCRIPT_VERSION = "3.9.4";
+const SCRIPT_VERSION = "3.9.5";
 /*! Paper Plane (Solid), Font Awesome Free 6.7.2, copyright 2024 Fonticons, Inc. (https://fontawesome.com).
  * CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Inline sizing and accessibility attributes added; path unchanged. */
 const STAGE_SEND_ICON =
@@ -231,6 +231,7 @@ let data = {
     panelFullscreen: false,
     panelPos: null,
     sortMode: "created-desc",
+    charFolders: [],
     defaultAuthor: "",
     definedTags: [],
   },
@@ -2463,6 +2464,11 @@ function loadData(stored) {
         ? stored.subscriptions
         : [];
       data.settings = { ...data.settings, ...(stored.settings || {}) };
+      data.settings.charFolders = Array.isArray(stored.settings?.charFolders)
+        ? stored.settings.charFolders.filter((f) => f && typeof f.id === "string" && f.id &&
+            typeof f.character === "string" && f.character && typeof f.name === "string" && f.name.trim())
+        : [];
+      data.settings.charSortMode = stored.settings?.charSortMode || null;
       // A snapshot without presets must not inherit them from the previous dataset.
       data.settings.batchAiPromptPresets = normalizeBatchAiPromptPresets(
         stored.settings?.batchAiPromptPresets,
@@ -3350,7 +3356,86 @@ function cleanOrphanSubGroupIds() {
   return changed;
 }
 function getUngroupedPrompts() {
-  return data.prompts.filter((p) => !p.groupId || !getGroup(p.groupId));
+  return data.prompts.filter(isStageUngrouped);
+}
+
+function isStageCharacterOnly(prompt) {
+  return !!(
+    prompt &&
+    (!prompt.groupId || !getGroup(prompt.groupId)) &&
+    prompt.character &&
+    isLocalCharKey(prompt.character)
+  );
+}
+
+function isStageUngrouped(prompt) {
+  return !!(
+    prompt &&
+    (!prompt.groupId || !getGroup(prompt.groupId)) &&
+    !isStageCharacterOnly(prompt)
+  );
+}
+
+function getCharFolders(charKey) {
+  if (!charKey) return [];
+  if (!Array.isArray(data.settings.charFolders)) data.settings.charFolders = [];
+  return data.settings.charFolders.filter(function (folder) {
+    return folder && folder.character === charKey && folder.id;
+  });
+}
+
+function getCharFolder(charKey, folderId) {
+  if (!folderId) return null;
+  return (data.settings.charFolders || []).find(function (folder) {
+    return folder?.character === charKey && folder.id === folderId;
+  }) || null;
+}
+
+function createCharFolder(charKey, name) {
+  if (!charKey || !String(name || "").trim()) return null;
+  if (!Array.isArray(data.settings.charFolders)) data.settings.charFolders = [];
+  var folder = {
+    id: uid(),
+    character: charKey,
+    name: String(name).trim(),
+    color: GROUP_COLORS[data.settings.charFolders.length % GROUP_COLORS.length],
+  };
+  data.settings.charFolders.push(folder);
+  return folder;
+}
+
+function deleteCharFolder(charKey, folderId) {
+  if (!folderId) return;
+  data.prompts.forEach(function (prompt) {
+    if (prompt.character === charKey && prompt.charFolderId === folderId) {
+      prompt.charFolderId = null;
+    }
+  });
+  data.settings.charFolders = (data.settings.charFolders || []).filter(
+    function (folder) {
+      return !(folder && folder.character === charKey && folder.id === folderId);
+    },
+  );
+}
+
+function moveCharFolder(charKey, folderId, delta) {
+  var folders = getCharFolders(charKey);
+  var index = folders.findIndex(function (folder) {
+    return folder.id === folderId;
+  });
+  var target = Math.max(0, Math.min(folders.length - 1, index + delta));
+  if (index < 0 || target === index) return;
+  var from = data.settings.charFolders.indexOf(folders[index]);
+  var to = data.settings.charFolders.indexOf(folders[target]);
+  var moved = data.settings.charFolders.splice(from, 1)[0];
+  data.settings.charFolders.splice(to, 0, moved);
+}
+
+function setStageCharacter(prompt, charKey) {
+  if (!prompt || prompt.character === (charKey || "")) return;
+  delete prompt.charOrder;
+  prompt.character = charKey || "";
+  prompt.charFolderId = null;
 }
 function getStarredPrompts() {
   return data.prompts.filter((p) => p.starred);
@@ -3831,7 +3916,10 @@ function getUpcomingBirthdayChars(days) {
   return result;
 }
 function getAllCharactersWithStages() {
-  const map = {};
+  const map = Object.create(null);
+  for (const folder of data.settings.charFolders || []) {
+    if (folder?.character) map[folder.character] = [];
+  }
   data.prompts.forEach((p) => {
     if (p.character && p.character.trim()) {
       const name = p.character.trim();
@@ -3961,6 +4049,9 @@ function getTagSourceGroups(tagId) {
     if (g) {
       if (!groupMap[g.id]) groupMap[g.id] = { group: g, count: 0 };
       groupMap[g.id].count++;
+    } else if (isStageCharacterOnly(p)) {
+      groupMap._character_only ??= { group: { id: "_character_only", name: "角色专属", color: "#b48cc8" }, count: 0 };
+      groupMap._character_only.count++;
     } else {
       ungroupedCount++;
     }
@@ -4024,8 +4115,18 @@ function sortTagIds(tagIds) {
   });
 }
 
-function sortPrompts(list) {
-  const mode = data.settings.sortMode || "created-desc";
+function getCharacterViewPrompts(v) {
+  const key = v.charKey || v.charName;
+  let list = getPromptsByCharacter(key);
+  if (v.charFolderId) {
+    if (!getCharFolder(key, v.charFolderId)) return [];
+    list = list.filter((p) => p.charFolderId === v.charFolderId);
+  }
+  return list.sort((a, b) => (a.charOrder ?? Infinity) - (b.charOrder ?? Infinity));
+}
+
+function sortPrompts(list, overrideMode) {
+  const mode = overrideMode || data.settings.sortMode || "created-desc";
   const sorted = [...list];
   sorted.sort((a, b) => {
     if (a.pinned && !b.pinned) return -1;
@@ -4758,6 +4859,7 @@ function createPrompt(obj, {deferSave = false} = {}) {
     series: obj.series || "",
     history: [],
     character: obj.character || "",
+    charFolderId: getCharFolder(obj.character, obj.charFolderId)?.id || null,
     usageByCharacter: {},
   };
   if (typeof obj.description === "string" && obj.description.trim()) p.description = obj.description;
@@ -4774,7 +4876,9 @@ function updatePrompt(id, u, {deferSave = false} = {}) {
     var oldContent = p.content;
     var oldChar = p.character;
     var oldGroupId = p.groupId;
+    if (u.character !== undefined) setStageCharacter(p, u.character);
     Object.assign(p, u);
+    if (p.charFolderId && !getCharFolder(p.character, p.charFolderId)) p.charFolderId = null;
     if (
       u.groupId !== undefined &&
       u.groupId !== oldGroupId &&
@@ -4793,7 +4897,7 @@ function updatePrompt(id, u, {deferSave = false} = {}) {
         _renderMdCache.delete(oldContent);
       }
     } else if (
-      u.character !== undefined ||
+      u.character !== undefined || u.charFolderId !== undefined ||
       u.author !== undefined ||
       u.series !== undefined ||
       u.tags !== undefined ||
@@ -4862,6 +4966,7 @@ function duplicatePrompt(id) {
     tags: [...(p.tags || [])],
     series: p.series || "",
     character: p.character || "",
+    charFolderId: p.charFolderId || null,
   });
 }
 function toggleStar(id) {
@@ -5088,7 +5193,7 @@ function filterPrompts(list) {
   }
   if (filterState.groupId) {
     if (filterState.groupId === "_ungrouped")
-      r = r.filter((p) => !p.groupId || !getGroup(p.groupId));
+      r = r.filter(isStageUngrouped);
     else r = r.filter((p) => p.groupId === filterState.groupId);
   }
   if (filterState.subGroupId) {
@@ -5201,7 +5306,8 @@ function getVisiblePromptIds() {
     "|" +
     (v.groupId || "") +
     "|" +
-    (v.charKey || "") +
+    (v.charKey || v.charName || "") + "|" +
+    (v.charFolderId || "") + "|" + selectMode + "|" + (data.settings.charSortMode || "") +
     "|" +
     (v.subGroupId || "") +
     "|" +
@@ -5229,7 +5335,7 @@ function getVisiblePromptIds() {
   else if (v.name === "starred") list = getStarredPrompts();
   else if (v.name === "recent") list = getRecentPrompts();
   else if (v.name === "character")
-    list = getPromptsByCharacter(v.charKey || v.charName);
+    list = getCharacterViewPrompts(v);
   else if (v.name === "subgroup") {
     list = getPromptsInSubGroup(v.groupId, v.subGroupId);
     if (v.charScope === "_general") {
@@ -5242,7 +5348,11 @@ function getVisiblePromptIds() {
       });
     }
   } else return [];
-  var sorted = sortPrompts(filterPrompts(searchPrompts(list, searchQuery)));
+  if (v.name === "character" && !v.charFolderId && !selectMode && !hasStagePromptResultFilters()) {
+    list = list.filter((p) => !getCharFolder(p.character, p.charFolderId));
+  }
+  var sorted = sortPrompts(filterPrompts(searchPrompts(list, searchQuery)),
+    v.name === "character" ? data.settings.charSortMode : null);
 
   function _groupBySeriesVisual(items) {
     var out = [];
@@ -5252,7 +5362,8 @@ function getVisiblePromptIds() {
       if (p.series && p.series.trim()) {
         var sn = p.series.trim();
         items.forEach(function (q) {
-          if (q.series && q.series.trim() === sn && !seen.has(q.id)) {
+          if (q.series && q.series.trim() === sn && !seen.has(q.id) &&
+              (v.name !== "character" || sameCharSeriesFolder(p, q))) {
             out.push(q);
             seen.add(q.id);
           }
@@ -5986,7 +6097,12 @@ function buildExportPayload(
 ) {
   const gidSet = new Set(exportPrompts.map((p) => p.groupId).filter(Boolean));
   const exportGroups = includeGroups
-    ? data.groups.filter((g) => gidSet.has(g.id))
+    ? data.groups.filter((g) => gidSet.has(g.id)).map((g) => {
+        if (includeCharacter) return g;
+        const copy = { ...g, charKeys: [], charDisplayOrder: [], iconCharKey: "" };
+        if (copy.iconMode === "char") copy.iconMode = "group";
+        return copy;
+      })
     : [];
   const tagIds = new Set();
   exportPrompts.forEach((p) =>
@@ -5997,13 +6113,23 @@ function buildExportPayload(
     : [];
   const finalPrompts = exportPrompts.map((p) => {
     const cp = { ...p };
-    if (!includeGroups) cp.subGroupId = null;
+    if (!includeGroups) cp.groupId = cp.subGroupId = null;
     if (!includeHistory) delete cp.history;
     cp.usageByCharacter = {};
-    if (!includeCharacter) {
+    delete cp.charFolderId;
+    delete cp.charFolderName;
+    delete cp.charFolderPosition;
+    if (!includeCharacter || !cp.character) {
       cp.character = "";
-    } else if (cp.character) {
+      delete cp.character_name;
+      delete cp.charOrder;
+    } else {
       cp.character_name = getCharDisplayName(cp.character);
+      const folder = p.charFolderId && getCharFolder(cp.character, p.charFolderId);
+      if (folder) {
+        cp.charFolderName = folder.name;
+        cp.charFolderPosition = getCharFolders(cp.character).findIndex((f) => f.id === folder.id);
+      }
     }
     cp.pinned = false;
     cp.starred = false;
@@ -6145,6 +6271,18 @@ function doExportSingle(pr) {
   navigateTo({ name: "export-single-options", promptId: pr.id });
 }
 
+function doExportCharacter({ charKey, charFolderId }) {
+  const folder = getCharFolder(charKey, charFolderId);
+  if (!charKey || (charFolderId && !folder) || !getCharacterViewPrompts({ charKey, charFolderId }).length) {
+    toast("warning", "当前范围没有剧场");
+    return;
+  }
+  navigateTo({
+    name: "export-group-options", charKey, charFolderId,
+    groupName: getCharDisplayName(charKey) + (folder ? " / " + folder.name : ""),
+  });
+}
+
 function doExportGroup(groupId) {
   const g = getGroup(groupId);
   const prompts = getPromptsInGroup(groupId);
@@ -6208,6 +6346,20 @@ function executeImport(
   ip.forEach(function (p) {
     normalizeStagePromptUsage(p);
     _rebindPromptChar(p, _importNameMap);
+    // 角色文件夹 ID 仅在本地有效，先按重绑后的角色和名称匹配。
+    delete p.charFolderId;
+    if (!p.character || !Number.isFinite(p.charOrder)) delete p.charOrder;
+  });
+  const incomingFolders = ip.filter((p) => p.character && typeof p.charFolderName === "string" && p.charFolderName.trim());
+  incomingFolders.sort((a, b) => (a.charFolderPosition || 0) - (b.charFolderPosition || 0));
+  incomingFolders.forEach((p) => {
+    const name = p.charFolderName.trim();
+    const folder = getCharFolders(p.character).find((f) => f.name === name) || createCharFolder(p.character, name);
+    if (folder) p.charFolderId = folder.id;
+  });
+  ip.forEach((p) => {
+    delete p.charFolderName;
+    delete p.charFolderPosition;
   });
   if (icgs && icgs.length > 0) {
     icgs.forEach(function (icg) {
@@ -6393,13 +6545,29 @@ function executeImport(
       data.prompts = data.prompts.filter(function (p) {
         return !replacedLocalGids.has(p.groupId);
       });
-    } else if (!useGroups) {
-      var _effectiveTarget = targetGroupId || null;
+    } else if (!useGroups && targetGroupId) {
       data.prompts = data.prompts.filter(function (p) {
-        var _gid = p.groupId && getGroup(p.groupId) ? p.groupId : null;
-        return _gid !== _effectiveTarget;
+        return p.groupId !== targetGroupId;
       });
     }
+    // 角色专属与未分组互不覆盖。导入单个角色文件夹也不清空角色的其它条目。
+    const withoutGroup = ip.filter((p) => useGroups ? !replaceGidMap[p.groupId] : !targetGroupId);
+    const replaceUngrouped = !useGroups && withoutGroup.some((p) => !p.character);
+    const replacedCharacterIds = new Map();
+    withoutGroup.forEach((p) => {
+      if (!p.character) return;
+      if (!replacedCharacterIds.has(p.character)) replacedCharacterIds.set(p.character, new Set());
+      const ids = replacedCharacterIds.get(p.character);
+      if (p.id) ids.add(p.id);
+      if (p.sourceId) ids.add(p.sourceId);
+    });
+    data.prompts = data.prompts.filter((p) => {
+      if (p.groupId && getGroup(p.groupId)) return true;
+      if (replaceUngrouped && isStageUngrouped(p)) return false;
+      const ids = replacedCharacterIds.get(p.character);
+      return !ids || (!ids.has(p.id) && !ids.has(p.sourceId));
+    });
+    const localIds = new Set(data.prompts.map((p) => p.id));
     data.subscriptions.forEach(function (s) {
       if (
         s.targetGroupId &&
@@ -6412,7 +6580,7 @@ function executeImport(
     });
     ip.forEach(function (p) {
       var np = Object.assign({}, p, {
-        id: p.id || uid(),
+        id: p.id && !localIds.has(p.id) ? p.id : uid(),
         sourceId: p.sourceId || p.id || null,
         tags: useTags
           ? (p.tags || []).map(function (tid) {
@@ -6435,6 +6603,7 @@ function executeImport(
         np.groupId = targetGroupId || null;
         np.subGroupId = null;
       }
+      localIds.add(np.id);
       data.prompts.push(np);
     });
   } else if (mode === "merge") {
@@ -6503,6 +6672,10 @@ function executeImport(
       const fp = contentFingerprint(p);
       const existingBySource = sourceIdIndex[importSourceId];
       if (existingBySource) {
+        if (existingBySource.character === p.character && p.character) {
+          if (p.charFolderId) existingBySource.charFolderId = p.charFolderId;
+          if (Number.isFinite(p.charOrder)) existingBySource.charOrder = p.charOrder;
+        }
         const existingFp =
           existingBySource.fingerprint || contentFingerprint(existingBySource);
         if (fp === existingFp && (typeof p.description !== "string" || p.description === (existingBySource.description || ""))) {
@@ -6665,9 +6838,6 @@ function executeImport(
   })();
   var bdMsgKeys = Object.keys(ibdmsgs);
   if (bdMsgKeys.length > 0) {
-    if (mode === "replace") {
-      data.settings.charBirthdayMessages = {};
-    }
     if (!data.settings.charBirthdayMessages)
       data.settings.charBirthdayMessages = {};
     bdMsgKeys.forEach(function (k) {
@@ -6728,9 +6898,6 @@ function executeImport(
   }
   var bdDateKeys = Object.keys(ibddates);
   if (bdDateKeys.length > 0) {
-    if (mode === "replace") {
-      data.settings.charBirthdays = {};
-    }
     if (!data.settings.charBirthdays) data.settings.charBirthdays = {};
     if (!data.settings.ownBirthdays) data.settings.ownBirthdays = {};
     bdDateKeys.forEach(function (k) {
@@ -6782,6 +6949,9 @@ function executeImport(
         return;
       }
       var lostKeys = new Set();
+      ip.forEach((p) => {
+        if (p.character && !isLocalCharKey(p.character)) lostKeys.add(p.character);
+      });
       if (icgs && icgs.length > 0) {
         icgs.forEach(function (icg) {
           (icg.charKeys || []).forEach(function (k) {
@@ -6899,7 +7069,7 @@ function isInRandomPool(p) {
   var ri = data.settings.randomInject;
   if (!ri) return true;
   var effectiveGid =
-    p.groupId && getGroup(p.groupId) ? p.groupId : "_ungrouped";
+    p.groupId && getGroup(p.groupId) ? p.groupId : isStageUngrouped(p) ? "_ungrouped" : "_character_only";
   if (ri.excludedGroupIds && ri.excludedGroupIds.indexOf(effectiveGid) >= 0)
     return false;
   if (ri.excludedSubGroups && ri.excludedSubGroups.length > 0) {
@@ -7250,7 +7420,10 @@ function resolvePinnedSequence() {
 }
 
 function doRandomPick() {
-  var visibleIds = getVisiblePromptIds().filter(function (pid) {
+  const view = currentView();
+  const ids = view.name === "character" && !view.charFolderId && !hasStagePromptResultFilters()
+    ? getCharacterViewPrompts(view).map((p) => p.id) : getVisiblePromptIds();
+  var visibleIds = ids.filter(function (pid) {
     return !!getPrompt(pid);
   });
   var pool = visibleIds
@@ -7260,6 +7433,10 @@ function doRandomPick() {
     .filter(function (p) {
       return p && isInRandomPool(p);
     });
+  if (!pool.length && view.name === "character") {
+    toast("info", "当前角色范围内没有可抽取的剧场");
+    return;
+  }
   var fallbackToGlobalPool = false;
   if (pool.length === 0) {
     fallbackToGlobalPool = visibleIds.length > 0;
@@ -7361,13 +7538,13 @@ function buildTransferSnapshot() {
   var sMap = {};
   var sOrder = [];
   data.prompts.forEach(function (p) {
-    var gid = p.groupId && getGroup(p.groupId) ? p.groupId : "_ungrouped";
+    var gid = p.groupId && getGroup(p.groupId) ? p.groupId : isStageUngrouped(p) ? "_ungrouped" : "";
     gCounts[gid] = (gCounts[gid] || 0) + 1;
     (p.tags || []).forEach(function (tid) {
       if (getTag(tid)) tCounts[tid] = (tCounts[tid] || 0) + 1;
     });
     var sn = String(p.series || "").trim();
-    if (!sn) return;
+    if (!gid || !sn) return;
     var skey = gid + "\u0000" + sn;
     if (!sMap[skey]) {
       sMap[skey] = { name: sn, groupId: gid, count: 0 };
@@ -7644,6 +7821,15 @@ function openStagePromptLocation(promptId, kind) {
   const prompt = getPrompt(promptId);
   if (!prompt) return;
   const group = prompt.groupId ? getGroup(prompt.groupId) : null;
+  if (kind === "character" || kind === "char-folder" || isStageCharacterOnly(prompt) ||
+      (kind === "series" && isLocalCharKey(prompt.character) && viewStack.at(-2)?.name === "character")) {
+    const charFolderId = getCharFolder(prompt.character, prompt.charFolderId)?.id || null;
+    navigateTo({
+      name: "character", charKey: prompt.character, charFolderId,
+      _promptLocation: { promptId, kind },
+    });
+    return;
+  }
   const folderId = isSubGroupEnabled(group)
     ? getSubGroup(group.id, prompt.subGroupId)?.id || SUBGROUP_NONE
     : null;
@@ -8606,6 +8792,19 @@ button.ms-pv-chip:hover{background:rgba(var(--ms-accent-rgb),0.12);border-color:
 .ms-sg-entry-name{font-size:13px;font-weight:500;color:var(--SmartThemeBodyColor,#ddd);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .ms-sg-entry-note{font-size:10px;color:var(--SmartThemeQuoteColor,#555);margin-top:2px;font-style:italic;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .ms-sg-entry-cnt{font-size:10px;color:var(--SmartThemeQuoteColor,#777);flex-shrink:0;display:inline-flex;align-items:center;gap:5px;}
+.ms-char-folder-bar,.ms-char-folder-row{display:flex;align-items:center;gap:6px;padding:4px 12px 4px 0;border-bottom:1px solid rgba(255,255,255,0.04);}
+.ms-char-folder-bar .ms-section-label{padding:0;margin-right:auto;}
+.ms-char-folder-path{padding-left:14px;min-height:36px;color:var(--SmartThemeQuoteColor,#999);font-size:12px;}
+.ms-char-folder-path .ms-subgroup-parent{min-width:0;min-height:32px;}
+.ms-char-folder-path .ms-subgroup-parent:last-child{color:var(--ms-accent);}
+.ms-char-folder-path .ms-subgroup-parent span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.ms-char-folder-row{padding-block:0;gap:4px;}
+.ms-char-folder-row .ms-sg-entry{flex:1;min-width:0;min-height:44px;text-align:left;padding:6px 4px 6px 12px;background:none;color:inherit;font:inherit;border:none;}
+.ms-char-folder-row .ms-sg-entry:hover{background:rgba(var(--ms-accent-rgb),0.06);}
+.ms-char-folder-row .ms-sg-entry-icon{background:rgba(var(--ms-accent-rgb),0.1);}
+.ms-char-folder-row .ms-tbtn,.ms-char-folder-bar .ms-tbtn{min-width:32px;min-height:32px;padding:5px 8px;}
+.ms-char-folder-row .ms-tbtn:disabled{opacity:0.3;cursor:default;}
+:is(.ms-char-folder-row,.ms-char-folder-bar) button:focus-visible{outline:2px solid var(--ms-accent);outline-offset:-2px;}
 .ms-adv-entry{display:flex;align-items:center;gap:10px;padding:10px 14px;cursor:pointer;transition:background 0.12s;border-bottom:1px solid rgba(255,255,255,0.03);}
 .ms-adv-entry:hover{background:rgba(255,255,255,0.04);}
 .ms-adv-entry-icon{width:30px;height:30px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:13px;flex-shrink:0;background:rgba(var(--ms-accent-rgb),0.12);color:var(--ms-accent);}
@@ -9152,6 +9351,7 @@ function buildListBody() {
     html += '<div class="ms-divider"></div>';
   var _gpBuckets = {};
   data.prompts.forEach(function (p) {
+    if (isStageCharacterOnly(p)) return;
     var k = p.groupId && getGroup(p.groupId) ? p.groupId : "_ungrouped";
     if (!_gpBuckets[k]) _gpBuckets[k] = [];
     _gpBuckets[k].push(p);
@@ -9160,7 +9360,7 @@ function buildListBody() {
   if (selectMode) {
     selectedIds.forEach(function (pid) {
       var _p = getPrompt(pid);
-      if (!_p) return;
+      if (!_p || isStageCharacterOnly(_p)) return;
       var _gk = _p.groupId && getGroup(_p.groupId) ? _p.groupId : "_ungrouped";
       _selByGroup[_gk] = (_selByGroup[_gk] || 0) + 1;
     });
@@ -9238,6 +9438,7 @@ function buildListBody() {
   if (
     data.groups.length === 0 &&
     ungrouped.length === 0 &&
+    !charCount && !currentCharForNav &&
     starred.length === 0
   )
     html = `<div class="ms-empty"><i class="fa-solid fa-masks-theater"></i>还没有小剧场<br>点击上方 + 新建</div>`;
@@ -9473,7 +9674,7 @@ function buildFilterPanel() {
         });
       }
     } else {
-      _scopeList = getPromptsByCharacter(v.charKey || v.charName);
+      _scopeList = getCharacterViewPrompts(v);
     }
     _visibleTagIds = new Set();
     _scopeList.forEach(function (p) {
@@ -9707,7 +9908,7 @@ function getPromptCardBlocks(list, showGroupLabel) {
               "</span>",
           );
         }
-      } else if (searchQuery) {
+      } else if (searchQuery && isStageUngrouped(p)) {
         _metaParts.push(buildStageCardLocation("group", "未分组", '<i class="fa-solid fa-folder" aria-hidden="true"></i>'));
       }
 
@@ -9717,6 +9918,13 @@ function getPromptCardBlocks(list, showGroupLabel) {
           _metaParts.push(buildStageCardLocation("folder", _sgForCard.name,
             '<i class="fa-solid fa-folder-open" aria-hidden="true"></i>', _sgForCard.color));
         }
+      }
+      if (isLocalCharKey(p.character)) {
+        if (!g || !isIPG) _metaParts.push(buildStageCardLocation("character", getCharDisplayName(p.character),
+          '<i class="fa-solid fa-user-tag" aria-hidden="true"></i>', "#b48cc8"));
+        const charFolder = getCharFolder(p.character, p.charFolderId);
+        if (charFolder) _metaParts.push(buildStageCardLocation("char-folder", charFolder.name,
+          '<i class="fa-solid fa-folder-open" aria-hidden="true"></i>', "#b48cc8"));
       }
       const cardSeriesName = formatStageSeriesName(p.series);
       if (cardSeriesName) {
@@ -9862,17 +10070,23 @@ function restoreStageSeriesFold($p) {
   updateStageSeriesToggle($p);
 }
 
-function renderPagedGroupBodyWithSeries(list) {
+function sameCharSeriesFolder(p, q) {
+  return p.character === q.character &&
+    (p.charFolderId === q.charFolderId ||
+      (!getCharFolder(p.character, p.charFolderId) && !getCharFolder(q.character, q.charFolderId)));
+}
+
+function renderPagedGroupBodyWithSeries(list, byCharacter = false) {
   const seriesBlocks = [];
   const location = currentView()._promptLocation;
   const target = location ? {id: location.promptId, blockIndex: -1} : null;
-  return _applyPagedRender(getGroupBodySeriesBlocks(list, seriesBlocks, target), {
+  return _applyPagedRender(getGroupBodySeriesBlocks(list, seriesBlocks, target, byCharacter), {
     seriesBlocks,
     throughIndex: target?.blockIndex,
   });
 }
 
-function getGroupBodySeriesBlocks(list, seriesBlocks, target) {
+function getGroupBodySeriesBlocks(list, seriesBlocks, target, byCharacter = false) {
   if (searchQuery) return getPromptCardBlocks(list, true);
   var rendered = new Set();
   var blocks = [];
@@ -9881,11 +10095,13 @@ function getGroupBodySeriesBlocks(list, seriesBlocks, target) {
     if (p.id === target?.id) target.blockIndex = blocks.length;
     if (p.series && p.series.trim()) {
       var seriesName = p.series.trim();
+      const scopeId = byCharacter ? p.character : p.groupId;
+      const folderId = byCharacter ? getCharFolder(p.character, p.charFolderId)?.id : p.subGroupId;
       var seriesItems = list.filter(function (q) {
         return (
           q.series &&
           q.series.trim() === seriesName &&
-          (q.subGroupId || null) === (p.subGroupId || null) &&
+          (byCharacter ? sameCharSeriesFolder(p, q) : (q.subGroupId || null) === (p.subGroupId || null)) &&
           !rendered.has(q.id)
         );
       });
@@ -9894,7 +10110,7 @@ function getGroupBodySeriesBlocks(list, seriesBlocks, target) {
         var sid =
           "ms-series-" +
           simpleHash(
-            seriesName + "||" + (p.groupId || "") + "||" + (p.subGroupId || ""),
+            seriesName + "||" + (scopeId || "") + "||" + (folderId || ""),
           );
         var headerExtra = "";
         var anchorBadge = "";
@@ -9963,8 +10179,8 @@ function getGroupBodySeriesBlocks(list, seriesBlocks, target) {
             return (
               q.series &&
               q.series.trim() === seriesName &&
-              q.groupId === p.groupId &&
-              (q.subGroupId || null) === (p.subGroupId || null)
+              (byCharacter ? sameCharSeriesFolder(p, q) : q.groupId === p.groupId &&
+                (q.subGroupId || null) === (p.subGroupId || null))
             );
           }).length;
           if (fullSeriesCount > 1) {
@@ -9973,9 +10189,9 @@ function getGroupBodySeriesBlocks(list, seriesBlocks, target) {
               simpleHash(
                 seriesName +
                   "||" +
-                  (p.groupId || "") +
+                  (scopeId || "") +
                   "||" +
-                  (p.subGroupId || "") +
+                  (folderId || "") +
                   "||_f",
               );
             var headerExtra2 = "";
@@ -10083,6 +10299,7 @@ function openDropdown($p, html, position) {
 }
 
 function showSortDropdown($p) {
+  const key = currentView().name === "character" ? "charSortMode" : "sortMode";
   const modes = [
     ["custom", "自定义顺序"],
     ["created-desc", "最新创建"],
@@ -10099,13 +10316,13 @@ function showSortDropdown($p) {
   var html = modes
     .map(
       (m) =>
-        `<div class="ms-dropdown-item${(data.settings.sortMode || "created-desc") === m[0] ? " active" : ""}" data-sort="${m[0]}">${m[1]}</div>`,
+        `<div class="ms-dropdown-item${(data.settings[key] || data.settings.sortMode || "created-desc") === m[0] ? " active" : ""}" data-sort="${m[0]}">${m[1]}</div>`,
     )
     .join("");
   var $dd = openDropdown($p, html, { anchor: "top" });
   if (!$dd) return;
   $dd.off("click").on("click.sort", ".ms-dropdown-item", function () {
-    data.settings.sortMode = $(this).data("sort");
+    data.settings[key] = $(this).data("sort");
     saveData();
     closeActiveDropdown();
     renderBodyOnly();
@@ -10113,7 +10330,18 @@ function showSortDropdown($p) {
 }
 
 function showMoveDropdown($p) {
-  let html = `<div class="ms-dropdown-item" data-moveto="">未分组</div>`;
+  const view = currentView();
+  const key = view.name === "character" ? view.charKey || view.charName : null;
+  const canMove = key && [...selectedIds].every((id) => getPrompt(id)?.character === key);
+  let html = "";
+  if (canMove) {
+    html += '<div class="ms-section-label">角色文件夹</div><div class="ms-dropdown-item" data-char-move="">移回角色主页</div>';
+    for (const folder of getCharFolders(key)) {
+      html += '<div class="ms-dropdown-item" data-char-move="' + escAttr(folder.id) + '"><i class="fa-solid fa-folder-open"></i> ' + esc(folder.name) + '</div>';
+    }
+    html += '<div class="ms-dropdown-item" data-char-move="_new"><i class="fa-solid fa-plus"></i> 新建角色文件夹</div><div class="ms-section-label">普通分组</div>';
+  }
+  html += '<div class="ms-dropdown-item" data-moveto="">移出普通分组</div>';
   data.groups.forEach((g) => {
     html += `<div class="ms-dropdown-item" data-moveto="${g.id}">${esc(g.name)}</div>`;
     if (isSubGroupEnabled(g) && getSubGroups(g).length > 0) {
@@ -10142,6 +10370,29 @@ function showMoveDropdown($p) {
   var $dd = openDropdown($p, html);
   if (!$dd) return;
   $dd.off("click").on("click.move", ".ms-dropdown-item", function () {
+    if (canMove && this.hasAttribute("data-char-move")) {
+      const folderId = this.dataset.charMove;
+      const ids = [...selectedIds];
+      closeActiveDropdown();
+      async function moveToCharFolder() {
+        let folder = getCharFolder(key, folderId);
+        if (folderId === "_new") {
+          const name = await promptCharFolderName(key);
+          if (!name || currentView() !== view) return;
+          folder = createCharFolder(key, name);
+        }
+        if (folderId && !folder) return;
+        for (const id of ids) {
+          const prompt = getPrompt(id);
+          if (prompt?.character === key) prompt.charFolderId = folder?.id || null;
+        }
+        saveData();
+        exitSelectMode();
+        renderView();
+        toast("success", folder ? "已移入「" + folder.name + "」" : "已移回角色主页");
+      }
+      return moveToCharFolder();
+    }
     const target = $(this).data("moveto");
     if (target === "_new") {
       closeActiveDropdown();
@@ -10535,10 +10786,17 @@ function showBatchSeriesDropdown($p) {
     var p = getPrompt(pid);
     if (p) _selGroupIds.add(p.groupId || null);
   });
+  const charView = currentView().name === "character";
+  const chosen = [...selectedIds].map(getPrompt).filter(Boolean);
+  const selectedFolders = new Set(chosen.map((p) => getCharFolder(p.character, p.charFolderId)?.id || null));
+  const selectedKey = currentView().charKey || currentView().charName;
   var scopePrompts = data.prompts.filter(function (p) {
+    if (charView) return p.character === selectedKey &&
+      selectedFolders.has(getCharFolder(selectedKey, p.charFolderId)?.id || null);
     return _selGroupIds.has(p.groupId || null);
   });
   var sortedScope = sortPrompts(scopePrompts);
+  const renameScope = charView ? scopePrompts : data.prompts;
 
   var seriesOptions = [];
   var seenOptKey = new Set();
@@ -10557,6 +10815,10 @@ function showBatchSeriesDropdown($p) {
       (p.groupId || "_") +
       "||" +
       (p.subGroupId || "_");
+    if (charView) {
+      optKey = sn;
+      charKey = null;
+    }
     if (seenOptKey.has(optKey)) return;
     seenOptKey.add(optKey);
     seriesOptions.push({ name: sn, charKey: charKey });
@@ -10629,11 +10891,11 @@ function showBatchSeriesDropdown($p) {
         return;
       }
       var listHtml =
-        '<div style="font-size:11px;color:var(--SmartThemeQuoteColor,#888);margin-bottom:8px;">选择要重命名的系列（会改掉所有使用该系列名的剧场）：</div>';
+        '<div style="font-size:11px;color:var(--SmartThemeQuoteColor,#888);margin-bottom:8px;">选择要重命名的系列（' + (charView ? '仅修改所选角色位置内的同名系列' : '会改掉所有使用该系列名的剧场') + '）</div>';
       listHtml +=
         '<div class="ms-modal-list ms-page-list" style="--ms-page-list-limit:300px;">';
       seriesNames.forEach(function (sn) {
-        var cnt = data.prompts.filter(function (pp) {
+        var cnt = renameScope.filter(function (pp) {
           return (pp.series || "").trim() === sn;
         }).length;
         listHtml +=
@@ -10675,7 +10937,7 @@ function showBatchSeriesDropdown($p) {
                   return;
                 }
                 var changed = 0;
-                data.prompts.forEach(function (pp) {
+                renameScope.forEach(function (pp) {
                   if ((pp.series || "").trim() === src) {
                     pp.series = newName;
                     _invalidateLc(pp);
@@ -10740,7 +11002,7 @@ function showBatchSeriesDropdown($p) {
         if (charKey) {
           var pg = p.groupId ? getGroup(p.groupId) : null;
           if (pg && isIPGroup(pg) && p.character !== charKey) {
-            p.character = charKey;
+            setStageCharacter(p, charKey);
             charChanged++;
           }
         }
@@ -10788,7 +11050,7 @@ function showBatchCharacterDropdown($p) {
       if (!curKey) return;
       selectedIds.forEach(function (pid) {
         const p = getPrompt(pid);
-        if (p) p.character = curKey;
+        if (p) setStageCharacter(p, curKey);
       });
       saveData();
       toast("success", "已绑定 " + selectedIds.size + " 项到 " + curName);
@@ -10797,7 +11059,7 @@ function showBatchCharacterDropdown($p) {
     } else if (action === "clear") {
       selectedIds.forEach(function (pid) {
         const p = getPrompt(pid);
-        if (p) p.character = "";
+        if (p) setStageCharacter(p, "");
       });
       saveData();
       toast("success", "已解绑 " + selectedIds.size + " 项");
@@ -10873,7 +11135,7 @@ function showBatchCharacterDropdown($p) {
             if (!targetKey) return;
             selectedIds.forEach(function (pid) {
               const p = getPrompt(pid);
-              if (p) p.character = targetKey;
+              if (p) setStageCharacter(p, targetKey);
             });
             saveData();
             toast(
@@ -11261,7 +11523,7 @@ function bindAllEvents() {
           return (
             pp &&
             (pp.series || "").trim() === sname &&
-            (pp.groupId || null) === sgid
+            (currentView().name === "character" ? sameCharSeriesFolder(firstP, pp) : (pp.groupId || null) === sgid)
           );
         });
         if (allSame) {
@@ -11270,7 +11532,7 @@ function bindAllEvents() {
             return (
               pp &&
               (pp.series || "").trim() === sname &&
-              (pp.groupId || null) === sgid
+              (currentView().name === "character" ? sameCharSeriesFolder(firstP, pp) : (pp.groupId || null) === sgid)
             );
           });
           if (
@@ -11280,7 +11542,9 @@ function bindAllEvents() {
             var _sid =
               "ms-series-" +
               simpleHash(
-                sname + "||" + (sgid || "") + "||" + seriesItemsInVis.length,
+                currentView().name === "character"
+                  ? sname + "||" + firstP.character + "||" + (getCharFolder(firstP.character, firstP.charFolderId)?.id || "")
+                  : sname + "||" + (sgid || "") + "||" + seriesItemsInVis.length,
               );
             rangeSelectAnchor = "series:" + _sid;
             rangeSelectAnchorPids = seriesItemsInVis.slice();
@@ -12807,11 +13071,8 @@ function renderCharacters() {
   let html = "";
   if (currentKey && !searchQuery) {
     const myList = charMap[currentKey] || [];
-    if (myList.length > 0) {
-      html += `<div class="ms-nav-item" data-nav-char-cur="exists" style="background:rgba(var(--ms-accent-rgb),0.06);"><div class="ms-nav-icon" style="background:rgba(var(--ms-accent-rgb),0.18);color:var(--ms-accent);"><i class="fa-solid fa-user-check"></i></div><div class="ms-nav-info"><div class="ms-nav-title">当前角色：${esc(currentName)}</div><div class="ms-nav-note">查看 ${myList.length} 条专属剧场</div></div><i class="ms-nav-chevron fa-solid fa-angle-right"></i></div>`;
-    } else {
-      html += `<div class="ms-nav-item" data-nav-char-cur="empty" style="background:rgba(var(--ms-accent-rgb),0.06);"><div class="ms-nav-icon" style="background:rgba(var(--ms-accent-rgb),0.18);color:var(--ms-accent);"><i class="fa-solid fa-user-plus"></i></div><div class="ms-nav-info"><div class="ms-nav-title">为「${esc(currentName)}」创建专属</div><div class="ms-nav-note">还没有专属剧场，去新建一条？</div></div><i class="ms-nav-chevron fa-solid fa-angle-right"></i></div>`;
-    }
+    const note = myList.length ? `查看 ${myList.length} 条专属剧场` : "管理文件夹或新建专属剧场";
+    html += `<div class="ms-nav-item" data-nav-char-cur style="background:rgba(var(--ms-accent-rgb),0.06);"><div class="ms-nav-icon" style="background:rgba(var(--ms-accent-rgb),0.18);color:var(--ms-accent);"><i class="fa-solid fa-user-check"></i></div><div class="ms-nav-info"><div class="ms-nav-title">当前角色：${esc(currentName)}</div><div class="ms-nav-note">${note}</div></div><i class="ms-nav-chevron fa-solid fa-angle-right"></i></div>`;
     html += '<div class="ms-divider"></div>';
   } else if (!currentKey && !searchQuery) {
     html += `<div style="padding:8px 14px;font-size:11px;color:var(--SmartThemeQuoteColor,#888);font-style:italic;"><i class="fa-solid fa-circle-info" style="margin-right:4px;color:var(--ms-accent);"></i>当前未打开任何角色卡</div>`;
@@ -12859,10 +13120,10 @@ function renderCharacters() {
     html += '<div class="ms-section-label">未分组角色</div>';
   }
   var displayKeys = searchQuery ? keys : hasCharGroups ? ungroupedKeys : keys;
-  if (displayKeys.length === 0 && !hasCharGroups) {
+  if (displayKeys.length === 0 && (searchQuery || !hasCharGroups)) {
     if (searchQuery) {
       html += `<div class="ms-empty"><i class="fa-solid fa-magnifying-glass"></i>没有匹配「${esc(searchQuery)}」的角色</div>`;
-    } else {
+    } else if (!currentKey) {
       html += `<div class="ms-empty"><i class="fa-solid fa-user-tag"></i>还没有任何角色专属剧场<br><span style="font-size:11px;opacity:0.6;margin-top:6px;display:block;">在剧场详情页可以绑定角色</span></div>`;
     }
   } else {
@@ -12906,20 +13167,9 @@ function renderCharacters() {
   bindAllEvents();
   $p.find("#ms-body").on(
     "click.ms",
-    "[data-nav-char-cur='exists']",
+    "[data-nav-char-cur]",
     function () {
       navigateTo({ name: "character", charKey: currentKey });
-    },
-  );
-  $p.find("#ms-body").on(
-    "click.ms",
-    "[data-nav-char-cur='empty']",
-    function () {
-      navigateTo({
-        name: "edit",
-        promptId: null,
-        defaultCharacter: currentKey,
-      });
     },
   );
   $p.find("#ms-body").on("click.ms", "[data-nav-char]", function () {
@@ -12937,15 +13187,81 @@ function renderCharacters() {
   );
 }
 
+function buildCharFolderSection(v, folders, counts) {
+  const managing = v._manageCharFolders && folders.length > 0;
+  let html = `<div class="ms-char-folder-bar">
+    <span class="ms-section-label">角色文件夹</span>
+    <button type="button" class="ms-tbtn" data-char-folder-action="create"><i class="fa-solid fa-folder-plus" aria-hidden="true"></i> 新建文件夹</button>
+    ${folders.length ? `<button type="button" class="ms-tbtn${managing ? " active" : ""}" data-char-folder-action="manage">${managing ? "完成" : "管理"}</button>` : ""}
+  </div>`;
+  folders.forEach((folder, index) => {
+    const color = /^#[0-9a-f]{6}$/i.test(folder.color) ? folder.color : "var(--ms-accent)";
+    const action = (name, label, icon, disabled = false) =>
+      `<button type="button" class="ms-tbtn${name === "delete" ? " danger" : ""}" data-char-folder-action="${name}" title="${label}" aria-label="${label} ${escAttr(folder.name)}"${disabled ? " disabled" : ""}><i class="fa-solid fa-${icon}" aria-hidden="true"></i></button>`;
+    html += `<div class="ms-char-folder-row" data-char-folder-id="${escAttr(folder.id)}">
+      <button type="button" class="ms-sg-entry" data-char-folder-action="open" title="${escAttr(folder.name)}">
+        <span class="ms-sg-entry-icon" style="color:${color}"><i class="fa-solid fa-folder-open" aria-hidden="true"></i></span>
+        <span class="ms-sg-entry-info ms-sg-entry-name">${esc(folder.name)}</span>
+        <span class="ms-sg-entry-cnt">${counts.get(folder.id)} 条</span>
+        ${managing ? "" : '<i class="ms-nav-chevron fa-solid fa-angle-right" aria-hidden="true"></i>'}
+      </button>
+      ${managing ? action("up", "上移", "arrow-up", !index) + action("down", "下移", "arrow-down", index === folders.length - 1) + action("rename", "重命名", "pen") + action("delete", "删除文件夹", "trash") : ""}
+    </div>`;
+  });
+  return html;
+}
+
+function bindCharFolderEvents($p, v, key) {
+  const $body = $p.find("#ms-body");
+  $body.on("click.ms", "[data-char-folder-action]", async function () {
+    const action = this.dataset.charFolderAction;
+    const folderId = $(this).closest("[data-char-folder-id]").attr("data-char-folder-id");
+    const folder = getCharFolder(key, folderId);
+    if (action === "back") {
+      const parent = viewStack[viewStack.length - 2];
+      if (parent?.name === "character" && (parent.charKey || parent.charName) === key && !parent.charFolderId) navigateBack();
+      else navigateTo({ name: "character", charKey: key });
+      return;
+    }
+    if (action === "open" && folder) {
+      navigateTo({ name: "character", charKey: key, charFolderId: folder.id });
+      return;
+    }
+    if (action === "manage") {
+      v._manageCharFolders = !v._manageCharFolders;
+    } else {
+      if (action === "create" || (action === "rename" && folder)) {
+        const name = await promptCharFolderName(key, folder);
+        if (!name || currentView() !== v) return;
+        if (folder) folder.name = name.trim();
+        else createCharFolder(key, name.trim());
+      } else if (action === "delete" && folder) {
+        const ok = await msConfirm(`删除「${folder.name}」？文件夹内的剧场会移回角色主页，原有分组和系列会保留。`, {
+          title: "删除角色文件夹", dangerous: true, okText: "删除文件夹",
+        });
+        if (!ok || currentView() !== v) return;
+        deleteCharFolder(key, folder.id);
+        if (!getCharFolders(key).length) v._manageCharFolders = false;
+      } else if ((action === "up" || action === "down") && folder) {
+        moveCharFolder(key, folder.id, action === "up" ? -1 : 1);
+      } else return;
+      saveData();
+    }
+    v._savedScrollTop = $body.scrollTop();
+    renderView();
+  });
+}
+
 function renderCharacter(v) {
   const $p = $("#" + PANEL_ID);
   const key = v.charKey || v.charName;
-  const list = getPromptsByCharacter(key);
-  if (list.length === 0) {
+  const folder = getCharFolder(key, v.charFolderId);
+  if (!key || (v.charFolderId && !folder)) {
     navigateBack();
     return;
   }
-  const filtered = sortPrompts(filterPrompts(searchPrompts(list, searchQuery)));
+  const list = getCharacterViewPrompts(v);
+  const filtered = sortPrompts(filterPrompts(searchPrompts(list, searchQuery)), data.settings.charSortMode);
   const displayName = getCharDisplayName(key);
   var charBd = (data.settings.charBirthdays || {})[key] || "";
   var charCg = getCharGroupOfChar(key);
@@ -12963,7 +13279,7 @@ function renderCharacter(v) {
   });
   var canShowPreview = hasShowableBd;
   var isLockedByDate = hasAnyBd && !hasShowableBd;
-  $p.find("#ms-title").text(displayName);
+  $p.find("#ms-title").text(folder ? folder.name : displayName);
   $p.find("#ms-toolbar").html(
     buildToolbar({
       back: true,
@@ -12972,15 +13288,39 @@ function renderCharacter(v) {
       select: true,
       sort: true,
       random: list.length > 0,
+      reorder: list.length > 1,
+      exportGroup: list.length > 0,
+      seriesToggle: true,
       add: true,
       addId: "ms-btn-new-in-char",
+      addTitle: "新建专属剧场",
     }),
   );
-  var _charHtml =
-    filtered.length > 0
-      ? _applyPagedRender(getGroupBodySeriesBlocks(filtered))
-      : `<div class="ms-empty"><i class="fa-solid fa-masks-theater"></i>暂无内容</div>`;
-  $p.find("#ms-body").html(buildRangeModeHint() + _charHtml);
+  $p.find("#ms-btn-export-group").attr("title", folder ? "导出此文件夹" : "导出该角色的全部剧场");
+  const hasFilter = hasStagePromptResultFilters();
+  let body = buildRangeModeHint();
+  let visible = filtered;
+  if (folder) {
+    body += `<div class="ms-char-folder-bar ms-char-folder-path" data-char-folder-id="${escAttr(folder.id)}">
+      <button type="button" class="ms-subgroup-parent" data-char-folder-action="back"><i class="fa-solid fa-user" aria-hidden="true"></i><span>${esc(displayName)}</span></button>
+      <span>/</span><button type="button" class="ms-subgroup-parent" data-char-folder-action="rename" title="重命名角色文件夹"><i class="fa-solid fa-folder-open" aria-hidden="true"></i><span>${esc(folder.name)}</span><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+    </div>`;
+  } else if (!hasFilter && !selectMode) {
+    const folders = getCharFolders(key);
+    const counts = new Map(folders.map((item) => [item.id, 0]));
+    visible = filtered.filter((prompt) => {
+      if (!counts.has(prompt.charFolderId)) return true;
+      counts.set(prompt.charFolderId, counts.get(prompt.charFolderId) + 1);
+      return false;
+    });
+    body += buildCharFolderSection(v, folders, counts);
+  }
+  if (visible.length) body += renderPagedGroupBodyWithSeries(visible, true);
+  else if (!filtered.length) {
+    const hint = hasFilter ? "没有匹配的剧场" : folder ? "点击上方 + 在此文件夹新建剧场" : "点击上方 + 新建专属剧场";
+    body += `<div class="ms-empty"><i class="fa-solid fa-masks-theater"></i>${hint}</div>`;
+  }
+  $p.find("#ms-body").html(body);
   var metaParts = [];
   if (charCg)
     metaParts.push(
@@ -12990,13 +13330,7 @@ function renderCharacter(v) {
         esc(charCg.name) +
         "</span>",
     );
-  var _cHasFilter = !!(
-    searchQuery ||
-    filterState.includeTags.length > 0 ||
-    filterState.excludeTags.length > 0 ||
-    (filterState.usageStatus || "all") !== "all"
-  );
-  var _cCntText = _cHasFilter
+  var _cCntText = hasFilter
     ? filtered.length + "/" + list.length + " 条"
     : list.length + " 条";
   $p.find("#ms-footer")
@@ -13028,10 +13362,18 @@ function renderCharacter(v) {
     )
     .show();
   bindAllEvents();
+  bindCharFolderEvents($p, v, key);
+  $p.find("#ms-toolbar").on("click.ms", "#ms-btn-reorder", function () {
+    navigateTo({ name: "reorder-prompts", charKey: key, charFolderId: v.charFolderId || null });
+  });
+  $p.find("#ms-toolbar").on("click.ms", "#ms-btn-export-group", function () {
+    doExportCharacter({ charKey: key, charFolderId: v.charFolderId || null });
+  });
   $p.find("#ms-toolbar").on("click.ms", "#ms-btn-new-in-char", function () {
     var parentGid = null;
     if (viewStack.length >= 2) {
       var parentView = viewStack[viewStack.length - 2];
+      if (folder && parentView?.name === "character") parentView = viewStack[viewStack.length - 3];
       if (
         parentView &&
         parentView.name === "group" &&
@@ -13048,6 +13390,7 @@ function renderCharacter(v) {
       name: "edit",
       promptId: null,
       defaultCharacter: key,
+      defaultCharFolderId: folder?.id || null,
       defaultGroupId: parentGid,
     });
   });
@@ -13143,7 +13486,7 @@ function renderPreview(v) {
       : null;
   const g = pr.groupId ? getGroup(pr.groupId) : null,
     groupL = g ? g.name : "未分组";
-  var metaChips = buildPvChip(
+  var metaChips = isStageCharacterOnly(pr) ? "" : buildPvChip(
     "fa-folder",
     groupL,
     g ? g.color : "var(--SmartThemeQuoteColor,#888)",
@@ -13153,6 +13496,11 @@ function renderPreview(v) {
     var _sgPv = getSubGroup(g.id, pr.subGroupId);
     if (_sgPv)
       metaChips += buildPvChip("fa-folder-open", _sgPv.name, _sgPv.color, "folder");
+  }
+  if (isLocalCharKey(pr.character)) {
+    metaChips += buildPvChip("fa-user-tag", getCharDisplayName(pr.character), "#b48cc8", "character");
+    const charFolder = getCharFolder(pr.character, pr.charFolderId);
+    if (charFolder) metaChips += buildPvChip("fa-folder-open", charFolder.name, "#b48cc8", "char-folder");
   }
   const seriesName = formatStageSeriesName(pr.series);
   if (seriesName)
@@ -13274,6 +13622,7 @@ function renderPreview(v) {
       defaultSubGroupId: pr.subGroupId || null,
       defaultSeries: pr.series || "",
       defaultCharacter: pr.character || "",
+      defaultCharFolderId: pr.charFolderId || null,
     });
   });
   $p.find("#ms-body").on("click.ms", ".ms-preview-actions [data-action='library-organize']", () =>
@@ -13835,6 +14184,19 @@ function setupEditMarkdownPreview(form, panel, renderMarkdown) {
   return { toggle, refresh };
 }
 
+function promptCharFolderName(key, folder = null) {
+  return msPrompt("", {
+    title: folder ? "重命名角色文件夹" : "新建角色文件夹",
+    icon: folder ? "fa-pen" : "fa-folder-plus",
+    defaultValue: folder?.name || "",
+    placeholder: "文件夹名称",
+    validate(value) {
+      if (!value.trim()) return "请输入文件夹名称";
+      if (getCharFolders(key).some((item) => item.id !== folder?.id && item.name === value.trim())) return "该角色已有同名文件夹";
+    },
+  });
+}
+
 // Draft adapters reuse the form and pickers, not the standalone edit lifecycle.
 function renderEdit(v, draftMode = null) {
   if (!draftMode && v.promptId && !getPrompt(v.promptId)) {
@@ -13852,6 +14214,8 @@ function renderEdit(v, draftMode = null) {
   const groupId = isNew ? v.defaultGroupId || "" : pr.groupId || "";
   const g = resolveGroup(groupId);
   var editSubGroupId = isNew ? v.defaultSubGroupId || null : pr.subGroupId || null;
+  let editCharacter = isNew ? v.defaultCharacter || "" : pr.character || "";
+  let editCharFolderId = getCharFolder(editCharacter, isNew ? v.defaultCharFolderId : pr.charFolderId)?.id || null;
   var _lastEditGid = groupId;
   const author = isNew
     ? g && g.defaultAuthor
@@ -13894,7 +14258,8 @@ function renderEdit(v, draftMode = null) {
       author,
       series,
       tags: promptTags,
-      character: isNew ? v.defaultCharacter || "" : pr.character || "",
+      character: editCharacter,
+      charFolderId: editCharFolderId,
       subGroupId: editSubGroupId,
     });
   }
@@ -13910,7 +14275,6 @@ function renderEdit(v, draftMode = null) {
       esc(_editInitialTitleText) +
       "</span>",
   );
-  var editCharacter = isNew ? v.defaultCharacter || "" : pr.character || "";
   function buildCharBindUI() {
     var curKey = getCurrentCharKeySafe();
     var curName = curKey ? getCharDisplayName(curKey) : "";
@@ -13968,9 +14332,9 @@ function renderEdit(v, draftMode = null) {
         : '<i class="fa-solid fa-user" style="font-size:10px;margin-right:3px;opacity:0.6;"></i>';
       h +=
         '<button class="ms-tbtn ms-char-bind-recent" data-rk="' +
-        esc(k) +
+        escAttr(k) +
         '" style="padding:3px 8px;font-size:11px;" title="最近：' +
-        esc(dn) +
+        escAttr(dn) +
         '">' +
         av +
         esc(truncate(dn, 8)) +
@@ -13985,6 +14349,29 @@ function renderEdit(v, draftMode = null) {
     return h;
   }
 
+  function refreshCharacterFields() {
+    $p.find("#ms-edit-char-wrap").html(buildCharBindUI());
+    const $field = $p.find("#ms-edit-char-folder-field");
+    if (isLocalCharKey(editCharacter)) {
+      const options = getCharFolders(editCharacter).map((folder) =>
+        '<option value="' + escAttr(folder.id) + '">' + esc(folder.name) + '</option>',
+      );
+      $field.find("select").html('<option value="">角色主页</option>' + options.join("")).val(editCharFolderId || "");
+      $field.show();
+    } else $field.hide();
+    refreshGroupTrigger();
+    refreshSeriesTrigger();
+  }
+
+  function changeEditCharacter(key) {
+    if (key !== editCharacter) editCharFolderId = null;
+    editCharacter = key;
+    if (key && !draftMode) recordRecentBoundChar(key);
+    $p.find("#ms-edit-tags").html(buildTagsUI());
+    refreshCharacterFields();
+    markDirty();
+  }
+
   function getEditGid() {
     return $p.find("#ms-edit-group").val() || "";
   }
@@ -13994,18 +14381,16 @@ function renderEdit(v, draftMode = null) {
       bySub = Object.create(null),
       ungrouped = 0;
     data.prompts.forEach(function (p) {
+      if (isStageUngrouped(p)) ungrouped++;
       var gid = p.groupId || "";
-      if (!gid) {
-        ungrouped++;
-        return;
-      }
+      if (!gid) return;
       byGroup[gid] = (byGroup[gid] || 0) + 1;
       if (p.subGroupId) {
         var k = gid + "|" + p.subGroupId;
         bySub[k] = (bySub[k] || 0) + 1;
       }
     });
-    return { byGroup: byGroup, bySub: bySub, ungrouped: ungrouped };
+    return { byGroup, bySub, ungrouped };
   }
 
   function _gpGroupStat(g, counts) {
@@ -14026,7 +14411,8 @@ function renderEdit(v, draftMode = null) {
     var gid = getEditGid();
     var g = resolveGroup(gid);
     var sg = g && g !== pendingGroup && editSubGroupId ? getSubGroup(gid, editSubGroupId) : null;
-    return buildStageGroupPickerTrigger(g, sg, draftMode && gid ? "分组已不存在" : "未分组");
+    const emptyLabel = isLocalCharKey(editCharacter) ? "不另设分组" : "未分组";
+    return buildStageGroupPickerTrigger(g, sg, draftMode && gid ? "分组已不存在" : emptyLabel);
   }
 
   function refreshGroupTrigger() {
@@ -14077,7 +14463,9 @@ function renderEdit(v, draftMode = null) {
     );
     var h = "";
     var matched = 0;
-    if (!lkw || "未分组".indexOf(lkw) >= 0) {
+    const hasCharacter = isLocalCharKey(editCharacter);
+    const noneLabel = hasCharacter ? "不另设分组" : "未分组";
+    if (!lkw || noneLabel.includes(lkw) || "未分组".includes(lkw)) {
       matched++;
       var noneSel = !curGid;
       h +=
@@ -14085,10 +14473,10 @@ function renderEdit(v, draftMode = null) {
         (noneSel ? " sel" : "") +
         '" data-gp-gid="">' +
         '<div class="ms-gp-ico"><i class="fa-solid fa-inbox"></i></div>' +
-        '<div class="ms-gp-info"><div class="ms-gp-name">未分组</div>' +
-        '<div class="ms-gp-meta"><span><i class="fa-solid fa-masks-theater"></i>' +
-        counts.ungrouped +
-        " 条剧场</span></div></div>" +
+        '<div class="ms-gp-info"><div class="ms-gp-name">' + noneLabel + '</div>' +
+        '<div class="ms-gp-meta"><span>' +
+        (hasCharacter ? "保留角色专属归属" : '<i class="fa-solid fa-masks-theater"></i>' + counts.ungrouped + " 条剧场") +
+        "</span></div></div>" +
         (noneSel ? '<i class="fa-solid fa-check ms-gp-check"></i>' : "") +
         "</div>";
     }
@@ -14388,14 +14776,26 @@ function renderEdit(v, draftMode = null) {
     return $p.find("#ms-edit-series").val() || "";
   }
 
+  // 角色系列独立于普通分组。展示、重命名和移除必须使用相同范围。
+  function editSeriesScope() {
+    const key = editCharacter;
+    const gid = getEditGid();
+    if (!key) return (p) => !p.character && (p.groupId || "") === gid;
+    const folderId = editCharFolderId;
+    if (folderId) return (p) => p.character === key && p.charFolderId === folderId;
+    const folders = new Set(getCharFolders(key).map((folder) => folder.id));
+    return (p) => p.character === key && !folders.has(p.charFolderId);
+  }
+
   function _spCollectSeries() {
-    var gid = getEditGid();
+    const inScope = editSeriesScope();
+    const gid = getEditGid();
     // 裸对象会让「constructor」「toString」这类系列名命中原型属性，于是
     // map[sn] 判真但从未初始化，下一行读 undefined.subs 会直接抛 TypeError
     var map = Object.create(null);
     var order = [];
     data.prompts.forEach(function (p) {
-      if ((p.groupId || "") !== gid) return;
+      if (!inScope(p)) return;
       var sn = String(p.series || "").trim();
       if (!sn) return;
       if (!map[sn]) {
@@ -14403,6 +14803,7 @@ function renderEdit(v, draftMode = null) {
         order.push(sn);
       }
       map[sn].count++;
+      if (editCharacter) return;
       var sgk =
         p.subGroupId && getSubGroup(gid, p.subGroupId) ? p.subGroupId : "";
       map[sn].subs[sgk] = (map[sn].subs[sgk] || 0) + 1;
@@ -14431,16 +14832,15 @@ function renderEdit(v, draftMode = null) {
         '<i class="fa-solid fa-angle-down ms-gp-trig-chev"></i>'
       );
     }
-    var gid = getEditGid();
     var info = _spCollectSeries();
     var item = info.map[cur];
     var badge = item
-      ? '<span class="ms-gp-trig-sub" title="本组内共 ' +
+      ? '<span class="ms-gp-trig-sub" title="当前位置共 ' +
         escAttr(String(item.count)) +
         ' 条使用这个系列"><i class="fa-solid fa-masks-theater"></i><span>' +
         item.count +
         " 条</span></span>"
-      : '<span class="ms-gp-trig-sub" title="本组内还没有其它剧场用这个系列名"><i class="fa-solid fa-plus"></i><span>新系列</span></span>';
+      : '<span class="ms-gp-trig-sub" title="当前位置还没有其它剧场用这个系列名"><i class="fa-solid fa-plus"></i><span>新系列</span></span>';
     const seriesLabel = formatStageSeriesName(cur);
     return (
       '<span class="ms-gp-trig-dot" style="background:var(--ms-accent);"></span>' +
@@ -14492,8 +14892,11 @@ function renderEdit(v, draftMode = null) {
       if (ca !== cb) return cb - ca;
       return a.localeCompare(b, "zh-CN");
     });
+    const location = editCharacter
+      ? truncate(getCharDisplayName(editCharacter), 8) + " / " + truncate(getCharFolder(editCharacter, editCharFolderId)?.name || "角色主页", 8)
+      : g ? truncate(g.name, 8) : "未分组";
     $p.find("#ms-sp-summary").text(
-      (g ? truncate(g.name, 8) : "未分组") +
+      location +
         " · " +
         info.order.length +
         " 个系列",
@@ -14550,10 +14953,10 @@ function renderEdit(v, draftMode = null) {
           ? '<div class="ms-gp-sacts">' +
             '<button type="button" class="ms-gp-sbtn" data-sp-ren="' +
             escAttr(sn) +
-            '" title="重命名本组内的这个系列"><i class="fa-solid fa-pen"></i></button>' +
+            '" title="重命名当前位置的这个系列"><i class="fa-solid fa-pen"></i></button>' +
             '<button type="button" class="ms-gp-sbtn del" data-sp-clr="' +
             escAttr(sn) +
-            '" title="移除本组内的这个系列"><i class="fa-solid fa-trash"></i></button>' +
+            '" title="移除当前位置的这个系列"><i class="fa-solid fa-trash"></i></button>' +
             "</div>"
           : "") +
         (isSel ? '<i class="fa-solid fa-check ms-gp-check"></i>' : "") +
@@ -14568,7 +14971,7 @@ function renderEdit(v, draftMode = null) {
         "</div>";
     } else if (!lkw && info.order.length === 0) {
       h +=
-        '<div class="ms-gp-empty" style="padding:12px 10px;"><i class="fa-solid fa-layer-group"></i>本组还没有任何系列，点下方按钮新建</div>';
+        '<div class="ms-gp-empty" style="padding:12px 10px;"><i class="fa-solid fa-layer-group"></i>这里还没有系列，点下方按钮新建</div>';
     }
     $list.html(h);
   }
@@ -14674,7 +15077,7 @@ function renderEdit(v, draftMode = null) {
       if (draftMode) return;
       e.stopPropagation();
       var src = $(this).attr("data-sp-ren");
-      var gid = getEditGid();
+      const inScope = editSeriesScope();
       msPrompt("把「" + src + "」重命名为：", {
         title: "重命名系列",
         icon: "fa-layer-group",
@@ -14690,7 +15093,7 @@ function renderEdit(v, draftMode = null) {
         if (next === src) return;
         var changed = 0;
         data.prompts.forEach(function (pp) {
-          if ((pp.groupId || "") !== gid) return;
+          if (!inScope(pp)) return;
           if (String(pp.series || "").trim() !== src) return;
           pp.series = next;
           _invalidateLc(pp);
@@ -14707,14 +15110,14 @@ function renderEdit(v, draftMode = null) {
       if (draftMode) return;
       e.stopPropagation();
       var src = $(this).attr("data-sp-clr");
-      var gid = getEditGid();
+      const inScope = editSeriesScope();
       var affected = data.prompts.filter(function (pp) {
         return (
-          (pp.groupId || "") === gid && String(pp.series || "").trim() === src
+          inScope(pp) && String(pp.series || "").trim() === src
         );
       });
       msConfirm(
-        "本组内 " +
+        "当前位置的 " +
           affected.length +
           " 条剧场会移出这个系列，变成「无系列」。剧场内容不会被删除。",
         {
@@ -14791,7 +15194,7 @@ function renderEdit(v, draftMode = null) {
     data.prompts.forEach(function (p) {
       if (v.promptId && p.id === v.promptId) return;
       var pgid = p.groupId || null;
-      if (pgid !== curGid) return;
+      if (curGid ? pgid !== curGid : editCharacter ? p.character !== editCharacter : !isStageUngrouped(p)) return;
       (p.tags || []).forEach(function (tid) {
         if (getTag(tid)) used.add(tid);
       });
@@ -14944,6 +15347,7 @@ function renderEdit(v, draftMode = null) {
       series: $p.find("#ms-edit-series").val() || "",
       tags: [...editTags],
       character: editCharacter,
+      charFolderId: editCharFolderId,
       subGroupId: editSubGroupId,
     };
   }
@@ -14980,6 +15384,16 @@ function renderEdit(v, draftMode = null) {
       <div class="ms-form-row"><div class="ms-field" style="flex:1;"><label>标题</label><input type="text" id="ms-edit-title" placeholder="小剧场名字" value="${esc(title)}"></div><div class="ms-field" style="flex:1;"><label>系列 <span style="font-weight:350;opacity:0.5;">(同系列自动聚合)</span></label><input type="hidden" id="ms-edit-series" value="${escAttr(series)}"><div class="ms-gp-trigger" id="ms-edit-series-trigger" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" title="点击选择或新建系列"></div></div></div>
       <div class="ms-form-row ms-row-nowrap"><div class="ms-field" style="flex:1.35;"><label>分组 / 文件夹</label><input type="hidden" id="ms-edit-group" value="${escAttr(groupId || "")}"><div class="ms-gp-trigger" id="ms-edit-group-trigger" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" title="点击选择分组或文件夹"></div></div><div class="ms-field ms-field-author" style="flex:1;"><label>作者</label><input type="text" id="ms-edit-author" placeholder="署名" value="${esc(author)}"></div></div>
       <div class="ms-field"><label>绑定角色 <span style="font-weight:350;opacity:0.5;">(可选，绑定后会出现在角色专属页)</span></label><div id="ms-edit-char-wrap" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"></div></div>
+      <div class="ms-field" id="ms-edit-char-folder-field" style="display:none;">
+        <label for="ms-edit-char-folder">角色文件夹</label>
+        <div class="ms-form-row ms-row-nowrap">
+          <div style="position:relative;flex:1;min-width:0;">
+            <select id="ms-edit-char-folder" style="cursor:pointer;text-overflow:ellipsis;padding-right:28px;"></select>
+            <i class="fa-solid fa-angle-down ms-gp-trig-chev" aria-hidden="true" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);pointer-events:none;"></i>
+          </div>
+          ${draftMode ? "" : '<button type="button" class="ms-tbtn" id="ms-edit-char-folder-create" style="flex-shrink:0;" title="新建角色文件夹"><i class="fa-solid fa-folder-plus"></i> 新建文件夹</button>'}
+        </div>
+      </div>
       <div class="ms-field"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><label style="margin:0;">标签</label><div id="ms-edit-tags-tabs" style="display:flex;gap:4px;">${buildTagsTabsHTML()}</div></div><div class="ms-tag-row" id="ms-edit-tags">${buildTagsUI()}</div></div>
       <div class="ms-field ms-content-field">
         <label>内容</label>
@@ -15081,15 +15495,11 @@ function renderEdit(v, draftMode = null) {
     $p.find("#ms-edit-series").val(draft.series || "");
     editSubGroupId = draft.subGroupId || null;
     _lastEditGid = draft.groupId || "";
-    refreshGroupTrigger();
-    refreshSeriesTrigger();
     editTags = draft.tags ? [...draft.tags] : [];
     editCharacter = draft.character || "";
-    if (editCharacter && !isLocalCharKey(editCharacter)) {
-      editCharacter = "";
-    }
+    editCharFolderId = getCharFolder(editCharacter, draft.charFolderId)?.id || null;
     $p.find("#ms-edit-tags").html(buildTagsUI());
-    $p.find("#ms-edit-char-wrap").html(buildCharBindUI());
+    refreshCharacterFields();
     var rs = countStats(draft.content || "");
     $p.find("#ms-char-count").text(rs.chars + " 字 · " + rs.lines + " 行");
     markDirty();
@@ -15145,13 +15555,28 @@ function renderEdit(v, draftMode = null) {
       $p.find("#ms-edit-tags").html(buildTagsUI());
     },
   );
-  refreshGroupTrigger();
-  refreshSeriesTrigger();
-  $p.find("#ms-edit-char-wrap").html(buildCharBindUI());
-  $editForm.on("click.ms", "#ms-char-unbind", function () {
-    editCharacter = "";
-    $p.find("#ms-edit-char-wrap").html(buildCharBindUI());
+  refreshCharacterFields();
+  $editForm.on("change.ms", "#ms-edit-char-folder", function () {
+    editCharFolderId = getCharFolder(editCharacter, this.value)?.id || null;
+    closeSeriesPicker();
+    refreshSeriesTrigger();
     markDirty();
+  });
+  $editForm.on("click.ms", "#ms-edit-char-folder-create", async function () {
+    const key = editCharacter;
+    if (draftMode || !isLocalCharKey(key)) return;
+    const name = await promptCharFolderName(key);
+    if (!name || currentView() !== v || editCharacter !== key || !this.isConnected) return;
+    const folder = createCharFolder(key, name.trim());
+    if (!folder) return;
+    saveData();
+    editCharFolderId = folder.id;
+    refreshCharacterFields();
+    markDirty();
+    toast("success", "已新建角色文件夹并选中");
+  });
+  $editForm.on("click.ms", "#ms-char-unbind", function () {
+    changeEditCharacter("");
   });
   $editForm.on("click.ms", "#ms-char-bind-current", function () {
     var curKey = getCurrentCharKeySafe();
@@ -15159,18 +15584,12 @@ function renderEdit(v, draftMode = null) {
       toast("warning", "当前未打开角色卡");
       return;
     }
-    editCharacter = curKey;
-    if (!draftMode) recordRecentBoundChar(curKey);
-    $p.find("#ms-edit-char-wrap").html(buildCharBindUI());
-    markDirty();
+    changeEditCharacter(curKey);
   });
   $editForm.on("click.ms", ".ms-char-bind-recent", function () {
-    var k = $(this).data("rk");
+    var k = $(this).attr("data-rk");
     if (!k) return;
-    editCharacter = k;
-    if (!draftMode) recordRecentBoundChar(k);
-    $p.find("#ms-edit-char-wrap").html(buildCharBindUI());
-    markDirty();
+    changeEditCharacter(k);
     toast("success", "已绑定: " + getCharDisplayName(k));
   });
   $editForm.on("click.ms", "#ms-char-bind-search", function () {
@@ -15258,7 +15677,7 @@ function renderEdit(v, draftMode = null) {
             : "";
         return (
           '<div class="ms-char-search-item" data-key="' +
-          esc(k) +
+          escAttr(k) +
           '" style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:5px;cursor:pointer;transition:background 0.12s;' +
           bgStyle +
           '">' +
@@ -15308,18 +15727,15 @@ function renderEdit(v, draftMode = null) {
       $(this).css("background", "rgba(255,255,255,0.08)");
     });
     $pop.on("mouseleave", ".ms-char-search-item", function () {
-      var k = $(this).data("key");
+      var k = $(this).attr("data-key");
       $(this).css(
         "background",
         editCharacter === k ? "rgba(var(--ms-accent-rgb),0.15)" : "",
       );
     });
     $pop.on("click", ".ms-char-search-item", function () {
-      var k = $(this).data("key");
-      editCharacter = k;
-      if (!draftMode) recordRecentBoundChar(k);
-      $p.find("#ms-edit-char-wrap").html(buildCharBindUI());
-      markDirty();
+      var k = $(this).attr("data-key");
+      changeEditCharacter(k);
       toast("success", "已绑定: " + getCharDisplayName(k));
       closeCharSearchPopup();
     });
@@ -15634,14 +16050,7 @@ function renderEdit(v, draftMode = null) {
         $p.find("#ms-qp-popup").remove();
         $p.find("[data-md='quick-phrases']").removeClass("active");
         v._savedEditState = {
-          title: $p.find("#ms-edit-title").val() || "",
-          content: $p.find("#ms-edit-content").val() || "",
-          groupId: $p.find("#ms-edit-group").val() || "",
-          author: $p.find("#ms-edit-author").val() || "",
-          series: $p.find("#ms-edit-series").val() || "",
-          tags: [...editTags],
-          character: editCharacter,
-          subGroupId: editSubGroupId,
+          ...readEditForm(),
           cursorPos: ta.selectionStart,
           focusMode: $p.hasClass("ms-focus-mode"),
           findBarOpen: $p.find("#ms-find-bar").is(":visible"),
@@ -16017,6 +16426,7 @@ function renderEdit(v, draftMode = null) {
     clearDraft();
     var _saveSgid = editSubGroupId;
     if (_saveSgid && !getSubGroup(g2, _saveSgid)) _saveSgid = null;
+    const charFolderId = getCharFolder(editCharacter, editCharFolderId)?.id || null;
     if (v.promptId) {
       const existingP = getPrompt(v.promptId);
       if (
@@ -16034,6 +16444,7 @@ function renderEdit(v, draftMode = null) {
         series: sr,
         tags: editTags,
         character: editCharacter,
+        charFolderId,
       });
     } else {
       var newPr = createPrompt({
@@ -16045,6 +16456,7 @@ function renderEdit(v, draftMode = null) {
         series: sr,
         tags: editTags,
         character: editCharacter,
+        charFolderId,
       });
       v.promptId = newPr.id;
     }
@@ -16060,12 +16472,11 @@ function renderEdit(v, draftMode = null) {
     $p.find("#ms-edit-series").val(ss.series || "");
     if (ss.subGroupId !== undefined) editSubGroupId = ss.subGroupId;
     _lastEditGid = ss.groupId || "";
-    refreshGroupTrigger();
-    refreshSeriesTrigger();
     editTags = ss.tags ? [...ss.tags] : [];
     if (ss.character !== undefined) editCharacter = ss.character;
+    editCharFolderId = getCharFolder(editCharacter, ss.charFolderId)?.id || null;
     $p.find("#ms-edit-tags").html(buildTagsUI());
-    $p.find("#ms-edit-char-wrap").html(buildCharBindUI());
+    refreshCharacterFields();
     var rs = countStats(ss.content);
     $p.find("#ms-char-count").text(rs.chars + " 字 · " + rs.lines + " 行");
     um = createUndoManager(getTa);
@@ -16496,7 +16907,7 @@ function renderGroups() {
       });
       const msg =
         totalPrompts > 0
-          ? `确定删除选中的 ${selectedGroupIds.size} 个分组吗？\n其中共有 ${totalPrompts} 条剧场会变为未分组。`
+          ? `确定删除选中的 ${selectedGroupIds.size} 个分组吗？\n其中 ${totalPrompts} 条剧场将移出分组，保留角色绑定。`
           : `确定删除选中的 ${selectedGroupIds.size} 个分组吗？`;
       msConfirm(msg, {
         title: "批量删除分组",
@@ -16523,7 +16934,7 @@ function renderGroups() {
         const cnt = getPromptsInGroup(gid).length;
         msConfirm(
           cnt > 0
-            ? `分组下有 ${cnt} 条，删除后变为未分组。确定？`
+            ? `分组内的 ${cnt} 条剧场将移出分组，保留角色绑定。确定删除分组？`
             : "确定删除该分组吗？",
           { title: "删除分组", dangerous: true, okText: "删除" },
         ).then(function (ok) {
@@ -17482,10 +17893,11 @@ function showMappingMembersEditor(mid, onDone) {
       tagsByGroup[g.id] = new Set();
     });
     tagsByGroup["_ungrouped"] = new Set();
+    tagsByGroup["_character_only"] = new Set();
 
     data.prompts.forEach(function (p) {
       if (!p.tags || p.tags.length === 0) return;
-      var gid = p.groupId && getGroup(p.groupId) ? p.groupId : "_ungrouped";
+      var gid = p.groupId && getGroup(p.groupId) ? p.groupId : isStageCharacterOnly(p) ? "_character_only" : "_ungrouped";
       p.tags.forEach(function (tid) {
         if (getTag(tid)) tagsByGroup[gid].add(tid);
       });
@@ -17581,6 +17993,16 @@ function showMappingMembersEditor(mid, onDone) {
       }
     });
 
+    if (tagsByGroup["_character_only"].size > 0) {
+      const section = renderGroupSection(
+        "_character_only", "角色专属（无普通分组）", tagsByGroup["_character_only"],
+        '<i class="fa-solid fa-user-tag" style="color:#b48cc8;font-size:11px;"></i>', "rgba(180,140,200,0.06)",
+      );
+      if (section) {
+        html += section;
+        anyVisible = true;
+      }
+    }
     if (tagsByGroup["_ungrouped"].size > 0) {
       var section = renderGroupSection(
         "_ungrouped",
@@ -17913,7 +18335,9 @@ function renderTagManage() {
     sources.forEach(function (s) {
       var g = s.group;
       var iconH;
-      if (g.id === "_ungrouped") {
+      if (g.id === "_character_only") {
+        iconH = '<div class="ms-modal-list-icon" style="background:rgba(180,140,200,0.12);color:#b48cc8;"><i class="fa-solid fa-user-tag"></i></div>';
+      } else if (g.id === "_ungrouped") {
         iconH =
           '<div class="ms-modal-list-icon" style="background:rgba(255,255,255,0.08);color:#888;"><i class="fa-solid fa-inbox"></i></div>';
       } else {
@@ -17962,8 +18386,8 @@ function renderTagManage() {
           if (!gid) return;
           close("done");
           setTimeout(function () {
-            if (gid === "_ungrouped") {
-              navigateTo({ name: "group", groupId: "_ungrouped" });
+            if (gid === "_character_only") {
+              navigateTo({ name: "characters" });
             } else {
               navigateTo({ name: "group", groupId: gid });
             }
@@ -18120,7 +18544,11 @@ function renderTagManage() {
   }
 }
 
-function getStageStatsLocation(groupId, subGroupId) {
+function getStageStatsLocation(prompt) {
+  if (isStageCharacterOnly(prompt)) {
+    return [getCharDisplayName(prompt.character), getCharFolder(prompt.character, prompt.charFolderId)?.name].filter(Boolean).join(" / ");
+  }
+  const { groupId, subGroupId } = prompt;
   const group = groupId ? getGroup(groupId) : null;
   const folder = group && subGroupId ? getSubGroup(groupId, subGroupId) : null;
   return [group?.name || "未分组", folder?.name].filter(Boolean).join(" / ");
@@ -18318,7 +18746,7 @@ function renderStats() {
       const posCls =
         i === 0 ? "gold" : i === 1 ? "silver" : i === 2 ? "bronze" : "normal";
       const barW = Math.max((p.usageCount / maxUsage) * 100, 5);
-      const gLabel = esc(getStageStatsLocation(p.groupId, p.subGroupId));
+      const gLabel = esc(getStageStatsLocation(p));
       html += `<div class="ms-stats-rank-item"><span class="ms-stats-rank-pos ${posCls}">${i + 1}</span><div class="ms-stats-rank-info"><div class="ms-stats-rank-name">${esc(p.title)}</div><div class="ms-stats-rank-meta">${gLabel}</div></div><div class="ms-stats-rank-bar-wrap"><div class="ms-stats-rank-bar" style="width:${barW}%;"></div></div><span class="ms-stats-rank-count">${p.usageCount}次</span></div>`;
     });
     html += `</div>`;
@@ -18332,8 +18760,10 @@ function renderStats() {
     if (!name) return;
     const groupId = p.groupId || null;
     const subGroupId = groupId ? p.subGroupId || null : null;
-    const key = JSON.stringify([groupId, subGroupId, name]);
-    if (!seriesUsage.has(key)) seriesUsage.set(key, { name, groupId, subGroupId, count: 0 });
+    const key = isStageCharacterOnly(p)
+      ? JSON.stringify(["character", p.character, p.charFolderId || null, name])
+      : JSON.stringify([groupId, subGroupId, name]);
+    if (!seriesUsage.has(key)) seriesUsage.set(key, { name, prompt: p, count: 0 });
     seriesUsage.get(key).count += stageUsageCount(p.usageCount);
   });
   const topSeries = [...seriesUsage.values()]
@@ -18356,7 +18786,7 @@ function renderStats() {
         '</span><div class="ms-stats-rank-info"><div class="ms-stats-rank-name"><i class="fa-solid fa-layer-group" style="color:var(--ms-accent);opacity:0.6;font-size:11px;margin-right:4px;"></i>' +
         esc(formatStageSeriesName(s.name)) +
         '</div><div class="ms-stats-rank-meta">' +
-        esc(getStageStatsLocation(s.groupId, s.subGroupId)) +
+        esc(getStageStatsLocation(s.prompt)) +
         '</div></div><span class="ms-stats-rank-count">' +
         s.count +
         " 次</span></div>";
@@ -18487,12 +18917,14 @@ function renderStats() {
     html += "</div>";
   }
 
-  if (totalGroups > 0 && totalPrompts > 0) {
+  if (totalPrompts > 0) {
     const groupStats = data.groups.map((g) => ({
       name: g.name,
       color: g.color,
       count: getPromptsInGroup(g.id).length,
     }));
+    const dedicatedCount = data.prompts.filter(isStageCharacterOnly).length;
+    if (dedicatedCount > 0) groupStats.push({ name: "角色专属（无普通分组）", color: "#b48cc8", count: dedicatedCount });
     const ungroupedCount = getUngroupedPrompts().length;
     if (ungroupedCount > 0)
       groupStats.push({
@@ -20153,6 +20585,23 @@ function renderSettingsAbout() {
   });
 }
 
+  // 仅给没有普通分组的专属剧场增加独立入口，保证每一条只在选择器中出现一次。
+  function getExportCharacterSections(prompts) {
+    const sections = new Map();
+    prompts.forEach((p) => {
+      if (!isStageCharacterOnly(p)) return;
+      if (!sections.has(p.character)) {
+        sections.set(p.character, {
+          id: "_character_" + sections.size,
+          name: "角色专属 · " + getCharDisplayName(p.character),
+          items: [],
+        });
+      }
+      sections.get(p.character).items.push(p);
+    });
+    return new Map(Array.from(sections.values(), (s) => [s.id, s]));
+  }
+
   function renderExport(view) {
     const publishing = view?.name === "publisher-new";
     const $p = $("#" + PANEL_ID);
@@ -20162,6 +20611,11 @@ function renderSettingsAbout() {
     );
     let exportSet = new Set((publishing ? publisherSelection(view.draft) : data.prompts).map(p => p.id));
     let allChecked = !publishing;
+    const characterSections = getExportCharacterSections(data.prompts);
+    function getExportItems(gid) {
+      if (characterSections.has(gid)) return characterSections.get(gid).items;
+      return gid === "_ungrouped" ? getUngroupedPrompts() : getPromptsInGroup(gid);
+    }
     function buildExportBody() {
       let html = `<div class="ms-form"><label class="ms-check-item"><input type="checkbox" id="ms-exp-all" ${allChecked ? "checked" : ""}> 全部导出 (${data.prompts.length} 条)</label><div class="ms-divider"></div>`;
       if (publishing) html = publisherFormStart(view.draft);
@@ -20313,6 +20767,13 @@ function renderSettingsAbout() {
         }
         html += `</div></div>`;
       });
+      characterSections.forEach(({ id, name, items }) => {
+        const count = items.filter((p) => exportSet.has(p.id)).length;
+        html += `<div><div class="ms-exp-group-toggle" data-exp-gid="${id}"><i class="fa-solid fa-angle-right ms-exp-arrow"></i>
+          <input type="checkbox" class="ms-exp-gcb" data-gid="${id}" ${count === items.length ? "checked" : ""} ${allChecked ? "disabled" : ""}>
+          <i class="fa-solid fa-user" style="color:#b48cc8;"></i><span>${esc(name)} <span class="ms-exp-gcnt" data-gid="${id}">(${count}/${items.length})</span></span></div>
+          <div class="ms-exp-group-body ms-page-list" data-exp-body="${id}">${_renderExpPromptList(items, id, 0)}</div></div>`;
+      });
       if (ungrouped.length > 0) {
         const checkedCount = ungrouped.filter((p) =>
           exportSet.has(p.id),
@@ -20330,7 +20791,7 @@ function renderSettingsAbout() {
       html += `<div class="ms-divider"></div><div class="ms-section-label">导出选项</div><div class="ms-export-opts-tight">${chk("ms-exp-groups", "checked", "包含分组信息")}
         ${chk("ms-exp-tags", "checked", "包含标签信息")}
         ${chk("ms-exp-history", "", "包含版本历史")}
-        ${chk("ms-exp-character", "", "包含角色绑定信息 (勾选会同时带上角色生日和祝福)")}
+        ${chk("ms-exp-character", "", "包含角色绑定、角色文件夹、生日和祝福")}
         ${chk("ms-exp-cgroups", "", "包含 IP 分组 (需先勾选角色绑定)")}
       </div>
       <div class="ms-form-btns" style="gap:6px;"><button class="ms-btn" id="ms-export-cancel">取消</button><button class="ms-btn primary" id="ms-export-go"><i class="fa-solid fa-download"></i> 导出 (${exportSet.size})</button></div></div>`;
@@ -20344,8 +20805,7 @@ function renderSettingsAbout() {
     function updateExpCounts() {
       $p.find(".ms-exp-gcnt").each(function () {
         var gid = $(this).data("gid");
-        var items =
-          gid === "_ungrouped" ? getUngroupedPrompts() : getPromptsInGroup(gid);
+        var items = getExportItems(gid);
         var cnt = items.filter(function (p) {
           return exportSet.has(p.id);
         }).length;
@@ -20380,14 +20840,13 @@ function renderSettingsAbout() {
         e.stopPropagation();
         var gid = $(this).data("gid"),
           checked = $(this).is(":checked");
-        var items =
-          gid === "_ungrouped" ? getUngroupedPrompts() : getPromptsInGroup(gid);
+        var items = getExportItems(gid);
         items.forEach(function (p) {
           if (checked) exportSet.add(p.id);
           else exportSet.delete(p.id);
         });
         $p.find('.ms-exp-pcb[data-gid="' + gid + '"]').prop("checked", checked);
-        if (publishing) publisherPick(view, exportSet, gid, checked);
+        if (publishing) publisherPick(view, exportSet, gid, checked && !characterSections.has(gid));
         updateExpCounts();
       })
       .on("change.mse", ".ms-exp-pcb", function (e) {
@@ -20396,8 +20855,7 @@ function renderSettingsAbout() {
           gid = $(this).data("gid");
         if ($(this).is(":checked")) exportSet.add(pid);
         else exportSet.delete(pid);
-        var items =
-          gid === "_ungrouped" ? getUngroupedPrompts() : getPromptsInGroup(gid);
+        var items = getExportItems(gid);
         var allIn = items.every(function (p) {
           return exportSet.has(p.id);
         });
@@ -20493,7 +20951,7 @@ function renderSettingsAbout() {
         ${chk("ms-exps-groups", g ? "checked" : "disabled", "包含分组信息" + (g ? "" : " (无分组)"))}
         ${chk("ms-exps-tags", tagNames.length > 0 ? "checked" : "disabled", "包含标签信息" + (tagNames.length > 0 ? "" : " (无标签)"))}
         ${chk("ms-exps-history", hasHistory ? "" : "disabled", "包含版本历史" + (hasHistory ? "" : " (无历史)"))}
-        ${chk("ms-exps-character", pr.character ? "" : "disabled", "包含角色绑定" + (pr.character ? " (" + esc(getCharDisplayName(pr.character)) + ")" : " (未绑定)"))}
+        ${chk("ms-exps-character", pr.character ? "" : "disabled", "包含角色绑定、角色文件夹、生日和祝福" + (pr.character ? " (" + esc(getCharDisplayName(pr.character)) + ")" : " (未绑定)"))}
         ${chk("ms-exps-cgroups", pr.character && getCharGroupOfChar(pr.character) ? "" : "disabled", "包含 IP 分组" + (pr.character && getCharGroupOfChar(pr.character) ? " (" + esc(getCharGroupOfChar(pr.character).name) + ")" : " (无)"))}
       </div>
       <div class="ms-form-btns" style="gap:6px;"><button class="ms-btn" id="ms-exps-cancel">取消</button><button class="ms-btn primary" id="ms-exps-go"><i class="fa-solid fa-download"></i> 导出</button></div></div>`);
@@ -20522,7 +20980,8 @@ function renderSettingsAbout() {
 
   function renderExportGroupOptions(v) {
     const $p = $("#" + PANEL_ID),
-      allPrompts = getPromptsInGroup(v.groupId);
+      allPrompts = v.charKey ? getCharacterViewPrompts(v) : getPromptsInGroup(v.groupId);
+    const scopeLabel = v.charKey ? (v.charFolderId ? "角色文件夹" : "角色专属") : "分组";
     // Only explicit changes on this screen override remembered publishing choices.
     const publishOverrides = {};
     const publishFields = {groups:'includeGroups', tags:'includeTags', character:'includeCharacter', cgroups:'includeCharGroups'};
@@ -20530,12 +20989,12 @@ function renderSettingsAbout() {
     allPrompts.forEach((p) => (p.tags || []).forEach((tid) => tagIds.add(tid)));
     const tagNames = [...tagIds].map((tid) => getTag(tid)).filter(Boolean);
     let exportSet = new Set(allPrompts.map((p) => p.id));
-    $p.find("#ms-title").text("导出分组");
+    $p.find("#ms-title").text("导出" + scopeLabel);
     $p.find("#ms-toolbar").html(
-      `<button class="ms-hbtn" id="ms-go-back"><i class="fa-solid fa-angle-left"></i></button><span class="ms-form-title">导出分组: ${esc(v.groupName)}</span>`,
+      `<button class="ms-hbtn" id="ms-go-back"><i class="fa-solid fa-angle-left"></i></button><span class="ms-form-title">导出${scopeLabel} · ${esc(v.groupName)}</span>`,
     );
     function buildBody() {
-      let infoH = `<div style="font-size:13px;padding:6px 0;">分组 <strong>${esc(v.groupName)}</strong> 共 ${allPrompts.length} 条剧场</div>`;
+      let infoH = `<div style="font-size:13px;padding:6px 0;">${scopeLabel} <strong>${esc(v.groupName)}</strong> 共 ${allPrompts.length} 条剧场</div>`;
       if (tagNames.length > 0)
         infoH += `<div style="font-size:11px;color:var(--SmartThemeQuoteColor,#999);margin-top:4px;">涉及标签: ${tagNames.map((t) => `<span class="ms-tag-chip" style="background:${t.color};margin:1px 2px;">${esc(t.name)}</span>`).join("")}</div>`;
       const allChecked =
@@ -20574,22 +21033,23 @@ function renderSettingsAbout() {
       }
       function _renderExpgSubGroups(items, baseIndent) {
         var _gid = v.groupId;
-        var gObj = getGroup(_gid);
-        if (!isSubGroupEnabled(gObj) || getSubGroups(gObj).length === 0) {
+        var folders = v.charKey ? getCharFolders(v.charKey) : getSubGroups(getGroup(_gid));
+        if (!folders.length || v.charFolderId) {
           return _renderExpgPromptList(items, baseIndent);
         }
-        var buckets = {};
+        var buckets = Object.create(null);
         var noneList = [];
         items.forEach(function (p) {
-          if (p.subGroupId && getSubGroup(_gid, p.subGroupId)) {
-            if (!buckets[p.subGroupId]) buckets[p.subGroupId] = [];
-            buckets[p.subGroupId].push(p);
+          const folder = v.charKey ? getCharFolder(v.charKey, p.charFolderId) : getSubGroup(_gid, p.subGroupId);
+          if (folder) {
+            if (!buckets[folder.id]) buckets[folder.id] = [];
+            buckets[folder.id].push(p);
           } else {
             noneList.push(p);
           }
         });
         var h = "";
-        getSubGroups(gObj).forEach(function (sg) {
+        folders.forEach(function (sg) {
           var b = buckets[sg.id];
           if (!b || b.length === 0) return;
           h +=
@@ -20615,7 +21075,7 @@ function renderSettingsAbout() {
         }
         return h;
       }
-      var _expgG = getGroup(v.groupId);
+      var _expgG = v.charKey ? null : getGroup(v.groupId);
       if (_expgG && isIPGroup(_expgG)) {
         var general = [];
         var byChar = {};
@@ -20668,13 +21128,13 @@ function renderSettingsAbout() {
           ${chk("ms-expg-groups", "checked", "包含分组信息")}
           ${chk("ms-expg-tags", tagNames.length > 0 ? "checked" : "disabled", "包含标签信息" + (tagNames.length > 0 ? "" : " (无标签)"))}
           ${chk("ms-expg-history", "", "包含版本历史")}
-          ${chk("ms-expg-character", "", "包含角色绑定信息（含角色生日及祝福）")}
+          ${chk("ms-expg-character", "", "包含角色绑定、角色文件夹、生日和祝福")}
           ${chk("ms-expg-cgroups", "", "包含 IP 分组 (需先勾选角色绑定)")}
         </div>
         <div class="ms-form-btns" style="gap:6px;"><button class="ms-btn" id="ms-expg-cancel">取消</button><button class="ms-btn primary" id="ms-expg-go"><i class="fa-solid fa-download"></i> 导出 (${exportSet.size})</button></div></div>`;
     }
     $p.find("#ms-body").html(buildBody());
-    if (v.groupId !== "_builtin_guide_group") {
+    if (!v.charKey && v.groupId !== "_builtin_guide_group") {
       $p.find("#ms-expg-cancel").before('<button class="ms-btn" id="ms-expg-publish"><i class="fa-solid fa-cloud-arrow-up"></i> 发布订阅</button>');
       $p.find("#ms-expg-cancel").parent().css("flex-wrap", "wrap");
     }
@@ -20764,7 +21224,7 @@ function renderSettingsAbout() {
             prompts.length === 1
               ? "剧场_" + sanitizeFilename(prompts[0].title) + ".json"
               : "【" +
-                  sanitizeFilename(v.groupName) +
+                  sanitizeFilename(v.charKey && !inclC ? "角色专属" : v.groupName) +
                   "】剧场合集[" +
                   prompts.length +
                   "个]_" +
@@ -20796,15 +21256,21 @@ function renderSettingsAbout() {
     if (tagNames.length > 0)
       infoH += `<div style="font-size:11px;color:var(--SmartThemeQuoteColor,#999);margin-top:4px;">涉及标签: ${tagNames.map((t) => `<span class="ms-tag-chip" style="background:${t.color};margin:1px 2px;">${esc(t.name)}</span>`).join("")}</div>`;
     let listH = `<div class="ms-imp-preview"><div class="ms-imp-preview-title">包含剧场:</div><div class="ms-imp-preview-list ms-page-list">`;
-    var psByGroup = {};
+    var psByGroup = Object.create(null);
+    const characterSections = getExportCharacterSections(ps);
     ps.forEach(function (p) {
-      var gid = p.groupId || "_ungrouped";
+      var gid = p.groupId && getGroup(p.groupId) ? p.groupId : "_ungrouped";
+      if (gid === "_ungrouped" && !isStageUngrouped(p)) return;
       if (!psByGroup[gid]) psByGroup[gid] = [];
       psByGroup[gid].push(p);
     });
     var orderedGids = [];
     data.groups.forEach(function (g) {
       if (psByGroup[g.id]) orderedGids.push(g.id);
+    });
+    characterSections.forEach(({ id, items }) => {
+      orderedGids.push(id);
+      psByGroup[id] = items;
     });
     if (psByGroup["_ungrouped"]) orderedGids.push("_ungrouped");
     function _renderBatchSubSeries(items, baseIndent) {
@@ -20883,7 +21349,7 @@ function renderSettingsAbout() {
     orderedGids.forEach(function (gid) {
       var gObj = gid === "_ungrouped" ? null : getGroup(gid);
       var gpItems = psByGroup[gid];
-      var gName = gObj ? gObj.name : "未分组";
+      var gName = gObj ? gObj.name : characterSections.get(gid)?.name || "未分组";
       var gColor = gObj ? gObj.color : "#888";
       var isIPG = gObj && isIPGroup(gObj);
       listH +=
@@ -20952,7 +21418,7 @@ function renderSettingsAbout() {
         ${chk("ms-expb-groups", groupNames.length > 0 ? "checked" : "disabled", "包含分组信息" + (groupNames.length > 0 ? "" : " (无分组)"))}
         ${chk("ms-expb-tags", tagNames.length > 0 ? "checked" : "disabled", "包含标签信息" + (tagNames.length > 0 ? "" : " (无标签)"))}
         ${chk("ms-expb-history", "", "包含版本历史")}
-        ${chk("ms-expb-character", "", "包含角色绑定信息")}
+        ${chk("ms-expb-character", "", "包含角色绑定、角色文件夹、生日和祝福")}
         ${chk("ms-expb-cgroups", "", "包含 IP 分组 (需先勾选角色绑定)")}
       </div>
       <div class="ms-form-btns" style="gap:6px;"><button class="ms-btn" id="ms-expb-cancel">取消</button><button class="ms-btn primary" id="ms-expb-go"><i class="fa-solid fa-download"></i> 导出</button></div></div>`);
@@ -21125,7 +21591,7 @@ function renderSettingsAbout() {
       authors.length > 0
         ? `<div style="font-size:11px;color:var(--SmartThemeQuoteColor,#999);margin-top:4px;">作者: <strong style="color:var(--SmartThemeBodyColor,#ccc);">${authors.map(esc).join(", ")}</strong></div>`
         : "";
-    let groupOpts = `<option value="">未分组</option>`;
+    let groupOpts = `<option value="">不指定普通分组</option>`;
     data.groups.forEach((g) => {
       groupOpts += `<option value="${g.id}">${esc(g.name)}</option>`;
     });
@@ -21167,7 +21633,7 @@ function renderSettingsAbout() {
         }).then(function (n) {
           if (!n || !n.trim()) return;
           const ng = createGroup(n.trim());
-          let opts = `<option value="">未分组</option>`;
+          let opts = `<option value="">不指定普通分组</option>`;
           data.groups.forEach((g) => {
             opts += `<option value="${g.id}" ${g.id === ng.id ? "selected" : ""}>${esc(g.name)}</option>`;
           });
@@ -21202,8 +21668,12 @@ function renderSettingsAbout() {
         );
       }
       if (mode === "replace") {
+        const replaceScope = useG ? "清空导入文件涉及的同名分组，再写入所选内容"
+          : targetGid ? "清空所选分组，再写入本次导入的内容"
+          : ip.some((p) => !p.character) ? "清空未分组，再写入本次导入的内容"
+          : "只替换同一角色下没有普通分组且来源相同的剧场";
         msConfirm(
-          "本次导入会替换：\n· 同名分组里的剧场（清空再填入）\n· 同名标签的颜色和属性\n· 涉及角色的生日与祝福（你自己写的会有冲突提示）\n\n其它本地数据会原样保留。建议先导出备份。",
+          replaceScope + "。同名标签的颜色和属性、涉及角色的生日与祝福也可能被替换。建议先导出备份。",
           {
             title: "覆盖替换（范围内）",
             dangerous: true,
@@ -21777,13 +22247,25 @@ function renderReorderSubGroups(v) {
 }
 
 function renderReorderPrompts(v) {
-  if (data.settings.sortMode !== "custom") {
-    data.settings.sortMode = "custom";
+  const sortSetting = v.charKey ? "charSortMode" : "sortMode";
+  if (data.settings[sortSetting] !== "custom") {
+    data.settings[sortSetting] = "custom";
     saveData();
   }
-  var g = getGroup(v.groupId);
-  var title = g ? g.name : "条目";
-  if (v.subGroupId) {
+  var g = v.charKey ? null : getGroup(v.groupId);
+  var title = v.charKey ? getCharDisplayName(v.charKey) : g ? g.name : "条目";
+  function orderingFolder(id) {
+    return v.charKey ? getCharFolder(v.charKey, id) : getSubGroup(v.groupId, id);
+  }
+  function orderingFolderId(p) {
+    const id = v.charKey ? p.charFolderId : p.subGroupId;
+    return id && orderingFolder(id) ? id : null;
+  }
+  if (v.charFolderId) {
+    const folder = orderingFolder(v.charFolderId);
+    if (!folder) return navigateBack();
+    title += " / " + folder.name;
+  } else if (v.subGroupId) {
     var _roSg =
       v.subGroupId === SUBGROUP_NONE
         ? null
@@ -21814,7 +22296,7 @@ function renderReorderPrompts(v) {
     }
     return true;
   }
-  var groupPrompts = data.prompts.filter(_roMatchScope);
+  var groupPrompts = v.charKey ? getCharacterViewPrompts(v) : data.prompts.filter(_roMatchScope);
 
   function buildItemBody(p, anchorBadge, smaller, hideSeries, hideCharacter) {
     anchorBadge = anchorBadge || "";
@@ -21826,8 +22308,8 @@ function renderReorderPrompts(v) {
         "</div>"
       : "";
     var metaParts = [];
-    if (!v.subGroupId && p.subGroupId) {
-      var _sgRo = getSubGroup(v.groupId, p.subGroupId);
+    if (!v.subGroupId && !v.charFolderId) {
+      var _sgRo = orderingFolder(v.charKey ? p.charFolderId : p.subGroupId);
       if (_sgRo) {
         metaParts.push(
           '<span style="color:' +
@@ -21927,11 +22409,9 @@ function renderReorderPrompts(v) {
   );
 
   var isIP = g && isIPGroup(g) && !v.charScope;
-  var hasSub =
-    g &&
-    !v.subGroupId &&
-    isSubGroupEnabled(g) &&
-    getSubGroups(g).length > 0;
+  var hasSub = v.charKey
+    ? !v.charFolderId && getCharFolders(v.charKey).length > 0
+    : !v.subGroupId && isSubGroupEnabled(g);
   var expandedSeries = new Set(v._reorderExpandedSeries || []);
   var collapsedSections = new Set(v._reorderCollapsedSections || []);
 
@@ -21960,12 +22440,10 @@ function renderReorderPrompts(v) {
   function partitionBySubgroup(list) {
     var bySubgroup = {};
     var none = [];
-    var orderedSgids = [];
-    if (g && Array.isArray(g.subGroups)) {
-      orderedSgids = g.subGroups.map(function (sg) { return sg.id; });
-    }
+    var folders = v.charKey ? getCharFolders(v.charKey) : getSubGroups(g);
+    var orderedSgids = folders.map((sg) => sg.id);
     list.forEach(function (p) {
-      var sgid = p.subGroupId && getSubGroup(v.groupId, p.subGroupId) ? p.subGroupId : null;
+      var sgid = orderingFolderId(p);
       if (sgid) {
         if (!bySubgroup[sgid]) bySubgroup[sgid] = [];
         bySubgroup[sgid].push(p);
@@ -22019,12 +22497,12 @@ function renderReorderPrompts(v) {
       var _slParent = getScopeLabel(scope.substring(0, _slIdx));
       var _slSub = scope.substring(_slIdx + 6);
       if (_slSub === "none") return _slParent + " / 未分类";
-      var _slSg = getSubGroup(v.groupId, _slSub);
+      var _slSg = orderingFolder(_slSub);
       return _slParent + " / 文件夹「" + (_slSg ? _slSg.name : _slSub) + "」";
     }
     if (scope.indexOf("sub_") === 0) {
       if (scope === "sub_none") return "未分类";
-      var _slSg2 = getSubGroup(v.groupId, scope.substring(4));
+      var _slSg2 = orderingFolder(scope.substring(4));
       return "文件夹「" + (_slSg2 ? _slSg2.name : scope.substring(4)) + "」";
     }
     if (scope.indexOf("char_") === 0) {
@@ -22059,7 +22537,7 @@ function renderReorderPrompts(v) {
 
   function renderBlocks(blocks, sectionKey) {
     var html = "";
-    var hideCharInBody = sectionKey && sectionKey.indexOf("char_") === 0;
+    var hideCharInBody = v.charKey || (sectionKey && sectionKey.indexOf("char_") === 0);
     blocks.forEach(function (block, bi) {
       if (block.type === "single") {
         var rid = "p_" + block.item.id;
@@ -22319,13 +22797,13 @@ function renderReorderPrompts(v) {
     var html = "";
     var canReorderFolders = !parentKey && !multiMode;
     var visibleSgids = subParts.orderedSgids.filter(function (sid) {
-      if (!getSubGroup(v.groupId, sid)) return false;
+      if (!orderingFolder(sid)) return false;
       if (parentKey && (subParts.bySubgroup[sid] || []).length === 0)
         return false;
       return true;
     });
     visibleSgids.forEach(function (sgid, visIdx) {
-      var sg = getSubGroup(v.groupId, sgid);
+      var sg = orderingFolder(sgid);
       if (!sg) return;
       var sectionKey = parentKey
         ? parentKey + "::sub_" + sgid
@@ -22535,6 +23013,11 @@ function renderReorderPrompts(v) {
   }
 
   function syncGroupPrompts() {
+    if (v.charKey) {
+      // 角色视图使用独立顺序，不重排普通分组共用的 data.prompts。
+      groupPrompts.forEach((p, index) => { p.charOrder = index; });
+      return;
+    }
     var positions = [];
     data.prompts.forEach(function (p, i) {
       if (_roMatchScope(p)) positions.push(i);
@@ -22550,7 +23033,7 @@ function renderReorderPrompts(v) {
     if (hasSub && sectionKey.indexOf("sub_") === 0) {
       var sgid = sectionKey === "sub_none" ? null : sectionKey.substring(4);
       return groupPrompts.filter(function (p) {
-        var pSgid = p.subGroupId && getSubGroup(v.groupId, p.subGroupId) ? p.subGroupId : null;
+        var pSgid = orderingFolderId(p);
         return sgid === null ? pSgid === null : pSgid === sgid;
       });
     }
@@ -22561,7 +23044,7 @@ function renderReorderPrompts(v) {
       var sgid2 = subPart === "none" ? null : subPart;
       var parentList = getListForSection(parentKey);
       return parentList.filter(function (p) {
-        var pSgid2 = p.subGroupId && getSubGroup(v.groupId, p.subGroupId) ? p.subGroupId : null;
+        var pSgid2 = orderingFolderId(p);
         return sgid2 === null ? pSgid2 === null : pSgid2 === sgid2;
       });
     }
@@ -22719,11 +23202,7 @@ function renderReorderPrompts(v) {
           collapsedSections.delete(_lastViewedParentKey);
         }
         if (hasSub) {
-          var _lastViewedSubKey =
-            _lastViewedPrompt.subGroupId &&
-            getSubGroup(v.groupId, _lastViewedPrompt.subGroupId)
-              ? "sub_" + _lastViewedPrompt.subGroupId
-              : "sub_none";
+          var _lastViewedSubKey = "sub_" + (orderingFolderId(_lastViewedPrompt) || "none");
           var _lastViewedSectionKey = _lastViewedParentKey
             ? _lastViewedParentKey + "::" + _lastViewedSubKey
             : _lastViewedSubKey;
@@ -22920,7 +23399,7 @@ function renderReorderPrompts(v) {
           return;
         }
         fromItems.forEach(function (p) {
-          p.character = targetCharKey || "";
+          setStageCharacter(p, targetCharKey);
         });
         fromItems.forEach(function (p) {
           var idx = groupPrompts.indexOf(p);
@@ -23059,16 +23538,17 @@ function renderReorderPrompts(v) {
     e.stopPropagation();
     var dir = $(this).data("sub-dir");
     var si = parseInt($(this).data("sub-idx"));
-    var gg = getGroup(v.groupId);
-    if (!gg || !Array.isArray(gg.subGroups) || isNaN(si)) return;
     var swapIdx = dir === "up" ? si - 1 : si + 1;
-    if (swapIdx < 0 || swapIdx >= gg.subGroups.length) return;
-    var tmp = gg.subGroups[si];
-    gg.subGroups[si] = gg.subGroups[swapIdx];
-    gg.subGroups[swapIdx] = tmp;
+    reorderFolder(si, swapIdx);
+  });
+  function reorderFolder(from, to) {
+    const folders = v.charKey ? getCharFolders(v.charKey) : getSubGroups(g);
+    if (!folders[from] || !folders[to] || from === to) return;
+    if (v.charKey) moveCharFolder(v.charKey, folders[from].id, to - from);
+    else folders.splice(to, 0, folders.splice(from, 1)[0]);
     saveData();
     refreshPrompts();
-  });
+  }
   $p.find("#ms-body").on("click.ms", "[data-char-dir]", function (e) {
     e.stopPropagation();
     var dir = $(this).data("char-dir");
@@ -23127,13 +23607,8 @@ function renderReorderPrompts(v) {
         if (!targetHdr2) return;
         var targetIdx = parseInt(targetHdr2.getAttribute("data-sub-idx"));
         if (isNaN(targetIdx) || targetIdx === fromIdx) return;
-        var gg = getGroup(v.groupId);
-        if (!gg || !Array.isArray(gg.subGroups)) return;
-        var moved = gg.subGroups.splice(fromIdx, 1)[0];
         var insertIdx = fromIdx < targetIdx ? targetIdx - 1 : targetIdx;
-        gg.subGroups.splice(insertIdx, 0, moved);
-        saveData();
-        refreshPrompts();
+        reorderFolder(fromIdx, insertIdx);
       }
       gripEl.addEventListener("pointermove", onMove2);
       gripEl.addEventListener("pointerup", onEnd2);
@@ -23275,19 +23750,13 @@ function renderReorderPrompts(v) {
       });
       var swapCi = dir === "up" ? ci - 1 : ci + 1;
       if (swapCi < 0 || swapCi >= seriesItems.length) return;
-      var idxA = data.prompts.indexOf(seriesItems[ci]);
-      var idxB = data.prompts.indexOf(seriesItems[swapCi]);
-      if (idxA >= 0 && idxB >= 0) {
-        var tmp = data.prompts[idxA];
-        data.prompts[idxA] = data.prompts[idxB];
-        data.prompts[idxB] = tmp;
-      }
       var gpA = groupPrompts.indexOf(seriesItems[ci]);
       var gpB = groupPrompts.indexOf(seriesItems[swapCi]);
       if (gpA >= 0 && gpB >= 0) {
         var tmp2 = groupPrompts[gpA];
         groupPrompts[gpA] = groupPrompts[gpB];
         groupPrompts[gpB] = tmp2;
+        syncGroupPrompts();
       }
       saveData();
       refreshPrompts();
@@ -23962,7 +24431,7 @@ function renderReorderPrompts(v) {
           existingBySource.fingerprint || contentFingerprint(existingBySource);
         if (fp === existingFp) {
           if (sub.updateExisting !== false && !existingBySource.character && p.character && isLocalCharKey(p.character)) {
-            existingBySource.character = p.character;
+            setStageCharacter(existingBySource, p.character);
             updated++;
             return;
           }
@@ -23999,7 +24468,7 @@ function renderReorderPrompts(v) {
           p.character &&
           isLocalCharKey(p.character)
         ) {
-          existingBySource.character = p.character;
+          setStageCharacter(existingBySource, p.character);
         }
         existingBySource.fingerprint = fp;
         existingBySource._lastSubFingerprint = fp;
@@ -24792,7 +25261,9 @@ function renderHistoryList() {
             ';"><i class="fa-solid fa-folder" style="font-size:9px;margin-right:2px;"></i>' +
             esc(g.name) +
             "</span>"
-          : '<span style="opacity:0.5;">未分组</span>';
+          : isStageCharacterOnly(p)
+            ? '<span style="color:#b48cc8;">' + esc(getCharDisplayName(p.character)) + ' · 角色专属</span>'
+            : '<span style="opacity:0.5;">未分组</span>';
         var lastSaved =
           p.history.length > 0
             ? formatDate(p.history[p.history.length - 1].savedAt)
@@ -25744,6 +26215,14 @@ function renderRandomPool() {
         hasContent = true;
       }
     });
+    const dedicated = data.prompts.filter(isStageCharacterOnly);
+    if (dedicated.length) {
+      const section = buildGroupBlock("_character_only", "角色专属（无普通分组）", "#b48cc8", dedicated);
+      if (section) {
+        html += section;
+        hasContent = true;
+      }
+    }
     var ungrouped = getUngroupedPrompts();
     if (ungrouped.length > 0) {
       var block = buildGroupBlock("_ungrouped", "未分组", "#888", ungrouped);
@@ -25875,7 +26354,7 @@ function renderRandomPool() {
       var visibleSeriesKeys = new Set();
       var visibleSubKeys = new Set();
       visiblePrompts.forEach(function (p) {
-        var gid = p.groupId && getGroup(p.groupId) ? p.groupId : "_ungrouped";
+        var gid = p.groupId && getGroup(p.groupId) ? p.groupId : isStageCharacterOnly(p) ? "_character_only" : "_ungrouped";
         visibleGroupIds.add(gid);
         var sn = (p.series || "").trim();
         if (sn) visibleSeriesKeys.add(gid + "||" + sn);
@@ -26303,6 +26782,14 @@ function renderPinnedPool() {
         any = true;
       }
     });
+    const dedicated = data.prompts.filter(isStageCharacterOnly);
+    if (dedicated.length) {
+      const section = buildGroupBlock("_character_only", "角色专属（无普通分组）", "#b48cc8", dedicated);
+      if (section) {
+        html += section;
+        any = true;
+      }
+    }
     var un = getUngroupedPrompts();
     if (un.length > 0) {
       var b2 = buildGroupBlock("_ungrouped", "未分组", "#888", un);
@@ -26484,7 +26971,13 @@ function renderLostChars() {
     return;
   }
 
-  var lostMap = {};
+  var lostMap = Object.create(null);
+  if (Array.isArray(data.settings.charFolders)) {
+    for (const folder of data.settings.charFolders) {
+      const key = folder?.character;
+      if (key && !validKeys.has(key)) lostMap[key] = { prompts: [], asMember: [], asIcon: [] };
+    }
+  }
   data.prompts.forEach(function (p) {
     if (p.character && !validKeys.has(p.character)) {
       if (!lostMap[p.character])
@@ -26537,9 +27030,23 @@ function renderLostChars() {
 
   function rebindToTarget(lostKey, targetKey) {
     var info = lostMap[lostKey];
-    if (!info) return;
+    if (!info || !targetKey || lostKey === targetKey) return;
+    const folderMap = new Map();
+    for (const folder of getCharFolders(lostKey)) {
+      const match = getCharFolders(targetKey).find((item) => item.name === folder.name);
+      if (match) {
+        folderMap.set(folder.id, match.id);
+      } else {
+        const oldId = folder.id;
+        if (getCharFolder(targetKey, oldId)) folder.id = uid();
+        folder.character = targetKey;
+        folderMap.set(oldId, folder.id);
+      }
+    }
+    if (folderMap.size) data.settings.charFolders = data.settings.charFolders.filter((folder) => folder?.character !== lostKey);
     info.prompts.forEach(function (p) {
       p.character = targetKey;
+      p.charFolderId = folderMap.get(p.charFolderId) || null;
     });
     data.prompts.forEach((p) => moveStageCharacterUsage(p, lostKey, targetKey));
     data.groups.forEach(function (g) {
@@ -26616,8 +27123,11 @@ function renderLostChars() {
     var info = lostMap[lostKey];
     if (!info) return;
     info.prompts.forEach(function (p) {
-      p.character = "";
+      setStageCharacter(p, "");
     });
+    if (Array.isArray(data.settings.charFolders)) {
+      data.settings.charFolders = data.settings.charFolders.filter((folder) => folder?.character !== lostKey);
+    }
     data.groups.forEach(function (g) {
       if (Array.isArray(g.charKeys)) {
         var i = g.charKeys.indexOf(lostKey);
@@ -26670,6 +27180,7 @@ function renderLostChars() {
       var dispName = getDispName(lostKey);
       var fileName = getFileBaseName(lostKey);
       var promptCnt = info.prompts.length;
+      const folderCnt = getCharFolders(lostKey).length;
       var samples = "";
       if (promptCnt > 0) {
         samples += '<div class="ms-lost-samples">';
@@ -26741,6 +27252,7 @@ function renderLostChars() {
             promptCnt +
             " 条剧场"
           : '<span style="opacity:0.5;">无关联剧场</span>') +
+        (folderCnt ? " · " + folderCnt + " 个角色文件夹" : "") +
         "</div>" +
         samples +
         groupBadges +
@@ -26916,6 +27428,7 @@ function renderLostChars() {
       var msgs = [];
       if (info.prompts.length > 0)
         msgs.push("· " + info.prompts.length + " 条剧场会清空角色绑定");
+      if (getCharFolders(lostKey).length) msgs.push("· 该角色的专属文件夹会移除");
       if (info.asMember.length > 0)
         msgs.push("· 从 " + info.asMember.length + " 个分组成员中移除");
       if (info.asIcon.length > 0)
@@ -27204,7 +27717,9 @@ function renderLostChars() {
     function () {
       var totalPrompts = 0;
       var totalGroups = 0;
+      let totalFolders = 0;
       Object.keys(lostMap).forEach(function (k) {
+        totalFolders += getCharFolders(k).length;
         totalPrompts += lostMap[k].prompts.length;
         totalGroups += lostMap[k].asMember.length + lostMap[k].asIcon.length;
       });
@@ -27215,6 +27730,7 @@ function renderLostChars() {
           "· " +
           totalPrompts +
           " 条剧场会清空角色绑定\n" +
+          (totalFolders ? "· 移除 " + totalFolders + " 个角色文件夹\n" : "") +
           "· 涉及 " +
           totalGroups +
           " 个分组的成员/图标关联\n\n" +
@@ -27327,7 +27843,7 @@ function renderSubscriptions() {
 
 function renderSubscriptionAdd() {
   var $p = setupPage("添加订阅");
-  var groupOpts = '<option value="">不指定 (未分组)</option>';
+  var groupOpts = '<option value="">不指定普通分组</option>';
   data.groups.forEach(function (g) {
     groupOpts += '<option value="' + g.id + '">' + esc(g.name) + "</option>";
   });
@@ -27514,7 +28030,7 @@ function renderSubscriptionDetail(v) {
         "</span></div>";
     });
   }
-  var groupOpts = '<option value="">不指定 (未分组)</option>';
+  var groupOpts = '<option value="">不指定普通分组</option>';
   data.groups.forEach(function (g) {
     groupOpts +=
       '<option value="' +
@@ -30160,6 +30676,14 @@ function bindStageEvents() {
             }
 
             var changed = false;
+            getCharFolders(old_avatar).forEach((folder) => {
+              folder.character = new_avatar;
+              changed = true;
+            });
+            for (const view of typeof viewStack === "undefined" ? [] : viewStack) {
+              if (view.charKey === old_avatar) view.charKey = new_avatar;
+              if (view.defaultCharacter === old_avatar) view.defaultCharacter = new_avatar;
+            }
 
             data.prompts.forEach(function (p) {
               if (p.character === old_avatar) {
@@ -31825,6 +32349,7 @@ function _tsBuildStageDupIndex() {
 
 var _TS_STAGE_ALL = "_all";
 var _TS_STAGE_UNGROUPED = "_ungrouped";
+var _TS_STAGE_CHARACTER_ONLY = "_character_only";
 function _tsUniqueLabel(name, taken) {
   if (taken.indexOf(name) < 0) return name;
   for (var i = 2; i < 500; i++) {
@@ -31837,11 +32362,8 @@ function _tsUniqueLabel(name, taken) {
 function _tsStagePromptsFor(gid) {
   var all = data && Array.isArray(data.prompts) ? data.prompts : [];
   if (gid === _TS_STAGE_ALL) return all.slice();
-  if (gid === _TS_STAGE_UNGROUPED) {
-    return all.filter(function (p) {
-      return !(p.groupId && getGroup(p.groupId));
-    });
-  }
+  if (gid === _TS_STAGE_UNGROUPED) return all.filter(isStageUngrouped);
+  if (gid === _TS_STAGE_CHARACTER_ONLY) return all.filter(isStageCharacterOnly);
   return all.filter(function (p) {
     return p.groupId === gid;
   });
@@ -31853,7 +32375,8 @@ function _tsBuildStageCatalog() {
   var counts = {};
   all.forEach(function (p) {
     var gid =
-      p.groupId && getGroup(p.groupId) ? p.groupId : _TS_STAGE_UNGROUPED;
+      p.groupId && getGroup(p.groupId) ? p.groupId :
+        isStageCharacterOnly(p) ? _TS_STAGE_CHARACTER_ONLY : _TS_STAGE_UNGROUPED;
     counts[gid] = (counts[gid] || 0) + 1;
   });
   /* 转换台按名字建文件、也按名字记勾选，两个同名分组会被当成同一个，所以显示名先在这里分开。
@@ -31873,6 +32396,9 @@ function _tsBuildStageCatalog() {
     if (!g || !g.id || !counts[g.id]) return;
     add(g.id, g.name, counts[g.id]);
   });
+  if (counts[_TS_STAGE_CHARACTER_ONLY]) {
+    add(_TS_STAGE_CHARACTER_ONLY, "角色专属（无普通分组）", counts[_TS_STAGE_CHARACTER_ONLY]);
+  }
   if (counts[_TS_STAGE_UNGROUPED]) {
     add(_TS_STAGE_UNGROUPED, "未分组", counts[_TS_STAGE_UNGROUPED]);
   }
@@ -36420,7 +36946,7 @@ async function batchStageCommit(s, mode, refresh) {
         tagIds.add(tag.id);
       }
     }
-    createPrompt({title: row.title.trim() || "未命名", content: row.content, author: row.author, series: row.series, character: row.character,
+    createPrompt({title: row.title.trim() || "未命名", content: row.content, author: row.author, series: row.series, character: row.character, charFolderId: row.charFolderId || null,
       groupId, subGroupId: folder?.id || row.folderId, tags: [...tagIds]}, {deferSave: true});
   }
   if (newGroup) {
@@ -36825,6 +37351,8 @@ function batchStageDetailSaveFields(session, row, form, initial) {
   const sameTags = form.tags.length === initial.tags.length && initial.tags.every((id) => form.tags.includes(id));
   if (!sameTags) update("tagIds", [...form.tags]);
   if (form.character !== initial.character) update("character", form.character);
+  const charFolderId = getCharFolder(form.character, form.charFolderId)?.id || null;
+  if (charFolderId !== (row.charFolderId || null)) update("charFolderId", charFolderId);
   if (changed) row.confirmed = false;
   if (session.dedupEnabled && changed) batchStageUpdateLocalDedup(session);
   if (!batchStageDetailCanInclude(row)) row.include = row.confirmed = false;
@@ -36855,7 +37383,7 @@ function renderBatchStageDetailEditor(v, row, pendingGroup, notices) {
     prompt: {
       title: row.title || "", content: row.content || "", groupId: row.groupId || "",
       subGroupId: row.groupId === "_new" ? null : row.folderId || null,
-      author: row.author, series: row.series, character: row.character, tags: row.tagIds,
+      author: row.author, series: row.series, character: row.character, charFolderId: row.charFolderId || null, tags: row.tagIds,
     },
     pendingGroup, notices: notices + (row.newFolder ? `<div class="ms-char-count" style="padding:4px 14px;text-align:left;">建议文件夹：${esc(batchStageDraftFolderLabel(row))}。更改归属会清除此建议。</div>` : ""),
     renderMarkdown: renderBatchStageDraftMarkdown,
@@ -36895,7 +37423,7 @@ function renderBatchStageDetailEditor(v, row, pendingGroup, notices) {
       const splitRow = {
         id, title: "", content: row.content.slice(rawAt), groupId: row.groupId, folderId: row.folderId,
         ...(row.newFolder ? {newFolder: row.newFolder} : {}),
-        tagIds: [...(row.tagIds || [])], author: row.author || "", series: row.series || "", character: row.character || "",
+        tagIds: [...(row.tagIds || [])], author: row.author || "", series: row.series || "", character: row.character || "", charFolderId: row.charFolderId || null,
         include: false, confirmed: false, review: "missing-title", source: row.source,
       };
       row.content = row.content.slice(0, rawAt);
@@ -37751,12 +38279,25 @@ function makeStageLibraryScope(target = {}) {
     branch.direct = makeBranch("未分类", {parent: branch.index, kind: "direct"});
   }
   const ungrouped = makeBranch("未分组", {kind: "ungrouped"});
+  const dedicated = new Map();
   const rows = [];
   const byId = new Map();
   for (const prompt of data.prompts) {
     if (!isStageLibraryOrganizable(prompt) || byId.has(prompt.id)) continue;
-    const group = groups.get(prompt.groupId) || ungrouped;
-    const folder = group.folders?.get(prompt.subGroupId) || group.direct;
+    let group = groups.get(prompt.groupId);
+    if (!group && isStageCharacterOnly(prompt)) {
+      if (!dedicated.has(prompt.character)) {
+        const branch = makeBranch("角色专属 · " + getCharDisplayName(prompt.character), {kind: "character"});
+        branch.direct = makeBranch("未分类", {parent: branch.index, kind: "direct"});
+        branch.folders = new Map(getCharFolders(prompt.character).map((item) => [item.id,
+          makeBranch(item.name, {folder: item, parent: branch.index, kind: "folder"})]));
+        dedicated.set(prompt.character, branch);
+      }
+      group = dedicated.get(prompt.character);
+    }
+    if (!group) group = ungrouped;
+    const folderId = group.kind === "character" ? prompt.charFolderId : prompt.subGroupId;
+    const folder = group.folders?.get(folderId) || group.direct;
     const title = prompt.title || "未命名";
     const series = String(prompt.series || "").trim();
     const seriesLabel = formatStageSeriesName(series);
@@ -37797,7 +38338,7 @@ function makeStageLibraryScope(target = {}) {
   }
   return {
     selected, rows, branches, expanded, entryRow: byId.get(target.promptId),
-    groups: [...groups.values(), ungrouped].filter((group) => group.rows.length), query: "",
+    groups: [...groups.values(), ...dedicated.values(), ungrouped].filter((group) => group.rows.length), query: "",
   };
 }
 
@@ -37876,7 +38417,7 @@ function renderStageLibraryScope($body, scope, { busy = false, onChange = () => 
     const isIP = !!group && isIPGroup(group);
     const avatar = group && (isIP || (group.iconMode === "custom" && group.iconUrl) || (group.iconMode === "char" && group.iconCharKey));
     const color = group?.color || branch.folder?.color;
-    const icon = avatar ? buildGroupAvatarHTML(group, 20) : `<i class="fa-solid ${branch.kind === "folder" ? "fa-folder-open" : group ? "fa-folder" : "fa-inbox"}" aria-hidden="true"${color ? ` style="color:${escAttr(color)};"` : ""}></i>`;
+    const icon = avatar ? buildGroupAvatarHTML(group, 20) : `<i class="fa-solid ${branch.kind === "folder" ? "fa-folder-open" : branch.kind === "character" ? "fa-user-tag" : group ? "fa-folder" : "fa-inbox"}" aria-hidden="true"${color ? ` style="color:${escAttr(color)};"` : ""}></i>`;
     const name = branch.parent == null ? branch.name : `${scope.branches[branch.parent].name} / ${branch.name}`;
     return `<div>
       <div class="ms-exp-group-toggle${branch.parent == null ? "" : " ms-ls-folder"}" data-stage-library-row>
@@ -38053,7 +38594,7 @@ function stageLibraryCatalogs(rows) {
     const group = row.groupId ? getGroup(row.groupId) : null;
     const seriesEligible = !row.groupId || !!group;
     scopes.set(row.groupId, {
-      name: group?.name || (row.groupId ? "分组已不存在" : "未分组"),
+      name: group?.name || (row.groupId ? "分组已不存在" : "无普通分组"),
       folders: group && isSubGroupEnabled(group) ? getSubGroups(group).map(({id, name}) => ({id, name})) : [],
       folderEligible: !!group,
       series: seriesEligible ? batchStageSeriesOptions(row.groupId) : [], seriesEligible,
@@ -38482,7 +39023,7 @@ function renderStageLibraryIdea(entry, disabled, tagsByName) {
       aria-label="${active ? "取消选择" : "选择"} ${escAttr(title)}"${!patch || disabled ? " disabled" : ""}>
       <i class="fa-solid fa-check" aria-hidden="true"></i></button>
     <div class="ms-card-info"><div class="ms-card-title" id="ms-lo-idea-title-${entry.index}" tabindex="-1">${esc(title)}</div>
-      <div class="ms-card-meta">${esc(group?.name || (before.groupId ? "分组已不存在" : "未分组"))}${before.folderId ?
+      <div class="ms-card-meta">${esc(group?.name || (isStageCharacterOnly(getPrompt(before.id)) ? "角色专属" : before.groupId ? "分组已不存在" : "未分组"))}${before.folderId ?
         ` · ${esc(getSubGroup(before.groupId, before.folderId)?.name || "原文件夹")}` : ""}${existingSeries ? ` · ${esc(existingSeries)}` : ""}${!patch ? ` · ${unavailable}` : ""}</div>
       ${chips.length ? `<div class="ms-pv-meta ms-lo-chips">${chips.join("")}</div>` : ""}
     </div>

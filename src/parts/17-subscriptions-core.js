@@ -273,7 +273,7 @@
           existingBySource.fingerprint || contentFingerprint(existingBySource);
         if (fp === existingFp) {
           if (sub.updateExisting !== false && !existingBySource.character && p.character && isLocalCharKey(p.character)) {
-            existingBySource.character = p.character;
+            setStageCharacter(existingBySource, p.character);
             updated++;
             return;
           }
@@ -310,7 +310,7 @@
           p.character &&
           isLocalCharKey(p.character)
         ) {
-          existingBySource.character = p.character;
+          setStageCharacter(existingBySource, p.character);
         }
         existingBySource.fingerprint = fp;
         existingBySource._lastSubFingerprint = fp;

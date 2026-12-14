@@ -22,12 +22,25 @@ function makeStageLibraryScope(target = {}) {
     branch.direct = makeBranch("未分类", {parent: branch.index, kind: "direct"});
   }
   const ungrouped = makeBranch("未分组", {kind: "ungrouped"});
+  const dedicated = new Map();
   const rows = [];
   const byId = new Map();
   for (const prompt of data.prompts) {
     if (!isStageLibraryOrganizable(prompt) || byId.has(prompt.id)) continue;
-    const group = groups.get(prompt.groupId) || ungrouped;
-    const folder = group.folders?.get(prompt.subGroupId) || group.direct;
+    let group = groups.get(prompt.groupId);
+    if (!group && isStageCharacterOnly(prompt)) {
+      if (!dedicated.has(prompt.character)) {
+        const branch = makeBranch("角色专属 · " + getCharDisplayName(prompt.character), {kind: "character"});
+        branch.direct = makeBranch("未分类", {parent: branch.index, kind: "direct"});
+        branch.folders = new Map(getCharFolders(prompt.character).map((item) => [item.id,
+          makeBranch(item.name, {folder: item, parent: branch.index, kind: "folder"})]));
+        dedicated.set(prompt.character, branch);
+      }
+      group = dedicated.get(prompt.character);
+    }
+    if (!group) group = ungrouped;
+    const folderId = group.kind === "character" ? prompt.charFolderId : prompt.subGroupId;
+    const folder = group.folders?.get(folderId) || group.direct;
     const title = prompt.title || "未命名";
     const series = String(prompt.series || "").trim();
     const seriesLabel = formatStageSeriesName(series);
@@ -68,7 +81,7 @@ function makeStageLibraryScope(target = {}) {
   }
   return {
     selected, rows, branches, expanded, entryRow: byId.get(target.promptId),
-    groups: [...groups.values(), ungrouped].filter((group) => group.rows.length), query: "",
+    groups: [...groups.values(), ...dedicated.values(), ungrouped].filter((group) => group.rows.length), query: "",
   };
 }
 
@@ -147,7 +160,7 @@ function renderStageLibraryScope($body, scope, { busy = false, onChange = () => 
     const isIP = !!group && isIPGroup(group);
     const avatar = group && (isIP || (group.iconMode === "custom" && group.iconUrl) || (group.iconMode === "char" && group.iconCharKey));
     const color = group?.color || branch.folder?.color;
-    const icon = avatar ? buildGroupAvatarHTML(group, 20) : `<i class="fa-solid ${branch.kind === "folder" ? "fa-folder-open" : group ? "fa-folder" : "fa-inbox"}" aria-hidden="true"${color ? ` style="color:${escAttr(color)};"` : ""}></i>`;
+    const icon = avatar ? buildGroupAvatarHTML(group, 20) : `<i class="fa-solid ${branch.kind === "folder" ? "fa-folder-open" : branch.kind === "character" ? "fa-user-tag" : group ? "fa-folder" : "fa-inbox"}" aria-hidden="true"${color ? ` style="color:${escAttr(color)};"` : ""}></i>`;
     const name = branch.parent == null ? branch.name : `${scope.branches[branch.parent].name} / ${branch.name}`;
     return `<div>
       <div class="ms-exp-group-toggle${branch.parent == null ? "" : " ms-ls-folder"}" data-stage-library-row>
@@ -324,7 +337,7 @@ function stageLibraryCatalogs(rows) {
     const group = row.groupId ? getGroup(row.groupId) : null;
     const seriesEligible = !row.groupId || !!group;
     scopes.set(row.groupId, {
-      name: group?.name || (row.groupId ? "分组已不存在" : "未分组"),
+      name: group?.name || (row.groupId ? "分组已不存在" : "无普通分组"),
       folders: group && isSubGroupEnabled(group) ? getSubGroups(group).map(({id, name}) => ({id, name})) : [],
       folderEligible: !!group,
       series: seriesEligible ? batchStageSeriesOptions(row.groupId) : [], seriesEligible,
@@ -753,7 +766,7 @@ function renderStageLibraryIdea(entry, disabled, tagsByName) {
       aria-label="${active ? "取消选择" : "选择"} ${escAttr(title)}"${!patch || disabled ? " disabled" : ""}>
       <i class="fa-solid fa-check" aria-hidden="true"></i></button>
     <div class="ms-card-info"><div class="ms-card-title" id="ms-lo-idea-title-${entry.index}" tabindex="-1">${esc(title)}</div>
-      <div class="ms-card-meta">${esc(group?.name || (before.groupId ? "分组已不存在" : "未分组"))}${before.folderId ?
+      <div class="ms-card-meta">${esc(group?.name || (isStageCharacterOnly(getPrompt(before.id)) ? "角色专属" : before.groupId ? "分组已不存在" : "未分组"))}${before.folderId ?
         ` · ${esc(getSubGroup(before.groupId, before.folderId)?.name || "原文件夹")}` : ""}${existingSeries ? ` · ${esc(existingSeries)}` : ""}${!patch ? ` · ${unavailable}` : ""}</div>
       ${chips.length ? `<div class="ms-pv-meta ms-lo-chips">${chips.join("")}</div>` : ""}
     </div>

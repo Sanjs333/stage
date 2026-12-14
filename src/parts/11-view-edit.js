@@ -195,6 +195,19 @@ function setupEditMarkdownPreview(form, panel, renderMarkdown) {
   return { toggle, refresh };
 }
 
+function promptCharFolderName(key, folder = null) {
+  return msPrompt("", {
+    title: folder ? "重命名角色文件夹" : "新建角色文件夹",
+    icon: folder ? "fa-pen" : "fa-folder-plus",
+    defaultValue: folder?.name || "",
+    placeholder: "文件夹名称",
+    validate(value) {
+      if (!value.trim()) return "请输入文件夹名称";
+      if (getCharFolders(key).some((item) => item.id !== folder?.id && item.name === value.trim())) return "该角色已有同名文件夹";
+    },
+  });
+}
+
 // Draft adapters reuse the form and pickers, not the standalone edit lifecycle.
 function renderEdit(v, draftMode = null) {
   if (!draftMode && v.promptId && !getPrompt(v.promptId)) {
@@ -212,6 +225,8 @@ function renderEdit(v, draftMode = null) {
   const groupId = isNew ? v.defaultGroupId || "" : pr.groupId || "";
   const g = resolveGroup(groupId);
   var editSubGroupId = isNew ? v.defaultSubGroupId || null : pr.subGroupId || null;
+  let editCharacter = isNew ? v.defaultCharacter || "" : pr.character || "";
+  let editCharFolderId = getCharFolder(editCharacter, isNew ? v.defaultCharFolderId : pr.charFolderId)?.id || null;
   var _lastEditGid = groupId;
   const author = isNew
     ? g && g.defaultAuthor
@@ -254,7 +269,8 @@ function renderEdit(v, draftMode = null) {
       author,
       series,
       tags: promptTags,
-      character: isNew ? v.defaultCharacter || "" : pr.character || "",
+      character: editCharacter,
+      charFolderId: editCharFolderId,
       subGroupId: editSubGroupId,
     });
   }
@@ -270,7 +286,6 @@ function renderEdit(v, draftMode = null) {
       esc(_editInitialTitleText) +
       "</span>",
   );
-  var editCharacter = isNew ? v.defaultCharacter || "" : pr.character || "";
   function buildCharBindUI() {
     var curKey = getCurrentCharKeySafe();
     var curName = curKey ? getCharDisplayName(curKey) : "";
@@ -328,9 +343,9 @@ function renderEdit(v, draftMode = null) {
         : '<i class="fa-solid fa-user" style="font-size:10px;margin-right:3px;opacity:0.6;"></i>';
       h +=
         '<button class="ms-tbtn ms-char-bind-recent" data-rk="' +
-        esc(k) +
+        escAttr(k) +
         '" style="padding:3px 8px;font-size:11px;" title="最近：' +
-        esc(dn) +
+        escAttr(dn) +
         '">' +
         av +
         esc(truncate(dn, 8)) +
@@ -345,6 +360,29 @@ function renderEdit(v, draftMode = null) {
     return h;
   }
 
+  function refreshCharacterFields() {
+    $p.find("#ms-edit-char-wrap").html(buildCharBindUI());
+    const $field = $p.find("#ms-edit-char-folder-field");
+    if (isLocalCharKey(editCharacter)) {
+      const options = getCharFolders(editCharacter).map((folder) =>
+        '<option value="' + escAttr(folder.id) + '">' + esc(folder.name) + '</option>',
+      );
+      $field.find("select").html('<option value="">角色主页</option>' + options.join("")).val(editCharFolderId || "");
+      $field.show();
+    } else $field.hide();
+    refreshGroupTrigger();
+    refreshSeriesTrigger();
+  }
+
+  function changeEditCharacter(key) {
+    if (key !== editCharacter) editCharFolderId = null;
+    editCharacter = key;
+    if (key && !draftMode) recordRecentBoundChar(key);
+    $p.find("#ms-edit-tags").html(buildTagsUI());
+    refreshCharacterFields();
+    markDirty();
+  }
+
   function getEditGid() {
     return $p.find("#ms-edit-group").val() || "";
   }
@@ -354,18 +392,16 @@ function renderEdit(v, draftMode = null) {
       bySub = Object.create(null),
       ungrouped = 0;
     data.prompts.forEach(function (p) {
+      if (isStageUngrouped(p)) ungrouped++;
       var gid = p.groupId || "";
-      if (!gid) {
-        ungrouped++;
-        return;
-      }
+      if (!gid) return;
       byGroup[gid] = (byGroup[gid] || 0) + 1;
       if (p.subGroupId) {
         var k = gid + "|" + p.subGroupId;
         bySub[k] = (bySub[k] || 0) + 1;
       }
     });
-    return { byGroup: byGroup, bySub: bySub, ungrouped: ungrouped };
+    return { byGroup, bySub, ungrouped };
   }
 
   function _gpGroupStat(g, counts) {
@@ -386,7 +422,8 @@ function renderEdit(v, draftMode = null) {
     var gid = getEditGid();
     var g = resolveGroup(gid);
     var sg = g && g !== pendingGroup && editSubGroupId ? getSubGroup(gid, editSubGroupId) : null;
-    return buildStageGroupPickerTrigger(g, sg, draftMode && gid ? "分组已不存在" : "未分组");
+    const emptyLabel = isLocalCharKey(editCharacter) ? "不另设分组" : "未分组";
+    return buildStageGroupPickerTrigger(g, sg, draftMode && gid ? "分组已不存在" : emptyLabel);
   }
 
   function refreshGroupTrigger() {
@@ -437,7 +474,9 @@ function renderEdit(v, draftMode = null) {
     );
     var h = "";
     var matched = 0;
-    if (!lkw || "未分组".indexOf(lkw) >= 0) {
+    const hasCharacter = isLocalCharKey(editCharacter);
+    const noneLabel = hasCharacter ? "不另设分组" : "未分组";
+    if (!lkw || noneLabel.includes(lkw) || "未分组".includes(lkw)) {
       matched++;
       var noneSel = !curGid;
       h +=
@@ -445,10 +484,10 @@ function renderEdit(v, draftMode = null) {
         (noneSel ? " sel" : "") +
         '" data-gp-gid="">' +
         '<div class="ms-gp-ico"><i class="fa-solid fa-inbox"></i></div>' +
-        '<div class="ms-gp-info"><div class="ms-gp-name">未分组</div>' +
-        '<div class="ms-gp-meta"><span><i class="fa-solid fa-masks-theater"></i>' +
-        counts.ungrouped +
-        " 条剧场</span></div></div>" +
+        '<div class="ms-gp-info"><div class="ms-gp-name">' + noneLabel + '</div>' +
+        '<div class="ms-gp-meta"><span>' +
+        (hasCharacter ? "保留角色专属归属" : '<i class="fa-solid fa-masks-theater"></i>' + counts.ungrouped + " 条剧场") +
+        "</span></div></div>" +
         (noneSel ? '<i class="fa-solid fa-check ms-gp-check"></i>' : "") +
         "</div>";
     }
@@ -748,14 +787,26 @@ function renderEdit(v, draftMode = null) {
     return $p.find("#ms-edit-series").val() || "";
   }
 
+  // 角色系列独立于普通分组。展示、重命名和移除必须使用相同范围。
+  function editSeriesScope() {
+    const key = editCharacter;
+    const gid = getEditGid();
+    if (!key) return (p) => !p.character && (p.groupId || "") === gid;
+    const folderId = editCharFolderId;
+    if (folderId) return (p) => p.character === key && p.charFolderId === folderId;
+    const folders = new Set(getCharFolders(key).map((folder) => folder.id));
+    return (p) => p.character === key && !folders.has(p.charFolderId);
+  }
+
   function _spCollectSeries() {
-    var gid = getEditGid();
+    const inScope = editSeriesScope();
+    const gid = getEditGid();
     // 裸对象会让「constructor」「toString」这类系列名命中原型属性，于是
     // map[sn] 判真但从未初始化，下一行读 undefined.subs 会直接抛 TypeError
     var map = Object.create(null);
     var order = [];
     data.prompts.forEach(function (p) {
-      if ((p.groupId || "") !== gid) return;
+      if (!inScope(p)) return;
       var sn = String(p.series || "").trim();
       if (!sn) return;
       if (!map[sn]) {
@@ -763,6 +814,7 @@ function renderEdit(v, draftMode = null) {
         order.push(sn);
       }
       map[sn].count++;
+      if (editCharacter) return;
       var sgk =
         p.subGroupId && getSubGroup(gid, p.subGroupId) ? p.subGroupId : "";
       map[sn].subs[sgk] = (map[sn].subs[sgk] || 0) + 1;
@@ -791,16 +843,15 @@ function renderEdit(v, draftMode = null) {
         '<i class="fa-solid fa-angle-down ms-gp-trig-chev"></i>'
       );
     }
-    var gid = getEditGid();
     var info = _spCollectSeries();
     var item = info.map[cur];
     var badge = item
-      ? '<span class="ms-gp-trig-sub" title="本组内共 ' +
+      ? '<span class="ms-gp-trig-sub" title="当前位置共 ' +
         escAttr(String(item.count)) +
         ' 条使用这个系列"><i class="fa-solid fa-masks-theater"></i><span>' +
         item.count +
         " 条</span></span>"
-      : '<span class="ms-gp-trig-sub" title="本组内还没有其它剧场用这个系列名"><i class="fa-solid fa-plus"></i><span>新系列</span></span>';
+      : '<span class="ms-gp-trig-sub" title="当前位置还没有其它剧场用这个系列名"><i class="fa-solid fa-plus"></i><span>新系列</span></span>';
     const seriesLabel = formatStageSeriesName(cur);
     return (
       '<span class="ms-gp-trig-dot" style="background:var(--ms-accent);"></span>' +
@@ -852,8 +903,11 @@ function renderEdit(v, draftMode = null) {
       if (ca !== cb) return cb - ca;
       return a.localeCompare(b, "zh-CN");
     });
+    const location = editCharacter
+      ? truncate(getCharDisplayName(editCharacter), 8) + " / " + truncate(getCharFolder(editCharacter, editCharFolderId)?.name || "角色主页", 8)
+      : g ? truncate(g.name, 8) : "未分组";
     $p.find("#ms-sp-summary").text(
-      (g ? truncate(g.name, 8) : "未分组") +
+      location +
         " · " +
         info.order.length +
         " 个系列",
@@ -910,10 +964,10 @@ function renderEdit(v, draftMode = null) {
           ? '<div class="ms-gp-sacts">' +
             '<button type="button" class="ms-gp-sbtn" data-sp-ren="' +
             escAttr(sn) +
-            '" title="重命名本组内的这个系列"><i class="fa-solid fa-pen"></i></button>' +
+            '" title="重命名当前位置的这个系列"><i class="fa-solid fa-pen"></i></button>' +
             '<button type="button" class="ms-gp-sbtn del" data-sp-clr="' +
             escAttr(sn) +
-            '" title="移除本组内的这个系列"><i class="fa-solid fa-trash"></i></button>' +
+            '" title="移除当前位置的这个系列"><i class="fa-solid fa-trash"></i></button>' +
             "</div>"
           : "") +
         (isSel ? '<i class="fa-solid fa-check ms-gp-check"></i>' : "") +
@@ -928,7 +982,7 @@ function renderEdit(v, draftMode = null) {
         "</div>";
     } else if (!lkw && info.order.length === 0) {
       h +=
-        '<div class="ms-gp-empty" style="padding:12px 10px;"><i class="fa-solid fa-layer-group"></i>本组还没有任何系列，点下方按钮新建</div>';
+        '<div class="ms-gp-empty" style="padding:12px 10px;"><i class="fa-solid fa-layer-group"></i>这里还没有系列，点下方按钮新建</div>';
     }
     $list.html(h);
   }
@@ -1034,7 +1088,7 @@ function renderEdit(v, draftMode = null) {
       if (draftMode) return;
       e.stopPropagation();
       var src = $(this).attr("data-sp-ren");
-      var gid = getEditGid();
+      const inScope = editSeriesScope();
       msPrompt("把「" + src + "」重命名为：", {
         title: "重命名系列",
         icon: "fa-layer-group",
@@ -1050,7 +1104,7 @@ function renderEdit(v, draftMode = null) {
         if (next === src) return;
         var changed = 0;
         data.prompts.forEach(function (pp) {
-          if ((pp.groupId || "") !== gid) return;
+          if (!inScope(pp)) return;
           if (String(pp.series || "").trim() !== src) return;
           pp.series = next;
           _invalidateLc(pp);
@@ -1067,14 +1121,14 @@ function renderEdit(v, draftMode = null) {
       if (draftMode) return;
       e.stopPropagation();
       var src = $(this).attr("data-sp-clr");
-      var gid = getEditGid();
+      const inScope = editSeriesScope();
       var affected = data.prompts.filter(function (pp) {
         return (
-          (pp.groupId || "") === gid && String(pp.series || "").trim() === src
+          inScope(pp) && String(pp.series || "").trim() === src
         );
       });
       msConfirm(
-        "本组内 " +
+        "当前位置的 " +
           affected.length +
           " 条剧场会移出这个系列，变成「无系列」。剧场内容不会被删除。",
         {
@@ -1151,7 +1205,7 @@ function renderEdit(v, draftMode = null) {
     data.prompts.forEach(function (p) {
       if (v.promptId && p.id === v.promptId) return;
       var pgid = p.groupId || null;
-      if (pgid !== curGid) return;
+      if (curGid ? pgid !== curGid : editCharacter ? p.character !== editCharacter : !isStageUngrouped(p)) return;
       (p.tags || []).forEach(function (tid) {
         if (getTag(tid)) used.add(tid);
       });
@@ -1304,6 +1358,7 @@ function renderEdit(v, draftMode = null) {
       series: $p.find("#ms-edit-series").val() || "",
       tags: [...editTags],
       character: editCharacter,
+      charFolderId: editCharFolderId,
       subGroupId: editSubGroupId,
     };
   }
@@ -1340,6 +1395,16 @@ function renderEdit(v, draftMode = null) {
       <div class="ms-form-row"><div class="ms-field" style="flex:1;"><label>标题</label><input type="text" id="ms-edit-title" placeholder="小剧场名字" value="${esc(title)}"></div><div class="ms-field" style="flex:1;"><label>系列 <span style="font-weight:350;opacity:0.5;">(同系列自动聚合)</span></label><input type="hidden" id="ms-edit-series" value="${escAttr(series)}"><div class="ms-gp-trigger" id="ms-edit-series-trigger" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" title="点击选择或新建系列"></div></div></div>
       <div class="ms-form-row ms-row-nowrap"><div class="ms-field" style="flex:1.35;"><label>分组 / 文件夹</label><input type="hidden" id="ms-edit-group" value="${escAttr(groupId || "")}"><div class="ms-gp-trigger" id="ms-edit-group-trigger" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" title="点击选择分组或文件夹"></div></div><div class="ms-field ms-field-author" style="flex:1;"><label>作者</label><input type="text" id="ms-edit-author" placeholder="署名" value="${esc(author)}"></div></div>
       <div class="ms-field"><label>绑定角色 <span style="font-weight:350;opacity:0.5;">(可选，绑定后会出现在角色专属页)</span></label><div id="ms-edit-char-wrap" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"></div></div>
+      <div class="ms-field" id="ms-edit-char-folder-field" style="display:none;">
+        <label for="ms-edit-char-folder">角色文件夹</label>
+        <div class="ms-form-row ms-row-nowrap">
+          <div style="position:relative;flex:1;min-width:0;">
+            <select id="ms-edit-char-folder" style="cursor:pointer;text-overflow:ellipsis;padding-right:28px;"></select>
+            <i class="fa-solid fa-angle-down ms-gp-trig-chev" aria-hidden="true" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);pointer-events:none;"></i>
+          </div>
+          ${draftMode ? "" : '<button type="button" class="ms-tbtn" id="ms-edit-char-folder-create" style="flex-shrink:0;" title="新建角色文件夹"><i class="fa-solid fa-folder-plus"></i> 新建文件夹</button>'}
+        </div>
+      </div>
       <div class="ms-field"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><label style="margin:0;">标签</label><div id="ms-edit-tags-tabs" style="display:flex;gap:4px;">${buildTagsTabsHTML()}</div></div><div class="ms-tag-row" id="ms-edit-tags">${buildTagsUI()}</div></div>
       <div class="ms-field ms-content-field">
         <label>内容</label>
@@ -1441,15 +1506,11 @@ function renderEdit(v, draftMode = null) {
     $p.find("#ms-edit-series").val(draft.series || "");
     editSubGroupId = draft.subGroupId || null;
     _lastEditGid = draft.groupId || "";
-    refreshGroupTrigger();
-    refreshSeriesTrigger();
     editTags = draft.tags ? [...draft.tags] : [];
     editCharacter = draft.character || "";
-    if (editCharacter && !isLocalCharKey(editCharacter)) {
-      editCharacter = "";
-    }
+    editCharFolderId = getCharFolder(editCharacter, draft.charFolderId)?.id || null;
     $p.find("#ms-edit-tags").html(buildTagsUI());
-    $p.find("#ms-edit-char-wrap").html(buildCharBindUI());
+    refreshCharacterFields();
     var rs = countStats(draft.content || "");
     $p.find("#ms-char-count").text(rs.chars + " 字 · " + rs.lines + " 行");
     markDirty();
@@ -1505,13 +1566,28 @@ function renderEdit(v, draftMode = null) {
       $p.find("#ms-edit-tags").html(buildTagsUI());
     },
   );
-  refreshGroupTrigger();
-  refreshSeriesTrigger();
-  $p.find("#ms-edit-char-wrap").html(buildCharBindUI());
-  $editForm.on("click.ms", "#ms-char-unbind", function () {
-    editCharacter = "";
-    $p.find("#ms-edit-char-wrap").html(buildCharBindUI());
+  refreshCharacterFields();
+  $editForm.on("change.ms", "#ms-edit-char-folder", function () {
+    editCharFolderId = getCharFolder(editCharacter, this.value)?.id || null;
+    closeSeriesPicker();
+    refreshSeriesTrigger();
     markDirty();
+  });
+  $editForm.on("click.ms", "#ms-edit-char-folder-create", async function () {
+    const key = editCharacter;
+    if (draftMode || !isLocalCharKey(key)) return;
+    const name = await promptCharFolderName(key);
+    if (!name || currentView() !== v || editCharacter !== key || !this.isConnected) return;
+    const folder = createCharFolder(key, name.trim());
+    if (!folder) return;
+    saveData();
+    editCharFolderId = folder.id;
+    refreshCharacterFields();
+    markDirty();
+    toast("success", "已新建角色文件夹并选中");
+  });
+  $editForm.on("click.ms", "#ms-char-unbind", function () {
+    changeEditCharacter("");
   });
   $editForm.on("click.ms", "#ms-char-bind-current", function () {
     var curKey = getCurrentCharKeySafe();
@@ -1519,18 +1595,12 @@ function renderEdit(v, draftMode = null) {
       toast("warning", "当前未打开角色卡");
       return;
     }
-    editCharacter = curKey;
-    if (!draftMode) recordRecentBoundChar(curKey);
-    $p.find("#ms-edit-char-wrap").html(buildCharBindUI());
-    markDirty();
+    changeEditCharacter(curKey);
   });
   $editForm.on("click.ms", ".ms-char-bind-recent", function () {
-    var k = $(this).data("rk");
+    var k = $(this).attr("data-rk");
     if (!k) return;
-    editCharacter = k;
-    if (!draftMode) recordRecentBoundChar(k);
-    $p.find("#ms-edit-char-wrap").html(buildCharBindUI());
-    markDirty();
+    changeEditCharacter(k);
     toast("success", "已绑定: " + getCharDisplayName(k));
   });
   $editForm.on("click.ms", "#ms-char-bind-search", function () {
@@ -1618,7 +1688,7 @@ function renderEdit(v, draftMode = null) {
             : "";
         return (
           '<div class="ms-char-search-item" data-key="' +
-          esc(k) +
+          escAttr(k) +
           '" style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:5px;cursor:pointer;transition:background 0.12s;' +
           bgStyle +
           '">' +
@@ -1668,18 +1738,15 @@ function renderEdit(v, draftMode = null) {
       $(this).css("background", "rgba(255,255,255,0.08)");
     });
     $pop.on("mouseleave", ".ms-char-search-item", function () {
-      var k = $(this).data("key");
+      var k = $(this).attr("data-key");
       $(this).css(
         "background",
         editCharacter === k ? "rgba(var(--ms-accent-rgb),0.15)" : "",
       );
     });
     $pop.on("click", ".ms-char-search-item", function () {
-      var k = $(this).data("key");
-      editCharacter = k;
-      if (!draftMode) recordRecentBoundChar(k);
-      $p.find("#ms-edit-char-wrap").html(buildCharBindUI());
-      markDirty();
+      var k = $(this).attr("data-key");
+      changeEditCharacter(k);
       toast("success", "已绑定: " + getCharDisplayName(k));
       closeCharSearchPopup();
     });
@@ -1994,14 +2061,7 @@ function renderEdit(v, draftMode = null) {
         $p.find("#ms-qp-popup").remove();
         $p.find("[data-md='quick-phrases']").removeClass("active");
         v._savedEditState = {
-          title: $p.find("#ms-edit-title").val() || "",
-          content: $p.find("#ms-edit-content").val() || "",
-          groupId: $p.find("#ms-edit-group").val() || "",
-          author: $p.find("#ms-edit-author").val() || "",
-          series: $p.find("#ms-edit-series").val() || "",
-          tags: [...editTags],
-          character: editCharacter,
-          subGroupId: editSubGroupId,
+          ...readEditForm(),
           cursorPos: ta.selectionStart,
           focusMode: $p.hasClass("ms-focus-mode"),
           findBarOpen: $p.find("#ms-find-bar").is(":visible"),
@@ -2377,6 +2437,7 @@ function renderEdit(v, draftMode = null) {
     clearDraft();
     var _saveSgid = editSubGroupId;
     if (_saveSgid && !getSubGroup(g2, _saveSgid)) _saveSgid = null;
+    const charFolderId = getCharFolder(editCharacter, editCharFolderId)?.id || null;
     if (v.promptId) {
       const existingP = getPrompt(v.promptId);
       if (
@@ -2394,6 +2455,7 @@ function renderEdit(v, draftMode = null) {
         series: sr,
         tags: editTags,
         character: editCharacter,
+        charFolderId,
       });
     } else {
       var newPr = createPrompt({
@@ -2405,6 +2467,7 @@ function renderEdit(v, draftMode = null) {
         series: sr,
         tags: editTags,
         character: editCharacter,
+        charFolderId,
       });
       v.promptId = newPr.id;
     }
@@ -2420,12 +2483,11 @@ function renderEdit(v, draftMode = null) {
     $p.find("#ms-edit-series").val(ss.series || "");
     if (ss.subGroupId !== undefined) editSubGroupId = ss.subGroupId;
     _lastEditGid = ss.groupId || "";
-    refreshGroupTrigger();
-    refreshSeriesTrigger();
     editTags = ss.tags ? [...ss.tags] : [];
     if (ss.character !== undefined) editCharacter = ss.character;
+    editCharFolderId = getCharFolder(editCharacter, ss.charFolderId)?.id || null;
     $p.find("#ms-edit-tags").html(buildTagsUI());
-    $p.find("#ms-edit-char-wrap").html(buildCharBindUI());
+    refreshCharacterFields();
     var rs = countStats(ss.content);
     $p.find("#ms-char-count").text(rs.chars + " 字 · " + rs.lines + " 行");
     um = createUndoManager(getTa);

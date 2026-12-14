@@ -682,11 +682,8 @@ function renderCharacters() {
   let html = "";
   if (currentKey && !searchQuery) {
     const myList = charMap[currentKey] || [];
-    if (myList.length > 0) {
-      html += `<div class="ms-nav-item" data-nav-char-cur="exists" style="background:rgba(var(--ms-accent-rgb),0.06);"><div class="ms-nav-icon" style="background:rgba(var(--ms-accent-rgb),0.18);color:var(--ms-accent);"><i class="fa-solid fa-user-check"></i></div><div class="ms-nav-info"><div class="ms-nav-title">当前角色：${esc(currentName)}</div><div class="ms-nav-note">查看 ${myList.length} 条专属剧场</div></div><i class="ms-nav-chevron fa-solid fa-angle-right"></i></div>`;
-    } else {
-      html += `<div class="ms-nav-item" data-nav-char-cur="empty" style="background:rgba(var(--ms-accent-rgb),0.06);"><div class="ms-nav-icon" style="background:rgba(var(--ms-accent-rgb),0.18);color:var(--ms-accent);"><i class="fa-solid fa-user-plus"></i></div><div class="ms-nav-info"><div class="ms-nav-title">为「${esc(currentName)}」创建专属</div><div class="ms-nav-note">还没有专属剧场，去新建一条？</div></div><i class="ms-nav-chevron fa-solid fa-angle-right"></i></div>`;
-    }
+    const note = myList.length ? `查看 ${myList.length} 条专属剧场` : "管理文件夹或新建专属剧场";
+    html += `<div class="ms-nav-item" data-nav-char-cur style="background:rgba(var(--ms-accent-rgb),0.06);"><div class="ms-nav-icon" style="background:rgba(var(--ms-accent-rgb),0.18);color:var(--ms-accent);"><i class="fa-solid fa-user-check"></i></div><div class="ms-nav-info"><div class="ms-nav-title">当前角色：${esc(currentName)}</div><div class="ms-nav-note">${note}</div></div><i class="ms-nav-chevron fa-solid fa-angle-right"></i></div>`;
     html += '<div class="ms-divider"></div>';
   } else if (!currentKey && !searchQuery) {
     html += `<div style="padding:8px 14px;font-size:11px;color:var(--SmartThemeQuoteColor,#888);font-style:italic;"><i class="fa-solid fa-circle-info" style="margin-right:4px;color:var(--ms-accent);"></i>当前未打开任何角色卡</div>`;
@@ -734,10 +731,10 @@ function renderCharacters() {
     html += '<div class="ms-section-label">未分组角色</div>';
   }
   var displayKeys = searchQuery ? keys : hasCharGroups ? ungroupedKeys : keys;
-  if (displayKeys.length === 0 && !hasCharGroups) {
+  if (displayKeys.length === 0 && (searchQuery || !hasCharGroups)) {
     if (searchQuery) {
       html += `<div class="ms-empty"><i class="fa-solid fa-magnifying-glass"></i>没有匹配「${esc(searchQuery)}」的角色</div>`;
-    } else {
+    } else if (!currentKey) {
       html += `<div class="ms-empty"><i class="fa-solid fa-user-tag"></i>还没有任何角色专属剧场<br><span style="font-size:11px;opacity:0.6;margin-top:6px;display:block;">在剧场详情页可以绑定角色</span></div>`;
     }
   } else {
@@ -781,20 +778,9 @@ function renderCharacters() {
   bindAllEvents();
   $p.find("#ms-body").on(
     "click.ms",
-    "[data-nav-char-cur='exists']",
+    "[data-nav-char-cur]",
     function () {
       navigateTo({ name: "character", charKey: currentKey });
-    },
-  );
-  $p.find("#ms-body").on(
-    "click.ms",
-    "[data-nav-char-cur='empty']",
-    function () {
-      navigateTo({
-        name: "edit",
-        promptId: null,
-        defaultCharacter: currentKey,
-      });
     },
   );
   $p.find("#ms-body").on("click.ms", "[data-nav-char]", function () {
@@ -812,15 +798,81 @@ function renderCharacters() {
   );
 }
 
+function buildCharFolderSection(v, folders, counts) {
+  const managing = v._manageCharFolders && folders.length > 0;
+  let html = `<div class="ms-char-folder-bar">
+    <span class="ms-section-label">角色文件夹</span>
+    <button type="button" class="ms-tbtn" data-char-folder-action="create"><i class="fa-solid fa-folder-plus" aria-hidden="true"></i> 新建文件夹</button>
+    ${folders.length ? `<button type="button" class="ms-tbtn${managing ? " active" : ""}" data-char-folder-action="manage">${managing ? "完成" : "管理"}</button>` : ""}
+  </div>`;
+  folders.forEach((folder, index) => {
+    const color = /^#[0-9a-f]{6}$/i.test(folder.color) ? folder.color : "var(--ms-accent)";
+    const action = (name, label, icon, disabled = false) =>
+      `<button type="button" class="ms-tbtn${name === "delete" ? " danger" : ""}" data-char-folder-action="${name}" title="${label}" aria-label="${label} ${escAttr(folder.name)}"${disabled ? " disabled" : ""}><i class="fa-solid fa-${icon}" aria-hidden="true"></i></button>`;
+    html += `<div class="ms-char-folder-row" data-char-folder-id="${escAttr(folder.id)}">
+      <button type="button" class="ms-sg-entry" data-char-folder-action="open" title="${escAttr(folder.name)}">
+        <span class="ms-sg-entry-icon" style="color:${color}"><i class="fa-solid fa-folder-open" aria-hidden="true"></i></span>
+        <span class="ms-sg-entry-info ms-sg-entry-name">${esc(folder.name)}</span>
+        <span class="ms-sg-entry-cnt">${counts.get(folder.id)} 条</span>
+        ${managing ? "" : '<i class="ms-nav-chevron fa-solid fa-angle-right" aria-hidden="true"></i>'}
+      </button>
+      ${managing ? action("up", "上移", "arrow-up", !index) + action("down", "下移", "arrow-down", index === folders.length - 1) + action("rename", "重命名", "pen") + action("delete", "删除文件夹", "trash") : ""}
+    </div>`;
+  });
+  return html;
+}
+
+function bindCharFolderEvents($p, v, key) {
+  const $body = $p.find("#ms-body");
+  $body.on("click.ms", "[data-char-folder-action]", async function () {
+    const action = this.dataset.charFolderAction;
+    const folderId = $(this).closest("[data-char-folder-id]").attr("data-char-folder-id");
+    const folder = getCharFolder(key, folderId);
+    if (action === "back") {
+      const parent = viewStack[viewStack.length - 2];
+      if (parent?.name === "character" && (parent.charKey || parent.charName) === key && !parent.charFolderId) navigateBack();
+      else navigateTo({ name: "character", charKey: key });
+      return;
+    }
+    if (action === "open" && folder) {
+      navigateTo({ name: "character", charKey: key, charFolderId: folder.id });
+      return;
+    }
+    if (action === "manage") {
+      v._manageCharFolders = !v._manageCharFolders;
+    } else {
+      if (action === "create" || (action === "rename" && folder)) {
+        const name = await promptCharFolderName(key, folder);
+        if (!name || currentView() !== v) return;
+        if (folder) folder.name = name.trim();
+        else createCharFolder(key, name.trim());
+      } else if (action === "delete" && folder) {
+        const ok = await msConfirm(`删除「${folder.name}」？文件夹内的剧场会移回角色主页，原有分组和系列会保留。`, {
+          title: "删除角色文件夹", dangerous: true, okText: "删除文件夹",
+        });
+        if (!ok || currentView() !== v) return;
+        deleteCharFolder(key, folder.id);
+        if (!getCharFolders(key).length) v._manageCharFolders = false;
+      } else if ((action === "up" || action === "down") && folder) {
+        moveCharFolder(key, folder.id, action === "up" ? -1 : 1);
+      } else return;
+      saveData();
+    }
+    v._savedScrollTop = $body.scrollTop();
+    renderView();
+  });
+}
+
 function renderCharacter(v) {
   const $p = $("#" + PANEL_ID);
   const key = v.charKey || v.charName;
-  const list = getPromptsByCharacter(key);
-  if (list.length === 0) {
+  const folder = getCharFolder(key, v.charFolderId);
+  if (!key || (v.charFolderId && !folder)) {
     navigateBack();
     return;
   }
-  const filtered = sortPrompts(filterPrompts(searchPrompts(list, searchQuery)));
+  const list = getCharacterViewPrompts(v);
+  const filtered = sortPrompts(filterPrompts(searchPrompts(list, searchQuery)), data.settings.charSortMode);
   const displayName = getCharDisplayName(key);
   var charBd = (data.settings.charBirthdays || {})[key] || "";
   var charCg = getCharGroupOfChar(key);
@@ -838,7 +890,7 @@ function renderCharacter(v) {
   });
   var canShowPreview = hasShowableBd;
   var isLockedByDate = hasAnyBd && !hasShowableBd;
-  $p.find("#ms-title").text(displayName);
+  $p.find("#ms-title").text(folder ? folder.name : displayName);
   $p.find("#ms-toolbar").html(
     buildToolbar({
       back: true,
@@ -847,15 +899,39 @@ function renderCharacter(v) {
       select: true,
       sort: true,
       random: list.length > 0,
+      reorder: list.length > 1,
+      exportGroup: list.length > 0,
+      seriesToggle: true,
       add: true,
       addId: "ms-btn-new-in-char",
+      addTitle: "新建专属剧场",
     }),
   );
-  var _charHtml =
-    filtered.length > 0
-      ? _applyPagedRender(getGroupBodySeriesBlocks(filtered))
-      : `<div class="ms-empty"><i class="fa-solid fa-masks-theater"></i>暂无内容</div>`;
-  $p.find("#ms-body").html(buildRangeModeHint() + _charHtml);
+  $p.find("#ms-btn-export-group").attr("title", folder ? "导出此文件夹" : "导出该角色的全部剧场");
+  const hasFilter = hasStagePromptResultFilters();
+  let body = buildRangeModeHint();
+  let visible = filtered;
+  if (folder) {
+    body += `<div class="ms-char-folder-bar ms-char-folder-path" data-char-folder-id="${escAttr(folder.id)}">
+      <button type="button" class="ms-subgroup-parent" data-char-folder-action="back"><i class="fa-solid fa-user" aria-hidden="true"></i><span>${esc(displayName)}</span></button>
+      <span>/</span><button type="button" class="ms-subgroup-parent" data-char-folder-action="rename" title="重命名角色文件夹"><i class="fa-solid fa-folder-open" aria-hidden="true"></i><span>${esc(folder.name)}</span><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+    </div>`;
+  } else if (!hasFilter && !selectMode) {
+    const folders = getCharFolders(key);
+    const counts = new Map(folders.map((item) => [item.id, 0]));
+    visible = filtered.filter((prompt) => {
+      if (!counts.has(prompt.charFolderId)) return true;
+      counts.set(prompt.charFolderId, counts.get(prompt.charFolderId) + 1);
+      return false;
+    });
+    body += buildCharFolderSection(v, folders, counts);
+  }
+  if (visible.length) body += renderPagedGroupBodyWithSeries(visible, true);
+  else if (!filtered.length) {
+    const hint = hasFilter ? "没有匹配的剧场" : folder ? "点击上方 + 在此文件夹新建剧场" : "点击上方 + 新建专属剧场";
+    body += `<div class="ms-empty"><i class="fa-solid fa-masks-theater"></i>${hint}</div>`;
+  }
+  $p.find("#ms-body").html(body);
   var metaParts = [];
   if (charCg)
     metaParts.push(
@@ -865,13 +941,7 @@ function renderCharacter(v) {
         esc(charCg.name) +
         "</span>",
     );
-  var _cHasFilter = !!(
-    searchQuery ||
-    filterState.includeTags.length > 0 ||
-    filterState.excludeTags.length > 0 ||
-    (filterState.usageStatus || "all") !== "all"
-  );
-  var _cCntText = _cHasFilter
+  var _cCntText = hasFilter
     ? filtered.length + "/" + list.length + " 条"
     : list.length + " 条";
   $p.find("#ms-footer")
@@ -903,10 +973,18 @@ function renderCharacter(v) {
     )
     .show();
   bindAllEvents();
+  bindCharFolderEvents($p, v, key);
+  $p.find("#ms-toolbar").on("click.ms", "#ms-btn-reorder", function () {
+    navigateTo({ name: "reorder-prompts", charKey: key, charFolderId: v.charFolderId || null });
+  });
+  $p.find("#ms-toolbar").on("click.ms", "#ms-btn-export-group", function () {
+    doExportCharacter({ charKey: key, charFolderId: v.charFolderId || null });
+  });
   $p.find("#ms-toolbar").on("click.ms", "#ms-btn-new-in-char", function () {
     var parentGid = null;
     if (viewStack.length >= 2) {
       var parentView = viewStack[viewStack.length - 2];
+      if (folder && parentView?.name === "character") parentView = viewStack[viewStack.length - 3];
       if (
         parentView &&
         parentView.name === "group" &&
@@ -923,6 +1001,7 @@ function renderCharacter(v) {
       name: "edit",
       promptId: null,
       defaultCharacter: key,
+      defaultCharFolderId: folder?.id || null,
       defaultGroupId: parentGid,
     });
   });
@@ -1018,7 +1097,7 @@ function renderPreview(v) {
       : null;
   const g = pr.groupId ? getGroup(pr.groupId) : null,
     groupL = g ? g.name : "未分组";
-  var metaChips = buildPvChip(
+  var metaChips = isStageCharacterOnly(pr) ? "" : buildPvChip(
     "fa-folder",
     groupL,
     g ? g.color : "var(--SmartThemeQuoteColor,#888)",
@@ -1028,6 +1107,11 @@ function renderPreview(v) {
     var _sgPv = getSubGroup(g.id, pr.subGroupId);
     if (_sgPv)
       metaChips += buildPvChip("fa-folder-open", _sgPv.name, _sgPv.color, "folder");
+  }
+  if (isLocalCharKey(pr.character)) {
+    metaChips += buildPvChip("fa-user-tag", getCharDisplayName(pr.character), "#b48cc8", "character");
+    const charFolder = getCharFolder(pr.character, pr.charFolderId);
+    if (charFolder) metaChips += buildPvChip("fa-folder-open", charFolder.name, "#b48cc8", "char-folder");
   }
   const seriesName = formatStageSeriesName(pr.series);
   if (seriesName)
@@ -1149,6 +1233,7 @@ function renderPreview(v) {
       defaultSubGroupId: pr.subGroupId || null,
       defaultSeries: pr.series || "",
       defaultCharacter: pr.character || "",
+      defaultCharFolderId: pr.charFolderId || null,
     });
   });
   $p.find("#ms-body").on("click.ms", ".ms-preview-actions [data-action='library-organize']", () =>

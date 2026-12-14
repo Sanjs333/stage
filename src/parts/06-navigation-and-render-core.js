@@ -206,6 +206,15 @@ function openStagePromptLocation(promptId, kind) {
   const prompt = getPrompt(promptId);
   if (!prompt) return;
   const group = prompt.groupId ? getGroup(prompt.groupId) : null;
+  if (kind === "character" || kind === "char-folder" || isStageCharacterOnly(prompt) ||
+      (kind === "series" && isLocalCharKey(prompt.character) && viewStack.at(-2)?.name === "character")) {
+    const charFolderId = getCharFolder(prompt.character, prompt.charFolderId)?.id || null;
+    navigateTo({
+      name: "character", charKey: prompt.character, charFolderId,
+      _promptLocation: { promptId, kind },
+    });
+    return;
+  }
   const folderId = isSubGroupEnabled(group)
     ? getSubGroup(group.id, prompt.subGroupId)?.id || SUBGROUP_NONE
     : null;

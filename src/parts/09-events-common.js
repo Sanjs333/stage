@@ -68,7 +68,7 @@ function bindAllEvents() {
           return (
             pp &&
             (pp.series || "").trim() === sname &&
-            (pp.groupId || null) === sgid
+            (currentView().name === "character" ? sameCharSeriesFolder(firstP, pp) : (pp.groupId || null) === sgid)
           );
         });
         if (allSame) {
@@ -77,7 +77,7 @@ function bindAllEvents() {
             return (
               pp &&
               (pp.series || "").trim() === sname &&
-              (pp.groupId || null) === sgid
+              (currentView().name === "character" ? sameCharSeriesFolder(firstP, pp) : (pp.groupId || null) === sgid)
             );
           });
           if (
@@ -87,7 +87,9 @@ function bindAllEvents() {
             var _sid =
               "ms-series-" +
               simpleHash(
-                sname + "||" + (sgid || "") + "||" + seriesItemsInVis.length,
+                currentView().name === "character"
+                  ? sname + "||" + firstP.character + "||" + (getCharFolder(firstP.character, firstP.charFolderId)?.id || "")
+                  : sname + "||" + (sgid || "") + "||" + seriesItemsInVis.length,
               );
             rangeSelectAnchor = "series:" + _sid;
             rangeSelectAnchorPids = seriesItemsInVis.slice();

@@ -3,7 +3,7 @@
 ## 发布
 
 1. 每次直接用最新的 Markdown 正文覆盖 [release-note.md](release-note.md)。发布时日志会打包进剧场，自动通知和「查看更新日志」都读取当前运行版本的这一份，离线也可查看。无需再维护线上 Gist。小修时保留原文，读过这份日志的用户不会重复收到提醒。想让这次更新对所有人静默，就清空文件并保留它，手动查看时会提示当前版本没有更新日志。
-2. 在仓库根目录运行 `node src/parts/build-stage.mjs` 和 `node --test src/parts/test-stage-updates.mjs`。内容未变时重复构建保持同一个发布序号。即使不改显示版本号，代码有变化就会更新。不要手改生成的清单，发布前先同步 main 上一次提交的清单。
+2. 在仓库根目录运行 `node src/parts/build-stage.mjs` 构建并检查脚本语法。内容未变时重复构建保持同一个发布序号。即使不改显示版本号，代码有变化就会更新。不要手改生成的清单，发布前先同步 main 上一次提交的清单。
 3. 将 `stage.js` 和整个 `src/parts/` 一起发布到 main。原有的 `npm run publish:stage` 会构建并提交这些文件，然后推送。手动上传时尤其别漏了 [stage-release.json](stage-release.json)。等 GitHub Pages 部署完成再分发启动器。镜像仍可能延迟，清单和本体对不上时保留当前版，稍后再试。
 
 ## 安装与恢复

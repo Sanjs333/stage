@@ -109,7 +109,7 @@ function renderGroups() {
       });
       const msg =
         totalPrompts > 0
-          ? `确定删除选中的 ${selectedGroupIds.size} 个分组吗？\n其中共有 ${totalPrompts} 条剧场会变为未分组。`
+          ? `确定删除选中的 ${selectedGroupIds.size} 个分组吗？\n其中 ${totalPrompts} 条剧场将移出分组，保留角色绑定。`
           : `确定删除选中的 ${selectedGroupIds.size} 个分组吗？`;
       msConfirm(msg, {
         title: "批量删除分组",
@@ -136,7 +136,7 @@ function renderGroups() {
         const cnt = getPromptsInGroup(gid).length;
         msConfirm(
           cnt > 0
-            ? `分组下有 ${cnt} 条，删除后变为未分组。确定？`
+            ? `分组内的 ${cnt} 条剧场将移出分组，保留角色绑定。确定删除分组？`
             : "确定删除该分组吗？",
           { title: "删除分组", dangerous: true, okText: "删除" },
         ).then(function (ok) {
@@ -1095,10 +1095,11 @@ function showMappingMembersEditor(mid, onDone) {
       tagsByGroup[g.id] = new Set();
     });
     tagsByGroup["_ungrouped"] = new Set();
+    tagsByGroup["_character_only"] = new Set();
 
     data.prompts.forEach(function (p) {
       if (!p.tags || p.tags.length === 0) return;
-      var gid = p.groupId && getGroup(p.groupId) ? p.groupId : "_ungrouped";
+      var gid = p.groupId && getGroup(p.groupId) ? p.groupId : isStageCharacterOnly(p) ? "_character_only" : "_ungrouped";
       p.tags.forEach(function (tid) {
         if (getTag(tid)) tagsByGroup[gid].add(tid);
       });
@@ -1194,6 +1195,16 @@ function showMappingMembersEditor(mid, onDone) {
       }
     });
 
+    if (tagsByGroup["_character_only"].size > 0) {
+      const section = renderGroupSection(
+        "_character_only", "角色专属（无普通分组）", tagsByGroup["_character_only"],
+        '<i class="fa-solid fa-user-tag" style="color:#b48cc8;font-size:11px;"></i>', "rgba(180,140,200,0.06)",
+      );
+      if (section) {
+        html += section;
+        anyVisible = true;
+      }
+    }
     if (tagsByGroup["_ungrouped"].size > 0) {
       var section = renderGroupSection(
         "_ungrouped",
@@ -1526,7 +1537,9 @@ function renderTagManage() {
     sources.forEach(function (s) {
       var g = s.group;
       var iconH;
-      if (g.id === "_ungrouped") {
+      if (g.id === "_character_only") {
+        iconH = '<div class="ms-modal-list-icon" style="background:rgba(180,140,200,0.12);color:#b48cc8;"><i class="fa-solid fa-user-tag"></i></div>';
+      } else if (g.id === "_ungrouped") {
         iconH =
           '<div class="ms-modal-list-icon" style="background:rgba(255,255,255,0.08);color:#888;"><i class="fa-solid fa-inbox"></i></div>';
       } else {
@@ -1575,8 +1588,8 @@ function renderTagManage() {
           if (!gid) return;
           close("done");
           setTimeout(function () {
-            if (gid === "_ungrouped") {
-              navigateTo({ name: "group", groupId: "_ungrouped" });
+            if (gid === "_character_only") {
+              navigateTo({ name: "characters" });
             } else {
               navigateTo({ name: "group", groupId: gid });
             }
@@ -1733,7 +1746,11 @@ function renderTagManage() {
   }
 }
 
-function getStageStatsLocation(groupId, subGroupId) {
+function getStageStatsLocation(prompt) {
+  if (isStageCharacterOnly(prompt)) {
+    return [getCharDisplayName(prompt.character), getCharFolder(prompt.character, prompt.charFolderId)?.name].filter(Boolean).join(" / ");
+  }
+  const { groupId, subGroupId } = prompt;
   const group = groupId ? getGroup(groupId) : null;
   const folder = group && subGroupId ? getSubGroup(groupId, subGroupId) : null;
   return [group?.name || "未分组", folder?.name].filter(Boolean).join(" / ");
@@ -1931,7 +1948,7 @@ function renderStats() {
       const posCls =
         i === 0 ? "gold" : i === 1 ? "silver" : i === 2 ? "bronze" : "normal";
       const barW = Math.max((p.usageCount / maxUsage) * 100, 5);
-      const gLabel = esc(getStageStatsLocation(p.groupId, p.subGroupId));
+      const gLabel = esc(getStageStatsLocation(p));
       html += `<div class="ms-stats-rank-item"><span class="ms-stats-rank-pos ${posCls}">${i + 1}</span><div class="ms-stats-rank-info"><div class="ms-stats-rank-name">${esc(p.title)}</div><div class="ms-stats-rank-meta">${gLabel}</div></div><div class="ms-stats-rank-bar-wrap"><div class="ms-stats-rank-bar" style="width:${barW}%;"></div></div><span class="ms-stats-rank-count">${p.usageCount}次</span></div>`;
     });
     html += `</div>`;
@@ -1945,8 +1962,10 @@ function renderStats() {
     if (!name) return;
     const groupId = p.groupId || null;
     const subGroupId = groupId ? p.subGroupId || null : null;
-    const key = JSON.stringify([groupId, subGroupId, name]);
-    if (!seriesUsage.has(key)) seriesUsage.set(key, { name, groupId, subGroupId, count: 0 });
+    const key = isStageCharacterOnly(p)
+      ? JSON.stringify(["character", p.character, p.charFolderId || null, name])
+      : JSON.stringify([groupId, subGroupId, name]);
+    if (!seriesUsage.has(key)) seriesUsage.set(key, { name, prompt: p, count: 0 });
     seriesUsage.get(key).count += stageUsageCount(p.usageCount);
   });
   const topSeries = [...seriesUsage.values()]
@@ -1969,7 +1988,7 @@ function renderStats() {
         '</span><div class="ms-stats-rank-info"><div class="ms-stats-rank-name"><i class="fa-solid fa-layer-group" style="color:var(--ms-accent);opacity:0.6;font-size:11px;margin-right:4px;"></i>' +
         esc(formatStageSeriesName(s.name)) +
         '</div><div class="ms-stats-rank-meta">' +
-        esc(getStageStatsLocation(s.groupId, s.subGroupId)) +
+        esc(getStageStatsLocation(s.prompt)) +
         '</div></div><span class="ms-stats-rank-count">' +
         s.count +
         " 次</span></div>";
@@ -2100,12 +2119,14 @@ function renderStats() {
     html += "</div>";
   }
 
-  if (totalGroups > 0 && totalPrompts > 0) {
+  if (totalPrompts > 0) {
     const groupStats = data.groups.map((g) => ({
       name: g.name,
       color: g.color,
       count: getPromptsInGroup(g.id).length,
     }));
+    const dedicatedCount = data.prompts.filter(isStageCharacterOnly).length;
+    if (dedicatedCount > 0) groupStats.push({ name: "角色专属（无普通分组）", color: "#b48cc8", count: dedicatedCount });
     const ungroupedCount = getUngroupedPrompts().length;
     if (ungroupedCount > 0)
       groupStats.push({

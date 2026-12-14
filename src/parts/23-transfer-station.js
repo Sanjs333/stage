@@ -176,6 +176,7 @@ function _tsBuildStageDupIndex() {
 
 var _TS_STAGE_ALL = "_all";
 var _TS_STAGE_UNGROUPED = "_ungrouped";
+var _TS_STAGE_CHARACTER_ONLY = "_character_only";
 function _tsUniqueLabel(name, taken) {
   if (taken.indexOf(name) < 0) return name;
   for (var i = 2; i < 500; i++) {
@@ -188,11 +189,8 @@ function _tsUniqueLabel(name, taken) {
 function _tsStagePromptsFor(gid) {
   var all = data && Array.isArray(data.prompts) ? data.prompts : [];
   if (gid === _TS_STAGE_ALL) return all.slice();
-  if (gid === _TS_STAGE_UNGROUPED) {
-    return all.filter(function (p) {
-      return !(p.groupId && getGroup(p.groupId));
-    });
-  }
+  if (gid === _TS_STAGE_UNGROUPED) return all.filter(isStageUngrouped);
+  if (gid === _TS_STAGE_CHARACTER_ONLY) return all.filter(isStageCharacterOnly);
   return all.filter(function (p) {
     return p.groupId === gid;
   });
@@ -204,7 +202,8 @@ function _tsBuildStageCatalog() {
   var counts = {};
   all.forEach(function (p) {
     var gid =
-      p.groupId && getGroup(p.groupId) ? p.groupId : _TS_STAGE_UNGROUPED;
+      p.groupId && getGroup(p.groupId) ? p.groupId :
+        isStageCharacterOnly(p) ? _TS_STAGE_CHARACTER_ONLY : _TS_STAGE_UNGROUPED;
     counts[gid] = (counts[gid] || 0) + 1;
   });
   /* 转换台按名字建文件、也按名字记勾选，两个同名分组会被当成同一个，所以显示名先在这里分开。
@@ -224,6 +223,9 @@ function _tsBuildStageCatalog() {
     if (!g || !g.id || !counts[g.id]) return;
     add(g.id, g.name, counts[g.id]);
   });
+  if (counts[_TS_STAGE_CHARACTER_ONLY]) {
+    add(_TS_STAGE_CHARACTER_ONLY, "角色专属（无普通分组）", counts[_TS_STAGE_CHARACTER_ONLY]);
+  }
   if (counts[_TS_STAGE_UNGROUPED]) {
     add(_TS_STAGE_UNGROUPED, "未分组", counts[_TS_STAGE_UNGROUPED]);
   }

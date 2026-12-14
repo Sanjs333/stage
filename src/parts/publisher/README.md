@@ -22,12 +22,11 @@ npx wrangler@4 secret put COOKIE_SECRET
 Set-Location ../../..
 ~~~
 
-4. 把 src/parts/36-publisher.js 开头的 STAGE_PUBLISH_ORIGIN 设为上述 HTTPS 域名，含协议，不含路径及末尾斜杠。运行构建和回归检查。
+4. 把 src/parts/36-publisher.js 开头的 STAGE_PUBLISH_ORIGIN 设为上述 HTTPS 域名，含协议，不含路径及末尾斜杠。运行构建和语法检查。
 
 ~~~powershell
 npm run build
 npm run check
-node --test src/parts/test-stage-updates.mjs scripts/test-stage-panel.mjs scripts/test-stage-usage.mjs
 ~~~
 
 5. 发布脚本前，用测试账号在真实酒馆里新建无隐私内容的合集，允许弹窗并授权。复制链接，在另一账号添加订阅。原作者新增一条和修改一条后推送，读者检查更新，确认原链接有效。再手动改动测试 Gist，检查旧版本推送被拦截。分别验证移动端和桌面端的授权、取消、断开及再次连接。

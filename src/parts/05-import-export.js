@@ -8,7 +8,12 @@ function buildExportPayload(
 ) {
   const gidSet = new Set(exportPrompts.map((p) => p.groupId).filter(Boolean));
   const exportGroups = includeGroups
-    ? data.groups.filter((g) => gidSet.has(g.id))
+    ? data.groups.filter((g) => gidSet.has(g.id)).map((g) => {
+        if (includeCharacter) return g;
+        const copy = { ...g, charKeys: [], charDisplayOrder: [], iconCharKey: "" };
+        if (copy.iconMode === "char") copy.iconMode = "group";
+        return copy;
+      })
     : [];
   const tagIds = new Set();
   exportPrompts.forEach((p) =>
@@ -19,13 +24,23 @@ function buildExportPayload(
     : [];
   const finalPrompts = exportPrompts.map((p) => {
     const cp = { ...p };
-    if (!includeGroups) cp.subGroupId = null;
+    if (!includeGroups) cp.groupId = cp.subGroupId = null;
     if (!includeHistory) delete cp.history;
     cp.usageByCharacter = {};
-    if (!includeCharacter) {
+    delete cp.charFolderId;
+    delete cp.charFolderName;
+    delete cp.charFolderPosition;
+    if (!includeCharacter || !cp.character) {
       cp.character = "";
-    } else if (cp.character) {
+      delete cp.character_name;
+      delete cp.charOrder;
+    } else {
       cp.character_name = getCharDisplayName(cp.character);
+      const folder = p.charFolderId && getCharFolder(cp.character, p.charFolderId);
+      if (folder) {
+        cp.charFolderName = folder.name;
+        cp.charFolderPosition = getCharFolders(cp.character).findIndex((f) => f.id === folder.id);
+      }
     }
     cp.pinned = false;
     cp.starred = false;
@@ -167,6 +182,18 @@ function doExportSingle(pr) {
   navigateTo({ name: "export-single-options", promptId: pr.id });
 }
 
+function doExportCharacter({ charKey, charFolderId }) {
+  const folder = getCharFolder(charKey, charFolderId);
+  if (!charKey || (charFolderId && !folder) || !getCharacterViewPrompts({ charKey, charFolderId }).length) {
+    toast("warning", "当前范围没有剧场");
+    return;
+  }
+  navigateTo({
+    name: "export-group-options", charKey, charFolderId,
+    groupName: getCharDisplayName(charKey) + (folder ? " / " + folder.name : ""),
+  });
+}
+
 function doExportGroup(groupId) {
   const g = getGroup(groupId);
   const prompts = getPromptsInGroup(groupId);
@@ -230,6 +257,20 @@ function executeImport(
   ip.forEach(function (p) {
     normalizeStagePromptUsage(p);
     _rebindPromptChar(p, _importNameMap);
+    // 角色文件夹 ID 仅在本地有效，先按重绑后的角色和名称匹配。
+    delete p.charFolderId;
+    if (!p.character || !Number.isFinite(p.charOrder)) delete p.charOrder;
+  });
+  const incomingFolders = ip.filter((p) => p.character && typeof p.charFolderName === "string" && p.charFolderName.trim());
+  incomingFolders.sort((a, b) => (a.charFolderPosition || 0) - (b.charFolderPosition || 0));
+  incomingFolders.forEach((p) => {
+    const name = p.charFolderName.trim();
+    const folder = getCharFolders(p.character).find((f) => f.name === name) || createCharFolder(p.character, name);
+    if (folder) p.charFolderId = folder.id;
+  });
+  ip.forEach((p) => {
+    delete p.charFolderName;
+    delete p.charFolderPosition;
   });
   if (icgs && icgs.length > 0) {
     icgs.forEach(function (icg) {
@@ -415,13 +456,29 @@ function executeImport(
       data.prompts = data.prompts.filter(function (p) {
         return !replacedLocalGids.has(p.groupId);
       });
-    } else if (!useGroups) {
-      var _effectiveTarget = targetGroupId || null;
+    } else if (!useGroups && targetGroupId) {
       data.prompts = data.prompts.filter(function (p) {
-        var _gid = p.groupId && getGroup(p.groupId) ? p.groupId : null;
-        return _gid !== _effectiveTarget;
+        return p.groupId !== targetGroupId;
       });
     }
+    // 角色专属与未分组互不覆盖。导入单个角色文件夹也不清空角色的其它条目。
+    const withoutGroup = ip.filter((p) => useGroups ? !replaceGidMap[p.groupId] : !targetGroupId);
+    const replaceUngrouped = !useGroups && withoutGroup.some((p) => !p.character);
+    const replacedCharacterIds = new Map();
+    withoutGroup.forEach((p) => {
+      if (!p.character) return;
+      if (!replacedCharacterIds.has(p.character)) replacedCharacterIds.set(p.character, new Set());
+      const ids = replacedCharacterIds.get(p.character);
+      if (p.id) ids.add(p.id);
+      if (p.sourceId) ids.add(p.sourceId);
+    });
+    data.prompts = data.prompts.filter((p) => {
+      if (p.groupId && getGroup(p.groupId)) return true;
+      if (replaceUngrouped && isStageUngrouped(p)) return false;
+      const ids = replacedCharacterIds.get(p.character);
+      return !ids || (!ids.has(p.id) && !ids.has(p.sourceId));
+    });
+    const localIds = new Set(data.prompts.map((p) => p.id));
     data.subscriptions.forEach(function (s) {
       if (
         s.targetGroupId &&
@@ -434,7 +491,7 @@ function executeImport(
     });
     ip.forEach(function (p) {
       var np = Object.assign({}, p, {
-        id: p.id || uid(),
+        id: p.id && !localIds.has(p.id) ? p.id : uid(),
         sourceId: p.sourceId || p.id || null,
         tags: useTags
           ? (p.tags || []).map(function (tid) {
@@ -457,6 +514,7 @@ function executeImport(
         np.groupId = targetGroupId || null;
         np.subGroupId = null;
       }
+      localIds.add(np.id);
       data.prompts.push(np);
     });
   } else if (mode === "merge") {
@@ -525,6 +583,10 @@ function executeImport(
       const fp = contentFingerprint(p);
       const existingBySource = sourceIdIndex[importSourceId];
       if (existingBySource) {
+        if (existingBySource.character === p.character && p.character) {
+          if (p.charFolderId) existingBySource.charFolderId = p.charFolderId;
+          if (Number.isFinite(p.charOrder)) existingBySource.charOrder = p.charOrder;
+        }
         const existingFp =
           existingBySource.fingerprint || contentFingerprint(existingBySource);
         if (fp === existingFp && (typeof p.description !== "string" || p.description === (existingBySource.description || ""))) {
@@ -687,9 +749,6 @@ function executeImport(
   })();
   var bdMsgKeys = Object.keys(ibdmsgs);
   if (bdMsgKeys.length > 0) {
-    if (mode === "replace") {
-      data.settings.charBirthdayMessages = {};
-    }
     if (!data.settings.charBirthdayMessages)
       data.settings.charBirthdayMessages = {};
     bdMsgKeys.forEach(function (k) {
@@ -750,9 +809,6 @@ function executeImport(
   }
   var bdDateKeys = Object.keys(ibddates);
   if (bdDateKeys.length > 0) {
-    if (mode === "replace") {
-      data.settings.charBirthdays = {};
-    }
     if (!data.settings.charBirthdays) data.settings.charBirthdays = {};
     if (!data.settings.ownBirthdays) data.settings.ownBirthdays = {};
     bdDateKeys.forEach(function (k) {
@@ -804,6 +860,9 @@ function executeImport(
         return;
       }
       var lostKeys = new Set();
+      ip.forEach((p) => {
+        if (p.character && !isLocalCharKey(p.character)) lostKeys.add(p.character);
+      });
       if (icgs && icgs.length > 0) {
         icgs.forEach(function (icg) {
           (icg.charKeys || []).forEach(function (k) {
@@ -921,7 +980,7 @@ function isInRandomPool(p) {
   var ri = data.settings.randomInject;
   if (!ri) return true;
   var effectiveGid =
-    p.groupId && getGroup(p.groupId) ? p.groupId : "_ungrouped";
+    p.groupId && getGroup(p.groupId) ? p.groupId : isStageUngrouped(p) ? "_ungrouped" : "_character_only";
   if (ri.excludedGroupIds && ri.excludedGroupIds.indexOf(effectiveGid) >= 0)
     return false;
   if (ri.excludedSubGroups && ri.excludedSubGroups.length > 0) {
@@ -1272,7 +1331,10 @@ function resolvePinnedSequence() {
 }
 
 function doRandomPick() {
-  var visibleIds = getVisiblePromptIds().filter(function (pid) {
+  const view = currentView();
+  const ids = view.name === "character" && !view.charFolderId && !hasStagePromptResultFilters()
+    ? getCharacterViewPrompts(view).map((p) => p.id) : getVisiblePromptIds();
+  var visibleIds = ids.filter(function (pid) {
     return !!getPrompt(pid);
   });
   var pool = visibleIds
@@ -1282,6 +1344,10 @@ function doRandomPick() {
     .filter(function (p) {
       return p && isInRandomPool(p);
     });
+  if (!pool.length && view.name === "character") {
+    toast("info", "当前角色范围内没有可抽取的剧场");
+    return;
+  }
   var fallbackToGlobalPool = false;
   if (pool.length === 0) {
     fallbackToGlobalPool = visibleIds.length > 0;
@@ -1383,13 +1449,13 @@ function buildTransferSnapshot() {
   var sMap = {};
   var sOrder = [];
   data.prompts.forEach(function (p) {
-    var gid = p.groupId && getGroup(p.groupId) ? p.groupId : "_ungrouped";
+    var gid = p.groupId && getGroup(p.groupId) ? p.groupId : isStageUngrouped(p) ? "_ungrouped" : "";
     gCounts[gid] = (gCounts[gid] || 0) + 1;
     (p.tags || []).forEach(function (tid) {
       if (getTag(tid)) tCounts[tid] = (tCounts[tid] || 0) + 1;
     });
     var sn = String(p.series || "").trim();
-    if (!sn) return;
+    if (!gid || !sn) return;
     var skey = gid + "\u0000" + sn;
     if (!sMap[skey]) {
       sMap[skey] = { name: sn, groupId: gid, count: 0 };

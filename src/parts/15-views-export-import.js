@@ -1,3 +1,20 @@
+  // 仅给没有普通分组的专属剧场增加独立入口，保证每一条只在选择器中出现一次。
+  function getExportCharacterSections(prompts) {
+    const sections = new Map();
+    prompts.forEach((p) => {
+      if (!isStageCharacterOnly(p)) return;
+      if (!sections.has(p.character)) {
+        sections.set(p.character, {
+          id: "_character_" + sections.size,
+          name: "角色专属 · " + getCharDisplayName(p.character),
+          items: [],
+        });
+      }
+      sections.get(p.character).items.push(p);
+    });
+    return new Map(Array.from(sections.values(), (s) => [s.id, s]));
+  }
+
   function renderExport(view) {
     const publishing = view?.name === "publisher-new";
     const $p = $("#" + PANEL_ID);
@@ -7,6 +24,11 @@
     );
     let exportSet = new Set((publishing ? publisherSelection(view.draft) : data.prompts).map(p => p.id));
     let allChecked = !publishing;
+    const characterSections = getExportCharacterSections(data.prompts);
+    function getExportItems(gid) {
+      if (characterSections.has(gid)) return characterSections.get(gid).items;
+      return gid === "_ungrouped" ? getUngroupedPrompts() : getPromptsInGroup(gid);
+    }
     function buildExportBody() {
       let html = `<div class="ms-form"><label class="ms-check-item"><input type="checkbox" id="ms-exp-all" ${allChecked ? "checked" : ""}> 全部导出 (${data.prompts.length} 条)</label><div class="ms-divider"></div>`;
       if (publishing) html = publisherFormStart(view.draft);
@@ -158,6 +180,13 @@
         }
         html += `</div></div>`;
       });
+      characterSections.forEach(({ id, name, items }) => {
+        const count = items.filter((p) => exportSet.has(p.id)).length;
+        html += `<div><div class="ms-exp-group-toggle" data-exp-gid="${id}"><i class="fa-solid fa-angle-right ms-exp-arrow"></i>
+          <input type="checkbox" class="ms-exp-gcb" data-gid="${id}" ${count === items.length ? "checked" : ""} ${allChecked ? "disabled" : ""}>
+          <i class="fa-solid fa-user" style="color:#b48cc8;"></i><span>${esc(name)} <span class="ms-exp-gcnt" data-gid="${id}">(${count}/${items.length})</span></span></div>
+          <div class="ms-exp-group-body ms-page-list" data-exp-body="${id}">${_renderExpPromptList(items, id, 0)}</div></div>`;
+      });
       if (ungrouped.length > 0) {
         const checkedCount = ungrouped.filter((p) =>
           exportSet.has(p.id),
@@ -175,7 +204,7 @@
       html += `<div class="ms-divider"></div><div class="ms-section-label">导出选项</div><div class="ms-export-opts-tight">${chk("ms-exp-groups", "checked", "包含分组信息")}
         ${chk("ms-exp-tags", "checked", "包含标签信息")}
         ${chk("ms-exp-history", "", "包含版本历史")}
-        ${chk("ms-exp-character", "", "包含角色绑定信息 (勾选会同时带上角色生日和祝福)")}
+        ${chk("ms-exp-character", "", "包含角色绑定、角色文件夹、生日和祝福")}
         ${chk("ms-exp-cgroups", "", "包含 IP 分组 (需先勾选角色绑定)")}
       </div>
       <div class="ms-form-btns" style="gap:6px;"><button class="ms-btn" id="ms-export-cancel">取消</button><button class="ms-btn primary" id="ms-export-go"><i class="fa-solid fa-download"></i> 导出 (${exportSet.size})</button></div></div>`;
@@ -189,8 +218,7 @@
     function updateExpCounts() {
       $p.find(".ms-exp-gcnt").each(function () {
         var gid = $(this).data("gid");
-        var items =
-          gid === "_ungrouped" ? getUngroupedPrompts() : getPromptsInGroup(gid);
+        var items = getExportItems(gid);
         var cnt = items.filter(function (p) {
           return exportSet.has(p.id);
         }).length;
@@ -225,14 +253,13 @@
         e.stopPropagation();
         var gid = $(this).data("gid"),
           checked = $(this).is(":checked");
-        var items =
-          gid === "_ungrouped" ? getUngroupedPrompts() : getPromptsInGroup(gid);
+        var items = getExportItems(gid);
         items.forEach(function (p) {
           if (checked) exportSet.add(p.id);
           else exportSet.delete(p.id);
         });
         $p.find('.ms-exp-pcb[data-gid="' + gid + '"]').prop("checked", checked);
-        if (publishing) publisherPick(view, exportSet, gid, checked);
+        if (publishing) publisherPick(view, exportSet, gid, checked && !characterSections.has(gid));
         updateExpCounts();
       })
       .on("change.mse", ".ms-exp-pcb", function (e) {
@@ -241,8 +268,7 @@
           gid = $(this).data("gid");
         if ($(this).is(":checked")) exportSet.add(pid);
         else exportSet.delete(pid);
-        var items =
-          gid === "_ungrouped" ? getUngroupedPrompts() : getPromptsInGroup(gid);
+        var items = getExportItems(gid);
         var allIn = items.every(function (p) {
           return exportSet.has(p.id);
         });
@@ -338,7 +364,7 @@
         ${chk("ms-exps-groups", g ? "checked" : "disabled", "包含分组信息" + (g ? "" : " (无分组)"))}
         ${chk("ms-exps-tags", tagNames.length > 0 ? "checked" : "disabled", "包含标签信息" + (tagNames.length > 0 ? "" : " (无标签)"))}
         ${chk("ms-exps-history", hasHistory ? "" : "disabled", "包含版本历史" + (hasHistory ? "" : " (无历史)"))}
-        ${chk("ms-exps-character", pr.character ? "" : "disabled", "包含角色绑定" + (pr.character ? " (" + esc(getCharDisplayName(pr.character)) + ")" : " (未绑定)"))}
+        ${chk("ms-exps-character", pr.character ? "" : "disabled", "包含角色绑定、角色文件夹、生日和祝福" + (pr.character ? " (" + esc(getCharDisplayName(pr.character)) + ")" : " (未绑定)"))}
         ${chk("ms-exps-cgroups", pr.character && getCharGroupOfChar(pr.character) ? "" : "disabled", "包含 IP 分组" + (pr.character && getCharGroupOfChar(pr.character) ? " (" + esc(getCharGroupOfChar(pr.character).name) + ")" : " (无)"))}
       </div>
       <div class="ms-form-btns" style="gap:6px;"><button class="ms-btn" id="ms-exps-cancel">取消</button><button class="ms-btn primary" id="ms-exps-go"><i class="fa-solid fa-download"></i> 导出</button></div></div>`);
@@ -367,7 +393,8 @@
 
   function renderExportGroupOptions(v) {
     const $p = $("#" + PANEL_ID),
-      allPrompts = getPromptsInGroup(v.groupId);
+      allPrompts = v.charKey ? getCharacterViewPrompts(v) : getPromptsInGroup(v.groupId);
+    const scopeLabel = v.charKey ? (v.charFolderId ? "角色文件夹" : "角色专属") : "分组";
     // Only explicit changes on this screen override remembered publishing choices.
     const publishOverrides = {};
     const publishFields = {groups:'includeGroups', tags:'includeTags', character:'includeCharacter', cgroups:'includeCharGroups'};
@@ -375,12 +402,12 @@
     allPrompts.forEach((p) => (p.tags || []).forEach((tid) => tagIds.add(tid)));
     const tagNames = [...tagIds].map((tid) => getTag(tid)).filter(Boolean);
     let exportSet = new Set(allPrompts.map((p) => p.id));
-    $p.find("#ms-title").text("导出分组");
+    $p.find("#ms-title").text("导出" + scopeLabel);
     $p.find("#ms-toolbar").html(
-      `<button class="ms-hbtn" id="ms-go-back"><i class="fa-solid fa-angle-left"></i></button><span class="ms-form-title">导出分组: ${esc(v.groupName)}</span>`,
+      `<button class="ms-hbtn" id="ms-go-back"><i class="fa-solid fa-angle-left"></i></button><span class="ms-form-title">导出${scopeLabel} · ${esc(v.groupName)}</span>`,
     );
     function buildBody() {
-      let infoH = `<div style="font-size:13px;padding:6px 0;">分组 <strong>${esc(v.groupName)}</strong> 共 ${allPrompts.length} 条剧场</div>`;
+      let infoH = `<div style="font-size:13px;padding:6px 0;">${scopeLabel} <strong>${esc(v.groupName)}</strong> 共 ${allPrompts.length} 条剧场</div>`;
       if (tagNames.length > 0)
         infoH += `<div style="font-size:11px;color:var(--SmartThemeQuoteColor,#999);margin-top:4px;">涉及标签: ${tagNames.map((t) => `<span class="ms-tag-chip" style="background:${t.color};margin:1px 2px;">${esc(t.name)}</span>`).join("")}</div>`;
       const allChecked =
@@ -419,22 +446,23 @@
       }
       function _renderExpgSubGroups(items, baseIndent) {
         var _gid = v.groupId;
-        var gObj = getGroup(_gid);
-        if (!isSubGroupEnabled(gObj) || getSubGroups(gObj).length === 0) {
+        var folders = v.charKey ? getCharFolders(v.charKey) : getSubGroups(getGroup(_gid));
+        if (!folders.length || v.charFolderId) {
           return _renderExpgPromptList(items, baseIndent);
         }
-        var buckets = {};
+        var buckets = Object.create(null);
         var noneList = [];
         items.forEach(function (p) {
-          if (p.subGroupId && getSubGroup(_gid, p.subGroupId)) {
-            if (!buckets[p.subGroupId]) buckets[p.subGroupId] = [];
-            buckets[p.subGroupId].push(p);
+          const folder = v.charKey ? getCharFolder(v.charKey, p.charFolderId) : getSubGroup(_gid, p.subGroupId);
+          if (folder) {
+            if (!buckets[folder.id]) buckets[folder.id] = [];
+            buckets[folder.id].push(p);
           } else {
             noneList.push(p);
           }
         });
         var h = "";
-        getSubGroups(gObj).forEach(function (sg) {
+        folders.forEach(function (sg) {
           var b = buckets[sg.id];
           if (!b || b.length === 0) return;
           h +=
@@ -460,7 +488,7 @@
         }
         return h;
       }
-      var _expgG = getGroup(v.groupId);
+      var _expgG = v.charKey ? null : getGroup(v.groupId);
       if (_expgG && isIPGroup(_expgG)) {
         var general = [];
         var byChar = {};
@@ -513,13 +541,13 @@
           ${chk("ms-expg-groups", "checked", "包含分组信息")}
           ${chk("ms-expg-tags", tagNames.length > 0 ? "checked" : "disabled", "包含标签信息" + (tagNames.length > 0 ? "" : " (无标签)"))}
           ${chk("ms-expg-history", "", "包含版本历史")}
-          ${chk("ms-expg-character", "", "包含角色绑定信息（含角色生日及祝福）")}
+          ${chk("ms-expg-character", "", "包含角色绑定、角色文件夹、生日和祝福")}
           ${chk("ms-expg-cgroups", "", "包含 IP 分组 (需先勾选角色绑定)")}
         </div>
         <div class="ms-form-btns" style="gap:6px;"><button class="ms-btn" id="ms-expg-cancel">取消</button><button class="ms-btn primary" id="ms-expg-go"><i class="fa-solid fa-download"></i> 导出 (${exportSet.size})</button></div></div>`;
     }
     $p.find("#ms-body").html(buildBody());
-    if (v.groupId !== "_builtin_guide_group") {
+    if (!v.charKey && v.groupId !== "_builtin_guide_group") {
       $p.find("#ms-expg-cancel").before('<button class="ms-btn" id="ms-expg-publish"><i class="fa-solid fa-cloud-arrow-up"></i> 发布订阅</button>');
       $p.find("#ms-expg-cancel").parent().css("flex-wrap", "wrap");
     }
@@ -609,7 +637,7 @@
             prompts.length === 1
               ? "剧场_" + sanitizeFilename(prompts[0].title) + ".json"
               : "【" +
-                  sanitizeFilename(v.groupName) +
+                  sanitizeFilename(v.charKey && !inclC ? "角色专属" : v.groupName) +
                   "】剧场合集[" +
                   prompts.length +
                   "个]_" +
@@ -641,15 +669,21 @@
     if (tagNames.length > 0)
       infoH += `<div style="font-size:11px;color:var(--SmartThemeQuoteColor,#999);margin-top:4px;">涉及标签: ${tagNames.map((t) => `<span class="ms-tag-chip" style="background:${t.color};margin:1px 2px;">${esc(t.name)}</span>`).join("")}</div>`;
     let listH = `<div class="ms-imp-preview"><div class="ms-imp-preview-title">包含剧场:</div><div class="ms-imp-preview-list ms-page-list">`;
-    var psByGroup = {};
+    var psByGroup = Object.create(null);
+    const characterSections = getExportCharacterSections(ps);
     ps.forEach(function (p) {
-      var gid = p.groupId || "_ungrouped";
+      var gid = p.groupId && getGroup(p.groupId) ? p.groupId : "_ungrouped";
+      if (gid === "_ungrouped" && !isStageUngrouped(p)) return;
       if (!psByGroup[gid]) psByGroup[gid] = [];
       psByGroup[gid].push(p);
     });
     var orderedGids = [];
     data.groups.forEach(function (g) {
       if (psByGroup[g.id]) orderedGids.push(g.id);
+    });
+    characterSections.forEach(({ id, items }) => {
+      orderedGids.push(id);
+      psByGroup[id] = items;
     });
     if (psByGroup["_ungrouped"]) orderedGids.push("_ungrouped");
     function _renderBatchSubSeries(items, baseIndent) {
@@ -728,7 +762,7 @@
     orderedGids.forEach(function (gid) {
       var gObj = gid === "_ungrouped" ? null : getGroup(gid);
       var gpItems = psByGroup[gid];
-      var gName = gObj ? gObj.name : "未分组";
+      var gName = gObj ? gObj.name : characterSections.get(gid)?.name || "未分组";
       var gColor = gObj ? gObj.color : "#888";
       var isIPG = gObj && isIPGroup(gObj);
       listH +=
@@ -797,7 +831,7 @@
         ${chk("ms-expb-groups", groupNames.length > 0 ? "checked" : "disabled", "包含分组信息" + (groupNames.length > 0 ? "" : " (无分组)"))}
         ${chk("ms-expb-tags", tagNames.length > 0 ? "checked" : "disabled", "包含标签信息" + (tagNames.length > 0 ? "" : " (无标签)"))}
         ${chk("ms-expb-history", "", "包含版本历史")}
-        ${chk("ms-expb-character", "", "包含角色绑定信息")}
+        ${chk("ms-expb-character", "", "包含角色绑定、角色文件夹、生日和祝福")}
         ${chk("ms-expb-cgroups", "", "包含 IP 分组 (需先勾选角色绑定)")}
       </div>
       <div class="ms-form-btns" style="gap:6px;"><button class="ms-btn" id="ms-expb-cancel">取消</button><button class="ms-btn primary" id="ms-expb-go"><i class="fa-solid fa-download"></i> 导出</button></div></div>`);
@@ -970,7 +1004,7 @@
       authors.length > 0
         ? `<div style="font-size:11px;color:var(--SmartThemeQuoteColor,#999);margin-top:4px;">作者: <strong style="color:var(--SmartThemeBodyColor,#ccc);">${authors.map(esc).join(", ")}</strong></div>`
         : "";
-    let groupOpts = `<option value="">未分组</option>`;
+    let groupOpts = `<option value="">不指定普通分组</option>`;
     data.groups.forEach((g) => {
       groupOpts += `<option value="${g.id}">${esc(g.name)}</option>`;
     });
@@ -1012,7 +1046,7 @@
         }).then(function (n) {
           if (!n || !n.trim()) return;
           const ng = createGroup(n.trim());
-          let opts = `<option value="">未分组</option>`;
+          let opts = `<option value="">不指定普通分组</option>`;
           data.groups.forEach((g) => {
             opts += `<option value="${g.id}" ${g.id === ng.id ? "selected" : ""}>${esc(g.name)}</option>`;
           });
@@ -1047,8 +1081,12 @@
         );
       }
       if (mode === "replace") {
+        const replaceScope = useG ? "清空导入文件涉及的同名分组，再写入所选内容"
+          : targetGid ? "清空所选分组，再写入本次导入的内容"
+          : ip.some((p) => !p.character) ? "清空未分组，再写入本次导入的内容"
+          : "只替换同一角色下没有普通分组且来源相同的剧场";
         msConfirm(
-          "本次导入会替换：\n· 同名分组里的剧场（清空再填入）\n· 同名标签的颜色和属性\n· 涉及角色的生日与祝福（你自己写的会有冲突提示）\n\n其它本地数据会原样保留。建议先导出备份。",
+          replaceScope + "。同名标签的颜色和属性、涉及角色的生日与祝福也可能被替换。建议先导出备份。",
           {
             title: "覆盖替换（范围内）",
             dangerous: true,

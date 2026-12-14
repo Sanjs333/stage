@@ -172,6 +172,7 @@ function createPrompt(obj, {deferSave = false} = {}) {
     series: obj.series || "",
     history: [],
     character: obj.character || "",
+    charFolderId: getCharFolder(obj.character, obj.charFolderId)?.id || null,
     usageByCharacter: {},
   };
   if (typeof obj.description === "string" && obj.description.trim()) p.description = obj.description;
@@ -188,7 +189,9 @@ function updatePrompt(id, u, {deferSave = false} = {}) {
     var oldContent = p.content;
     var oldChar = p.character;
     var oldGroupId = p.groupId;
+    if (u.character !== undefined) setStageCharacter(p, u.character);
     Object.assign(p, u);
+    if (p.charFolderId && !getCharFolder(p.character, p.charFolderId)) p.charFolderId = null;
     if (
       u.groupId !== undefined &&
       u.groupId !== oldGroupId &&
@@ -207,7 +210,7 @@ function updatePrompt(id, u, {deferSave = false} = {}) {
         _renderMdCache.delete(oldContent);
       }
     } else if (
-      u.character !== undefined ||
+      u.character !== undefined || u.charFolderId !== undefined ||
       u.author !== undefined ||
       u.series !== undefined ||
       u.tags !== undefined ||
@@ -276,6 +279,7 @@ function duplicatePrompt(id) {
     tags: [...(p.tags || [])],
     series: p.series || "",
     character: p.character || "",
+    charFolderId: p.charFolderId || null,
   });
 }
 function toggleStar(id) {
@@ -502,7 +506,7 @@ function filterPrompts(list) {
   }
   if (filterState.groupId) {
     if (filterState.groupId === "_ungrouped")
-      r = r.filter((p) => !p.groupId || !getGroup(p.groupId));
+      r = r.filter(isStageUngrouped);
     else r = r.filter((p) => p.groupId === filterState.groupId);
   }
   if (filterState.subGroupId) {
@@ -615,7 +619,8 @@ function getVisiblePromptIds() {
     "|" +
     (v.groupId || "") +
     "|" +
-    (v.charKey || "") +
+    (v.charKey || v.charName || "") + "|" +
+    (v.charFolderId || "") + "|" + selectMode + "|" + (data.settings.charSortMode || "") +
     "|" +
     (v.subGroupId || "") +
     "|" +
@@ -643,7 +648,7 @@ function getVisiblePromptIds() {
   else if (v.name === "starred") list = getStarredPrompts();
   else if (v.name === "recent") list = getRecentPrompts();
   else if (v.name === "character")
-    list = getPromptsByCharacter(v.charKey || v.charName);
+    list = getCharacterViewPrompts(v);
   else if (v.name === "subgroup") {
     list = getPromptsInSubGroup(v.groupId, v.subGroupId);
     if (v.charScope === "_general") {
@@ -656,7 +661,11 @@ function getVisiblePromptIds() {
       });
     }
   } else return [];
-  var sorted = sortPrompts(filterPrompts(searchPrompts(list, searchQuery)));
+  if (v.name === "character" && !v.charFolderId && !selectMode && !hasStagePromptResultFilters()) {
+    list = list.filter((p) => !getCharFolder(p.character, p.charFolderId));
+  }
+  var sorted = sortPrompts(filterPrompts(searchPrompts(list, searchQuery)),
+    v.name === "character" ? data.settings.charSortMode : null);
 
   function _groupBySeriesVisual(items) {
     var out = [];
@@ -666,7 +675,8 @@ function getVisiblePromptIds() {
       if (p.series && p.series.trim()) {
         var sn = p.series.trim();
         items.forEach(function (q) {
-          if (q.series && q.series.trim() === sn && !seen.has(q.id)) {
+          if (q.series && q.series.trim() === sn && !seen.has(q.id) &&
+              (v.name !== "character" || sameCharSeriesFolder(p, q))) {
             out.push(q);
             seen.add(q.id);
           }

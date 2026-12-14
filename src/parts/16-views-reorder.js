@@ -425,13 +425,25 @@ function renderReorderSubGroups(v) {
 }
 
 function renderReorderPrompts(v) {
-  if (data.settings.sortMode !== "custom") {
-    data.settings.sortMode = "custom";
+  const sortSetting = v.charKey ? "charSortMode" : "sortMode";
+  if (data.settings[sortSetting] !== "custom") {
+    data.settings[sortSetting] = "custom";
     saveData();
   }
-  var g = getGroup(v.groupId);
-  var title = g ? g.name : "条目";
-  if (v.subGroupId) {
+  var g = v.charKey ? null : getGroup(v.groupId);
+  var title = v.charKey ? getCharDisplayName(v.charKey) : g ? g.name : "条目";
+  function orderingFolder(id) {
+    return v.charKey ? getCharFolder(v.charKey, id) : getSubGroup(v.groupId, id);
+  }
+  function orderingFolderId(p) {
+    const id = v.charKey ? p.charFolderId : p.subGroupId;
+    return id && orderingFolder(id) ? id : null;
+  }
+  if (v.charFolderId) {
+    const folder = orderingFolder(v.charFolderId);
+    if (!folder) return navigateBack();
+    title += " / " + folder.name;
+  } else if (v.subGroupId) {
     var _roSg =
       v.subGroupId === SUBGROUP_NONE
         ? null
@@ -462,7 +474,7 @@ function renderReorderPrompts(v) {
     }
     return true;
   }
-  var groupPrompts = data.prompts.filter(_roMatchScope);
+  var groupPrompts = v.charKey ? getCharacterViewPrompts(v) : data.prompts.filter(_roMatchScope);
 
   function buildItemBody(p, anchorBadge, smaller, hideSeries, hideCharacter) {
     anchorBadge = anchorBadge || "";
@@ -474,8 +486,8 @@ function renderReorderPrompts(v) {
         "</div>"
       : "";
     var metaParts = [];
-    if (!v.subGroupId && p.subGroupId) {
-      var _sgRo = getSubGroup(v.groupId, p.subGroupId);
+    if (!v.subGroupId && !v.charFolderId) {
+      var _sgRo = orderingFolder(v.charKey ? p.charFolderId : p.subGroupId);
       if (_sgRo) {
         metaParts.push(
           '<span style="color:' +
@@ -575,11 +587,9 @@ function renderReorderPrompts(v) {
   );
 
   var isIP = g && isIPGroup(g) && !v.charScope;
-  var hasSub =
-    g &&
-    !v.subGroupId &&
-    isSubGroupEnabled(g) &&
-    getSubGroups(g).length > 0;
+  var hasSub = v.charKey
+    ? !v.charFolderId && getCharFolders(v.charKey).length > 0
+    : !v.subGroupId && isSubGroupEnabled(g);
   var expandedSeries = new Set(v._reorderExpandedSeries || []);
   var collapsedSections = new Set(v._reorderCollapsedSections || []);
 
@@ -608,12 +618,10 @@ function renderReorderPrompts(v) {
   function partitionBySubgroup(list) {
     var bySubgroup = {};
     var none = [];
-    var orderedSgids = [];
-    if (g && Array.isArray(g.subGroups)) {
-      orderedSgids = g.subGroups.map(function (sg) { return sg.id; });
-    }
+    var folders = v.charKey ? getCharFolders(v.charKey) : getSubGroups(g);
+    var orderedSgids = folders.map((sg) => sg.id);
     list.forEach(function (p) {
-      var sgid = p.subGroupId && getSubGroup(v.groupId, p.subGroupId) ? p.subGroupId : null;
+      var sgid = orderingFolderId(p);
       if (sgid) {
         if (!bySubgroup[sgid]) bySubgroup[sgid] = [];
         bySubgroup[sgid].push(p);
@@ -667,12 +675,12 @@ function renderReorderPrompts(v) {
       var _slParent = getScopeLabel(scope.substring(0, _slIdx));
       var _slSub = scope.substring(_slIdx + 6);
       if (_slSub === "none") return _slParent + " / 未分类";
-      var _slSg = getSubGroup(v.groupId, _slSub);
+      var _slSg = orderingFolder(_slSub);
       return _slParent + " / 文件夹「" + (_slSg ? _slSg.name : _slSub) + "」";
     }
     if (scope.indexOf("sub_") === 0) {
       if (scope === "sub_none") return "未分类";
-      var _slSg2 = getSubGroup(v.groupId, scope.substring(4));
+      var _slSg2 = orderingFolder(scope.substring(4));
       return "文件夹「" + (_slSg2 ? _slSg2.name : scope.substring(4)) + "」";
     }
     if (scope.indexOf("char_") === 0) {
@@ -707,7 +715,7 @@ function renderReorderPrompts(v) {
 
   function renderBlocks(blocks, sectionKey) {
     var html = "";
-    var hideCharInBody = sectionKey && sectionKey.indexOf("char_") === 0;
+    var hideCharInBody = v.charKey || (sectionKey && sectionKey.indexOf("char_") === 0);
     blocks.forEach(function (block, bi) {
       if (block.type === "single") {
         var rid = "p_" + block.item.id;
@@ -967,13 +975,13 @@ function renderReorderPrompts(v) {
     var html = "";
     var canReorderFolders = !parentKey && !multiMode;
     var visibleSgids = subParts.orderedSgids.filter(function (sid) {
-      if (!getSubGroup(v.groupId, sid)) return false;
+      if (!orderingFolder(sid)) return false;
       if (parentKey && (subParts.bySubgroup[sid] || []).length === 0)
         return false;
       return true;
     });
     visibleSgids.forEach(function (sgid, visIdx) {
-      var sg = getSubGroup(v.groupId, sgid);
+      var sg = orderingFolder(sgid);
       if (!sg) return;
       var sectionKey = parentKey
         ? parentKey + "::sub_" + sgid
@@ -1183,6 +1191,11 @@ function renderReorderPrompts(v) {
   }
 
   function syncGroupPrompts() {
+    if (v.charKey) {
+      // 角色视图使用独立顺序，不重排普通分组共用的 data.prompts。
+      groupPrompts.forEach((p, index) => { p.charOrder = index; });
+      return;
+    }
     var positions = [];
     data.prompts.forEach(function (p, i) {
       if (_roMatchScope(p)) positions.push(i);
@@ -1198,7 +1211,7 @@ function renderReorderPrompts(v) {
     if (hasSub && sectionKey.indexOf("sub_") === 0) {
       var sgid = sectionKey === "sub_none" ? null : sectionKey.substring(4);
       return groupPrompts.filter(function (p) {
-        var pSgid = p.subGroupId && getSubGroup(v.groupId, p.subGroupId) ? p.subGroupId : null;
+        var pSgid = orderingFolderId(p);
         return sgid === null ? pSgid === null : pSgid === sgid;
       });
     }
@@ -1209,7 +1222,7 @@ function renderReorderPrompts(v) {
       var sgid2 = subPart === "none" ? null : subPart;
       var parentList = getListForSection(parentKey);
       return parentList.filter(function (p) {
-        var pSgid2 = p.subGroupId && getSubGroup(v.groupId, p.subGroupId) ? p.subGroupId : null;
+        var pSgid2 = orderingFolderId(p);
         return sgid2 === null ? pSgid2 === null : pSgid2 === sgid2;
       });
     }
@@ -1367,11 +1380,7 @@ function renderReorderPrompts(v) {
           collapsedSections.delete(_lastViewedParentKey);
         }
         if (hasSub) {
-          var _lastViewedSubKey =
-            _lastViewedPrompt.subGroupId &&
-            getSubGroup(v.groupId, _lastViewedPrompt.subGroupId)
-              ? "sub_" + _lastViewedPrompt.subGroupId
-              : "sub_none";
+          var _lastViewedSubKey = "sub_" + (orderingFolderId(_lastViewedPrompt) || "none");
           var _lastViewedSectionKey = _lastViewedParentKey
             ? _lastViewedParentKey + "::" + _lastViewedSubKey
             : _lastViewedSubKey;
@@ -1568,7 +1577,7 @@ function renderReorderPrompts(v) {
           return;
         }
         fromItems.forEach(function (p) {
-          p.character = targetCharKey || "";
+          setStageCharacter(p, targetCharKey);
         });
         fromItems.forEach(function (p) {
           var idx = groupPrompts.indexOf(p);
@@ -1707,16 +1716,17 @@ function renderReorderPrompts(v) {
     e.stopPropagation();
     var dir = $(this).data("sub-dir");
     var si = parseInt($(this).data("sub-idx"));
-    var gg = getGroup(v.groupId);
-    if (!gg || !Array.isArray(gg.subGroups) || isNaN(si)) return;
     var swapIdx = dir === "up" ? si - 1 : si + 1;
-    if (swapIdx < 0 || swapIdx >= gg.subGroups.length) return;
-    var tmp = gg.subGroups[si];
-    gg.subGroups[si] = gg.subGroups[swapIdx];
-    gg.subGroups[swapIdx] = tmp;
+    reorderFolder(si, swapIdx);
+  });
+  function reorderFolder(from, to) {
+    const folders = v.charKey ? getCharFolders(v.charKey) : getSubGroups(g);
+    if (!folders[from] || !folders[to] || from === to) return;
+    if (v.charKey) moveCharFolder(v.charKey, folders[from].id, to - from);
+    else folders.splice(to, 0, folders.splice(from, 1)[0]);
     saveData();
     refreshPrompts();
-  });
+  }
   $p.find("#ms-body").on("click.ms", "[data-char-dir]", function (e) {
     e.stopPropagation();
     var dir = $(this).data("char-dir");
@@ -1775,13 +1785,8 @@ function renderReorderPrompts(v) {
         if (!targetHdr2) return;
         var targetIdx = parseInt(targetHdr2.getAttribute("data-sub-idx"));
         if (isNaN(targetIdx) || targetIdx === fromIdx) return;
-        var gg = getGroup(v.groupId);
-        if (!gg || !Array.isArray(gg.subGroups)) return;
-        var moved = gg.subGroups.splice(fromIdx, 1)[0];
         var insertIdx = fromIdx < targetIdx ? targetIdx - 1 : targetIdx;
-        gg.subGroups.splice(insertIdx, 0, moved);
-        saveData();
-        refreshPrompts();
+        reorderFolder(fromIdx, insertIdx);
       }
       gripEl.addEventListener("pointermove", onMove2);
       gripEl.addEventListener("pointerup", onEnd2);
@@ -1923,19 +1928,13 @@ function renderReorderPrompts(v) {
       });
       var swapCi = dir === "up" ? ci - 1 : ci + 1;
       if (swapCi < 0 || swapCi >= seriesItems.length) return;
-      var idxA = data.prompts.indexOf(seriesItems[ci]);
-      var idxB = data.prompts.indexOf(seriesItems[swapCi]);
-      if (idxA >= 0 && idxB >= 0) {
-        var tmp = data.prompts[idxA];
-        data.prompts[idxA] = data.prompts[idxB];
-        data.prompts[idxB] = tmp;
-      }
       var gpA = groupPrompts.indexOf(seriesItems[ci]);
       var gpB = groupPrompts.indexOf(seriesItems[swapCi]);
       if (gpA >= 0 && gpB >= 0) {
         var tmp2 = groupPrompts[gpA];
         groupPrompts[gpA] = groupPrompts[gpB];
         groupPrompts[gpB] = tmp2;
+        syncGroupPrompts();
       }
       saveData();
       refreshPrompts();

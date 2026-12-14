@@ -48,7 +48,9 @@ function renderHistoryList() {
             ';"><i class="fa-solid fa-folder" style="font-size:9px;margin-right:2px;"></i>' +
             esc(g.name) +
             "</span>"
-          : '<span style="opacity:0.5;">未分组</span>';
+          : isStageCharacterOnly(p)
+            ? '<span style="color:#b48cc8;">' + esc(getCharDisplayName(p.character)) + ' · 角色专属</span>'
+            : '<span style="opacity:0.5;">未分组</span>';
         var lastSaved =
           p.history.length > 0
             ? formatDate(p.history[p.history.length - 1].savedAt)
@@ -1000,6 +1002,14 @@ function renderRandomPool() {
         hasContent = true;
       }
     });
+    const dedicated = data.prompts.filter(isStageCharacterOnly);
+    if (dedicated.length) {
+      const section = buildGroupBlock("_character_only", "角色专属（无普通分组）", "#b48cc8", dedicated);
+      if (section) {
+        html += section;
+        hasContent = true;
+      }
+    }
     var ungrouped = getUngroupedPrompts();
     if (ungrouped.length > 0) {
       var block = buildGroupBlock("_ungrouped", "未分组", "#888", ungrouped);
@@ -1131,7 +1141,7 @@ function renderRandomPool() {
       var visibleSeriesKeys = new Set();
       var visibleSubKeys = new Set();
       visiblePrompts.forEach(function (p) {
-        var gid = p.groupId && getGroup(p.groupId) ? p.groupId : "_ungrouped";
+        var gid = p.groupId && getGroup(p.groupId) ? p.groupId : isStageCharacterOnly(p) ? "_character_only" : "_ungrouped";
         visibleGroupIds.add(gid);
         var sn = (p.series || "").trim();
         if (sn) visibleSeriesKeys.add(gid + "||" + sn);
@@ -1559,6 +1569,14 @@ function renderPinnedPool() {
         any = true;
       }
     });
+    const dedicated = data.prompts.filter(isStageCharacterOnly);
+    if (dedicated.length) {
+      const section = buildGroupBlock("_character_only", "角色专属（无普通分组）", "#b48cc8", dedicated);
+      if (section) {
+        html += section;
+        any = true;
+      }
+    }
     var un = getUngroupedPrompts();
     if (un.length > 0) {
       var b2 = buildGroupBlock("_ungrouped", "未分组", "#888", un);
@@ -1740,7 +1758,13 @@ function renderLostChars() {
     return;
   }
 
-  var lostMap = {};
+  var lostMap = Object.create(null);
+  if (Array.isArray(data.settings.charFolders)) {
+    for (const folder of data.settings.charFolders) {
+      const key = folder?.character;
+      if (key && !validKeys.has(key)) lostMap[key] = { prompts: [], asMember: [], asIcon: [] };
+    }
+  }
   data.prompts.forEach(function (p) {
     if (p.character && !validKeys.has(p.character)) {
       if (!lostMap[p.character])
@@ -1793,9 +1817,23 @@ function renderLostChars() {
 
   function rebindToTarget(lostKey, targetKey) {
     var info = lostMap[lostKey];
-    if (!info) return;
+    if (!info || !targetKey || lostKey === targetKey) return;
+    const folderMap = new Map();
+    for (const folder of getCharFolders(lostKey)) {
+      const match = getCharFolders(targetKey).find((item) => item.name === folder.name);
+      if (match) {
+        folderMap.set(folder.id, match.id);
+      } else {
+        const oldId = folder.id;
+        if (getCharFolder(targetKey, oldId)) folder.id = uid();
+        folder.character = targetKey;
+        folderMap.set(oldId, folder.id);
+      }
+    }
+    if (folderMap.size) data.settings.charFolders = data.settings.charFolders.filter((folder) => folder?.character !== lostKey);
     info.prompts.forEach(function (p) {
       p.character = targetKey;
+      p.charFolderId = folderMap.get(p.charFolderId) || null;
     });
     data.prompts.forEach((p) => moveStageCharacterUsage(p, lostKey, targetKey));
     data.groups.forEach(function (g) {
@@ -1872,8 +1910,11 @@ function renderLostChars() {
     var info = lostMap[lostKey];
     if (!info) return;
     info.prompts.forEach(function (p) {
-      p.character = "";
+      setStageCharacter(p, "");
     });
+    if (Array.isArray(data.settings.charFolders)) {
+      data.settings.charFolders = data.settings.charFolders.filter((folder) => folder?.character !== lostKey);
+    }
     data.groups.forEach(function (g) {
       if (Array.isArray(g.charKeys)) {
         var i = g.charKeys.indexOf(lostKey);
@@ -1926,6 +1967,7 @@ function renderLostChars() {
       var dispName = getDispName(lostKey);
       var fileName = getFileBaseName(lostKey);
       var promptCnt = info.prompts.length;
+      const folderCnt = getCharFolders(lostKey).length;
       var samples = "";
       if (promptCnt > 0) {
         samples += '<div class="ms-lost-samples">';
@@ -1997,6 +2039,7 @@ function renderLostChars() {
             promptCnt +
             " 条剧场"
           : '<span style="opacity:0.5;">无关联剧场</span>') +
+        (folderCnt ? " · " + folderCnt + " 个角色文件夹" : "") +
         "</div>" +
         samples +
         groupBadges +
@@ -2172,6 +2215,7 @@ function renderLostChars() {
       var msgs = [];
       if (info.prompts.length > 0)
         msgs.push("· " + info.prompts.length + " 条剧场会清空角色绑定");
+      if (getCharFolders(lostKey).length) msgs.push("· 该角色的专属文件夹会移除");
       if (info.asMember.length > 0)
         msgs.push("· 从 " + info.asMember.length + " 个分组成员中移除");
       if (info.asIcon.length > 0)
@@ -2460,7 +2504,9 @@ function renderLostChars() {
     function () {
       var totalPrompts = 0;
       var totalGroups = 0;
+      let totalFolders = 0;
       Object.keys(lostMap).forEach(function (k) {
+        totalFolders += getCharFolders(k).length;
         totalPrompts += lostMap[k].prompts.length;
         totalGroups += lostMap[k].asMember.length + lostMap[k].asIcon.length;
       });
@@ -2471,6 +2517,7 @@ function renderLostChars() {
           "· " +
           totalPrompts +
           " 条剧场会清空角色绑定\n" +
+          (totalFolders ? "· 移除 " + totalFolders + " 个角色文件夹\n" : "") +
           "· 涉及 " +
           totalGroups +
           " 个分组的成员/图标关联\n\n" +
@@ -2583,7 +2630,7 @@ function renderSubscriptions() {
 
 function renderSubscriptionAdd() {
   var $p = setupPage("添加订阅");
-  var groupOpts = '<option value="">不指定 (未分组)</option>';
+  var groupOpts = '<option value="">不指定普通分组</option>';
   data.groups.forEach(function (g) {
     groupOpts += '<option value="' + g.id + '">' + esc(g.name) + "</option>";
   });
@@ -2770,7 +2817,7 @@ function renderSubscriptionDetail(v) {
         "</span></div>";
     });
   }
-  var groupOpts = '<option value="">不指定 (未分组)</option>';
+  var groupOpts = '<option value="">不指定普通分组</option>';
   data.groups.forEach(function (g) {
     groupOpts +=
       '<option value="' +

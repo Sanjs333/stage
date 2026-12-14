@@ -260,6 +260,14 @@ function bindStageEvents() {
             }
 
             var changed = false;
+            getCharFolders(old_avatar).forEach((folder) => {
+              folder.character = new_avatar;
+              changed = true;
+            });
+            for (const view of typeof viewStack === "undefined" ? [] : viewStack) {
+              if (view.charKey === old_avatar) view.charKey = new_avatar;
+              if (view.defaultCharacter === old_avatar) view.defaultCharacter = new_avatar;
+            }
 
             data.prompts.forEach(function (p) {
               if (p.character === old_avatar) {
