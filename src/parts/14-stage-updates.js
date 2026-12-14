@@ -167,6 +167,7 @@ function stageUpdatePopup() {
     const confirm = opts.buttons.length > 1;
     const result = await api.callGenericPopup("<h3>" + esc(opts.title) + "</h3>" + opts.body,
       confirm ? api.POPUP_TYPE.CONFIRM : api.POPUP_TYPE.TEXT, "", {
+        ...opts.nativeOptions,
         okButton: opts.buttons.at(-1).text, cancelButton: confirm ? "取消" : false,
         defaultResult: confirm ? api.POPUP_RESULT.NEGATIVE : api.POPUP_RESULT.AFFIRMATIVE,
       });
@@ -199,9 +200,20 @@ function showStageChangelog(popup = showModal, automatic = false) {
   return popup({
     title: automatic ? "小剧场已更新到 v" + SCRIPT_VERSION : "小剧场 v" + SCRIPT_VERSION + " 更新日志",
     iconType: automatic ? "success" : "info",
-    modalStyle: "min-width:400px;max-width:94vw;width:600px;max-height:80vh;",
-    body: '<div class="ms-preview-content" style="padding:0;">' + renderMd(STAGE_RELEASE.notice) + "</div>",
-    buttons: [{ text: automatic ? "知道了" : "关闭", cls: "primary", primary: true, value: true }],
+    nativeOptions: {
+      leftAlign: true,
+      allowVerticalScrolling: true,
+      onOpen({ okButton }) {
+        if (!okButton?.style) return;
+        Object.assign(okButton.style, {
+          boxSizing: "border-box", flex: "none", width: "auto", minWidth: "0",
+          height: "auto", minHeight: "0", padding: "4px 12px", fontSize: "13px", lineHeight: "18px",
+        });
+      },
+    },
+    modalStyle: "min-width:0;max-width:94vw;width:600px;max-height:80vh;text-align:left;",
+    body: '<div class="ms-preview-content ms-changelog" style="padding:0;text-align:left;">' + renderMd(STAGE_RELEASE.notice) + "</div>",
+    buttons: [{ text: automatic ? "知道了" : "关闭", cls: "primary ms-changelog-btn", primary: true, value: true }],
   });
 }
 
