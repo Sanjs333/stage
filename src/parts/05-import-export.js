@@ -47,6 +47,7 @@ function buildExportPayload(
     cp.lastUsedAt = null;
     cp.usageCount = 0;
     delete cp._lastSubFingerprint;
+    delete cp._lastSubMeta;
     return cp;
   });
   var exportCharGroups = [];

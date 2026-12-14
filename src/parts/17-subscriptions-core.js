@@ -6,6 +6,7 @@
             id: p.sourceId || p.id,
             title: p.title || "",
             content: p.content || "",
+            description: p.description || undefined,
             author: p.author || "",
             series: p.series || "",
             tags: (p.tags || []).slice().sort(),
@@ -153,11 +154,31 @@
     return fastDualHash(stableContent);
   }
 
+  // Compare final local values, after group IDs and prefix assignments have been mapped.
+  function subscriptionGroupState(g) {
+    return JSON.stringify([
+      g.color || "", g.note || "", g.defaultAuthor || "", g.stagePrefix || "", g.multiStagePrefix || "",
+      g.charKeys || [], g.charDisplayOrder || [], !!g.subGroupEnabled, g.subGroups || [],
+      !!g.multiPrefixEnabled, g.prefixTemplates || [], Object.entries(g.prefixAssignments || {}).sort(),
+    ]);
+  }
+
+  function applySubscriptionPrompt(existing, changes, fp) {
+    if (changes.character) setStageCharacter(existing, changes.character);
+    Object.assign(existing, changes);
+    existing.fingerprint = contentFingerprint(existing);
+    existing._lastSubFingerprint = fp;
+    existing.updatedAt = Date.now();
+    _invalidateLc(existing);
+  }
+
   function mergeSubscriptionData(sub, imported) {
     var ig = imported.groups || [];
     var ip = imported.prompts || [];
     var itags = imported.tags || [];
     var conflicts = [];
+    const oldGroups = new Map(data.groups.map(g => [g, subscriptionGroupState(g)]));
+    const oldTags = new Map((data.settings.definedTags || []).map(t => [t, t.color || ""]));
     var _subNameMap = _buildLocalNameIndex();
     // A card can have a different filename on the reader's device. Use the
     // same unambiguous match for the prompt, IP membership and birthday data.
@@ -186,7 +207,7 @@
       console.warn("[小剧场] 订阅智能匹配角色失败", e);
     }
 
-    var sourceIdIndex = {};
+    var sourceIdIndex = Object.create(null);
     data.prompts.forEach(function (p) {
       if (p.sourceId) sourceIdIndex[p.sourceId] = p;
     });
@@ -267,72 +288,62 @@
     ip.forEach(function (p) {
       var importSourceId = p.sourceId || p.id;
       var fp = contentFingerprint(p);
-      var existingBySource = sourceIdIndex[importSourceId];
-      if (existingBySource) {
-        var existingFp =
-          existingBySource.fingerprint || contentFingerprint(existingBySource);
-        if (fp === existingFp) {
-          if (sub.updateExisting !== false && !existingBySource.character && p.character && isLocalCharKey(p.character)) {
-            setStageCharacter(existingBySource, p.character);
-            updated++;
-            return;
-          }
-          skipped++;
-          return;
+      const existing = sourceIdIndex[importSourceId];
+      const mappedGroup = sub.importGroups && gidMap[p.groupId];
+      const mappedFolder = subSgidMap[_subSgKey(p.groupId, p.subGroupId)] || null;
+      const tags = sub.importTags && Array.isArray(p.tags)
+        ? [...new Set(p.tags.map(tid => tagIdMap[tid] || tid))] : null;
+      const meta = {};
+      for (const key of ["author", "series", "description"]) {
+        if (typeof p[key] === "string") meta[key] = p[key];
+      }
+      if (mappedGroup) {
+        meta.groupId = mappedGroup;
+        meta.subGroupId = mappedFolder;
+      }
+      if (tags) meta.tags = tags;
+      // Remember the source values separately so an unrelated release won't undo local edits.
+      const baseline = {};
+      for (const [key, value] of Object.entries(meta)) {
+        baseline[key] = key === "tags" ? JSON.stringify(value.slice().sort())
+          : key === "description" ? fastDualHash(value) : value;
+      }
+      if (existing) {
+        const changes = {};
+        const previous = existing._lastSubMeta || {};
+        let metadataConflict = false;
+        for (const [key, value] of Object.entries(meta)) {
+          if (previous[key] === baseline[key] && !(key === "subGroupId" && changes.groupId)) continue;
+          const current = key === "tags" ? JSON.stringify((existing.tags || []).slice().sort())
+            : key === "description" ? fastDualHash(existing[key] || "") : existing[key];
+          if ((current || "") === (baseline[key] || "")) continue;
+          changes[key] = value;
+          // Older subscriptions have no metadata baseline. Ask before replacing a local value.
+          const hasValue = key === "tags" ? existing.tags?.length : existing[key];
+          if (previous[key] === undefined ? hasValue : current !== previous[key]) metadataConflict = true;
+        }
+        if (!existing.character && p.character && isLocalCharKey(p.character)) changes.character = p.character;
+        const existingFp = existing.fingerprint || contentFingerprint(existing);
+        const last = existing._lastSubFingerprint;
+        const textChanged = fp !== existingFp && fp !== last;
+        if (textChanged) {
+          if (p.title) changes.title = p.title;
+          if (p.content !== undefined) changes.content = p.content;
         }
         if (sub.updateExisting === false) {
-          skipped++;
+          if (Object.keys(changes).length) skipped++;
           return;
         }
-        var lastSubFp = existingBySource._lastSubFingerprint;
-        var localModified = lastSubFp && lastSubFp !== existingFp;
-        if (localModified) {
-          if (!Array.isArray(conflicts)) conflicts = [];
-          conflicts.push({
-            existing: existingBySource,
-            incoming: p,
-            gidMap: gidMap,
-            tagIdMap: tagIdMap,
-            subId: sub.id,
-            newFingerprint: fp,
-          });
-          skipped++;
+        if (metadataConflict || (textChanged && last && last !== existingFp)) {
+          conflicts.push({ existing, incoming: p, changes, newFingerprint: fp, baseline,
+            groupId: mappedGroup || existing.groupId, subGroupId: mappedGroup ? mappedFolder : existing.subGroupId,
+            tags: tags || [] });
           return;
         }
-        existingBySource.title = p.title || existingBySource.title;
-        existingBySource.content =
-          p.content !== undefined ? p.content : existingBySource.content;
-        existingBySource.author = p.author || existingBySource.author;
-        existingBySource.series =
-          p.series !== undefined ? p.series : existingBySource.series;
-        if (
-          !existingBySource.character &&
-          p.character &&
-          isLocalCharKey(p.character)
-        ) {
-          setStageCharacter(existingBySource, p.character);
-        }
-        existingBySource.fingerprint = fp;
-        existingBySource._lastSubFingerprint = fp;
-        existingBySource.updatedAt = Date.now();
-        if (sub.importGroups && p.groupId) {
-          existingBySource.groupId = gidMap[p.groupId] || p.groupId;
-          var _impGSg = (ig || []).find(function (x) {
-            return x && x.id === p.groupId;
-          });
-          if (
-            _impGSg &&
-            Array.isArray(_impGSg.subGroups) &&
-            _impGSg.subGroups.length > 0
-          ) {
-            var _mappedSg = subSgidMap[_subSgKey(p.groupId, p.subGroupId)];
-            if (_mappedSg) existingBySource.subGroupId = _mappedSg;
-          }
-        }
-        if (sub.importTags && p.tags)
-          existingBySource.tags = p.tags.map(function (tid) {
-            return tagIdMap[tid] || tid;
-          });
+        existing._lastSubMeta = baseline;
+        if (fp === existingFp) existing._lastSubFingerprint = fp;
+        if (!Object.keys(changes).length) return;
+        applySubscriptionPrompt(existing, changes, fp);
         updated++;
         return;
       }
@@ -349,6 +360,7 @@
         pinned: false,
         fingerprint: fp,
         _lastSubFingerprint: fp,
+        _lastSubMeta: baseline,
         usageCount: 0,
         lastUsedAt: null,
         history: [],
@@ -363,12 +375,7 @@
       np.subGroupId = sub.importGroups
         ? subSgidMap[_subSgKey(p.groupId, p.subGroupId)] || null
         : null;
-      np.tags = sub.importTags
-        ? (p.tags || []).map(function (tid) {
-            return tagIdMap[tid] || tid;
-          })
-        : [];
-      if (!Array.isArray(np.tags)) np.tags = [];
+      np.tags = tags || [];
       data.prompts.push(np);
       existFingerprints.add(fp);
       added++;
@@ -555,6 +562,7 @@
         if (found) _expIdToLocal[p.id] = found.id;
       });
       function _remapAssign(localGroup, srcAssign) {
+        if (sub.updateExisting === false && oldGroups.has(localGroup)) return;
         if (!localGroup || !srcAssign || typeof srcAssign !== "object") return;
         if (!localGroup.prefixAssignments) localGroup.prefixAssignments = {};
         Object.keys(srcAssign).forEach(function (oldPid) {
@@ -568,14 +576,14 @@
           if (newPid) localGroup.prefixAssignments[newPid] = srcAssign[oldPid];
         });
       }
-      (ig || []).forEach(function (impG) {
+      if (sub.importGroups) ig.forEach(function (impG) {
         if (!impG || !impG.prefixAssignments) return;
         var localG = data.groups.find(function (g) {
           return g.name === impG.name;
         });
         _remapAssign(localG, impG.prefixAssignments);
       });
-      (Array.isArray(imported.charGroups) ? imported.charGroups : []).forEach(
+      if (sub.importCharGroups !== false && Array.isArray(imported.charGroups)) imported.charGroups.forEach(
         function (icg) {
           if (!icg || !icg.prefixAssignments) return;
           var localG = data.groups.find(function (g) {
@@ -588,8 +596,9 @@
     dedupePromptTags();
     cleanOrphanSubGroupIds();
     _invalidateCharGroupCache();
-    saveData();
     return {
+      groupsUpdated: data.groups.filter(g => oldGroups.get(g) !== subscriptionGroupState(g)).length,
+      tagsUpdated: (data.settings.definedTags || []).filter(t => oldTags.get(t) !== (t.color || "")).length,
       added: added,
       updated: updated,
       skipped: skipped,
@@ -598,6 +607,63 @@
       birthdayDateConflicts: birthdayDateConflicts,
       birthdayMessageConflicts: birthdayMessageConflicts,
     };
+  }
+
+  const subscriptionCountKeys = ["added", "updated", "groupsUpdated", "tagsUpdated", "birthdayUpdated"];
+
+  function subscriptionChangeCount(counts) {
+    return subscriptionCountKeys.reduce((sum, key) => sum + (Number(counts[key]) || 0), 0);
+  }
+
+  function subscriptionSummary(counts) {
+    const parts = [];
+    if (counts.added > 0) parts.push("新增 " + Number(counts.added) + " 篇");
+    if (counts.updated > 0) parts.push("更新 " + Number(counts.updated) + " 篇");
+    if (counts.groupsUpdated > 0) parts.push("分组 " + Number(counts.groupsUpdated) + " 个");
+    if (counts.tagsUpdated > 0) parts.push("标签 " + Number(counts.tagsUpdated) + " 个");
+    if (counts.birthdayUpdated > 0) parts.push("生日数据 " + Number(counts.birthdayUpdated) + " 项");
+    if (counts.skipped > 0) parts.push("跳过 " + Number(counts.skipped) + " 篇");
+    const conflicts = (counts.conflicts?.length || 0) + (counts.birthdayDateConflicts?.length || 0) +
+      (counts.birthdayMessageConflicts?.length || 0);
+    if (conflicts) parts.push("待处理冲突 " + conflicts + " 项");
+    return parts;
+  }
+
+  function syncSubscription(sub, imported, hash, initial = false) {
+    // Compute the hash before matching character keys to this device.
+    const result = mergeSubscriptionData(sub, imported);
+    sub.lastHash = hash;
+    sub.lastChecked = Date.now();
+    if (!Array.isArray(sub.updateLog)) sub.updateLog = [];
+    const log = { skipped: result.skipped };
+    for (const key of subscriptionCountKeys) log[key] = result[key];
+    // Both conflict dialogs can finish after other subscriptions have been checked.
+    // Keep a reference to this check's own row, creating it only on the first change.
+    function record(count) {
+      if (!count) return;
+      if (log.time === undefined) {
+        log.time = Date.now();
+        sub.updateLog.push(log);
+        if (sub.updateLog.length > 20) sub.updateLog.splice(0, sub.updateLog.length - 20);
+      }
+      if (!initial) data.settings.subUpdatesPending = (data.settings.subUpdatesPending || 0) + count;
+    }
+    record(subscriptionChangeCount(log));
+    function applied(key) {
+      log[key]++;
+      record(1);
+    }
+    for (const conflict of [...result.conflicts, ...result.birthdayDateConflicts, ...result.birthdayMessageConflicts]) {
+      conflict.onApplied = applied;
+    }
+    return result;
+  }
+
+  function showSubscriptionConflicts(result) {
+    if (result.conflicts.length) showSubConflictDialog(result.conflicts);
+    if (result.birthdayDateConflicts.length || result.birthdayMessageConflicts.length) {
+      showBirthdayConflictDialog(result.birthdayDateConflicts, result.birthdayMessageConflicts);
+    }
   }
 
   async function checkSubscription(subId, quiet) {
@@ -636,52 +702,11 @@
         if (!quiet) toast("info", sub.name + ": 没有新更新");
         return { added: 0, updated: 0, skipped: 0 };
       }
-      var result = mergeSubscriptionData(sub, imported);
-      sub.lastChecked = Date.now();
-      sub.lastHash = newHash;
-      if (!Array.isArray(sub.updateLog)) sub.updateLog = [];
-      sub.updateLog.push({
-        time: Date.now(),
-        added: result.added,
-        updated: result.updated,
-        skipped: result.skipped,
-        birthdayUpdated: result.birthdayUpdated,
-      });
-      if (sub.updateLog.length > 20) sub.updateLog.shift();
-      if (result.added > 0 || result.updated > 0 || result.birthdayUpdated > 0) {
-        data.settings.subUpdatesPending =
-          (data.settings.subUpdatesPending || 0) +
-          result.added +
-          result.updated + result.birthdayUpdated;
-      }
+      const result = syncSubscription(sub, imported, newHash);
       saveData();
       if (!quiet) {
-        var parts = [];
-        if (result.added > 0) parts.push("新增 " + result.added + " 条");
-        if (result.updated > 0) parts.push("更新 " + result.updated + " 条");
-        if (result.skipped > 0) parts.push("跳过 " + result.skipped + " 条");
-        if (result.birthdayUpdated > 0)
-          parts.push("生日数据 " + result.birthdayUpdated + " 项");
-        if (result.conflicts && result.conflicts.length > 0)
-          parts.push("冲突 " + result.conflicts.length + " 条");
-        toast(
-          "success",
-          sub.name + ": " + (parts.length > 0 ? parts.join("，") : "无变化"),
-        );
-      }
-      if (result.conflicts && result.conflicts.length > 0) {
-        showSubConflictDialog(result.conflicts);
-      }
-      if (
-        (result.birthdayDateConflicts &&
-          result.birthdayDateConflicts.length > 0) ||
-        (result.birthdayMessageConflicts &&
-          result.birthdayMessageConflicts.length > 0)
-      ) {
-        showBirthdayConflictDialog(
-          result.birthdayDateConflicts || [],
-          result.birthdayMessageConflicts || [],
-        );
+        toast("success", sub.name + "：" + (subscriptionSummary(result).join("，") || "无变化"));
+        showSubscriptionConflicts(result);
       }
       return result;
     } catch (e) {
@@ -698,40 +723,28 @@
     }
     if (!silent)
       toast("info", "正在检查" + data.subscriptions.length + " 个订阅...");
-    var totalAdded = 0,
-      totalUpdated = 0,
-      totalSkipped = 0,
-      totalBirthdayUpdated = 0,
-      errors = 0;
-    var allConflicts = [];
-    for (var i = 0; i < data.subscriptions.length; i++) {
-      var result = await checkSubscription(data.subscriptions[i].id, true);
-      if (result) {
-        totalAdded += result.added;
-        totalUpdated += result.updated;
-        totalSkipped += result.skipped;
-        totalBirthdayUpdated += result.birthdayUpdated || 0;
-        if (result.conflicts && result.conflicts.length > 0) {
-          allConflicts = allConflicts.concat(result.conflicts);
-        }
-      } else errors++;
+    const total = { conflicts: [], birthdayDateConflicts: [], birthdayMessageConflicts: [] };
+    const keys = [...subscriptionCountKeys, "skipped"];
+    for (const key of keys) total[key] = 0;
+    let errors = 0;
+    for (const sub of data.subscriptions) {
+      const result = await checkSubscription(sub.id, true);
+      if (!result) {
+        errors++;
+        continue;
+      }
+      for (const key of keys) total[key] += result[key] || 0;
+      for (const key of ["conflicts", "birthdayDateConflicts", "birthdayMessageConflicts"]) {
+        if (result[key]) total[key].push(...result[key]);
+      }
     }
-    var parts = [];
-    if (totalAdded > 0) parts.push("新增 " + totalAdded + " 条");
-    if (totalUpdated > 0) parts.push("更新 " + totalUpdated + " 条");
-    if (totalBirthdayUpdated > 0)
-      parts.push("生日数据 " + totalBirthdayUpdated + " 项");
-    if (errors > 0) parts.push(errors + " 个失败");
-    if (parts.length === 0) parts.push("全部已是最新");
-    if (!silent || totalAdded > 0 || totalUpdated > 0 || totalBirthdayUpdated > 0 || errors > 0) {
-      toast(
-        errors > 0 ? "warning" : "success",
-        (silent ? "订阅自动检查: " : "检查完毕: ") + parts.join("，"),
-      );
+    const parts = subscriptionSummary(total);
+    if (errors) parts.push(errors + " 个失败");
+    if (!silent || subscriptionChangeCount(total) || errors) {
+      toast(errors ? "warning" : "success",
+        (silent ? "订阅自动检查：" : "检查完毕：") + (parts.join("，") || "全部已是最新"));
     }
-    if (allConflicts.length > 0) {
-      showSubConflictDialog(allConflicts);
-    }
+    showSubscriptionConflicts(total);
     if (currentView().name === "subscriptions") renderView();
   }
 
@@ -742,7 +755,7 @@
       '<i class="fa-solid fa-triangle-exclamation" style="color:#f0a040;margin-right:4px;"></i>' +
       "检测到 <strong>" +
       conflicts.length +
-      "</strong> 条剧场你修改过本地版本，作者也有更新。请逐条选择处理方式：</div>";
+      "</strong> 篇剧场的本地版本与订阅版本有差异，请逐条选择处理方式。</div>";
     html +=
       '<div style="display:flex;gap:6px;margin-bottom:10px;">' +
       '<button class="ms-tbtn" id="ms-cf-all-keep" style="font-size:11px;padding:4px 10px;flex:1;">全部保留我的</button>' +
@@ -751,8 +764,24 @@
       "</div>";
     html += '<div style="max-height:50vh;overflow-y:auto;">';
     conflicts.forEach(function (c, i) {
-      var localPreview = esc(truncate(c.existing.content || "", 80));
-      var remotePreview = esc(truncate(c.incoming.content || "", 80));
+      function preview(prompt) {
+        const lines = [];
+        if (c.changes.title !== undefined) lines.push(esc(prompt.title || ""));
+        if (c.changes.content !== undefined) lines.push(esc(truncate(prompt.content || "", 80)));
+        const names = { author: "作者", series: "系列", description: "简介", groupId: "分组", subGroupId: "文件夹", tags: "标签" };
+        const group = data.groups.find(g => g.id === prompt.groupId);
+        for (const key of Object.keys(names)) {
+          if (!(key in c.changes)) continue;
+          let value = prompt[key];
+          if (key === "groupId") value = group?.name;
+          if (key === "subGroupId") value = group?.subGroups?.find(s => s.id === value)?.name;
+          if (key === "tags") value = (value || []).map(id => data.settings.definedTags.find(t => t.id === id)?.name || id).join("、");
+          lines.push(names[key] + " · " + esc(truncate(value || "无", 80)));
+        }
+        return lines.join("<br>");
+      }
+      var localPreview = preview(c.existing);
+      var remotePreview = preview({ ...c.existing, ...c.changes });
       html +=
         '<div style="padding:10px 12px;margin-bottom:8px;border:1px solid var(--SmartThemeBorderColor,#444);border-radius:6px;background:rgba(255,255,255,0.02);">' +
         '<div style="font-weight:600;font-size:13px;margin-bottom:6px;color:var(--SmartThemeBodyColor,#ddd);">' +
@@ -934,6 +963,7 @@
                 if (data.settings.ownBirthdays) {
                   delete data.settings.ownBirthdays[c.charKey];
                 }
+                c.onApplied?.("birthdayUpdated");
                 changed++;
               }
             });
@@ -953,12 +983,14 @@
                   isOwn: false,
                 });
                 data.settings.charBirthdayMessages[c.charKey] = bdMsg;
+                c.onApplied?.("birthdayUpdated");
                 changed++;
               }
             });
             if (changed > 0) {
               saveData();
               toast("success", "已应用 " + changed + " 项变更");
+              if (panelVisible && ["subscriptions", "subscription-detail"].includes(currentView().name)) renderView();
             } else {
               toast("info", "全部保留了你自己的版本");
             }
@@ -986,27 +1018,13 @@
       var existing = c.existing;
       var incoming = c.incoming;
       var fp = c.newFingerprint;
+      existing._lastSubMeta = c.baseline;
       if (r.action === "keep") {
         existing._lastSubFingerprint = fp;
         keepCnt++;
       } else if (r.action === "apply") {
-        existing.title = incoming.title || existing.title;
-        existing.content =
-          incoming.content !== undefined ? incoming.content : existing.content;
-        existing.author = incoming.author || existing.author;
-        existing.series =
-          incoming.series !== undefined ? incoming.series : existing.series;
-        existing.fingerprint = fp;
-        existing._lastSubFingerprint = fp;
-        existing.updatedAt = Date.now();
-        if (incoming.groupId && c.gidMap[incoming.groupId]) {
-          existing.groupId = c.gidMap[incoming.groupId];
-        }
-        if (incoming.tags && Array.isArray(incoming.tags)) {
-          existing.tags = incoming.tags.map(function (tid) {
-            return c.tagIdMap[tid] || tid;
-          });
-        }
+        applySubscriptionPrompt(existing, c.changes, fp);
+        c.onApplied("updated");
         applyCnt++;
       } else if (r.action === "copy") {
         var newPrompt = Object.assign({}, incoming, {
@@ -1023,20 +1041,13 @@
           usageByCharacter: {},
           title: (incoming.title || existing.title) + " (作者新版)",
         });
-        if (incoming.groupId && c.gidMap[incoming.groupId]) {
-          newPrompt.groupId = c.gidMap[incoming.groupId];
-        } else {
-          newPrompt.groupId = existing.groupId;
-        }
-        if (incoming.tags && Array.isArray(incoming.tags)) {
-          newPrompt.tags = incoming.tags.map(function (tid) {
-            return c.tagIdMap[tid] || tid;
-          });
-        } else {
-          newPrompt.tags = [];
-        }
+        newPrompt.groupId = c.groupId;
+        newPrompt.subGroupId = c.subGroupId;
+        newPrompt.tags = c.tags;
+        newPrompt.fingerprint = contentFingerprint(newPrompt);
         existing._lastSubFingerprint = fp;
         data.prompts.push(newPrompt);
+        c.onApplied("added");
         copyCnt++;
       }
     });

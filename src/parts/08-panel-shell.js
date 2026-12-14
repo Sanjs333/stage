@@ -2338,7 +2338,7 @@ function showBatchAuthorDialog() {
   });
 }
 
-function buildCharPickerListHTML(kw, allKeys, currentKey, ipGroupInfo) {
+function buildCharPickerListHTML(kw, allKeys, currentKey, ipGroupInfo, activeKey) {
   var lkw = (kw || "").trim().toLowerCase();
   var matched = allKeys.filter(function (k) {
     if (!lkw) return true;
@@ -2352,7 +2352,7 @@ function buildCharPickerListHTML(kw, allKeys, currentKey, ipGroupInfo) {
   var ipName = "";
   if (!lkw && ipGroupInfo && ipGroupInfo.keys && ipGroupInfo.keys.length > 0) {
     ipKeys = ipGroupInfo.keys.filter(function (k) {
-      return allKeys.indexOf(k) >= 0;
+      return k !== activeKey && allKeys.indexOf(k) >= 0;
     });
     ipName = ipGroupInfo.name || "";
   }
@@ -2391,6 +2391,10 @@ function buildCharPickerListHTML(kw, allKeys, currentKey, ipGroupInfo) {
         : "") +
       "</div>" +
       '<div class="ms-modal-list-desc">' +
+      (k === activeKey
+        ? '<span style="color:var(--ms-accent);">' +
+          (isCur ? "已绑定到当前角色" : "绑定到当前角色") + "</span> · "
+        : "") +
       esc(fname) +
       "</div>" +
       "</div></div>"
@@ -2400,6 +2404,10 @@ function buildCharPickerListHTML(kw, allKeys, currentKey, ipGroupInfo) {
   var html =
     '<div class="ms-modal-list ms-page-list" style="--ms-page-list-limit:300px;">';
   var shown = new Set();
+  if (activeKey && matched.includes(activeKey)) {
+    html += renderOneChar(activeKey, false);
+    shown.add(activeKey);
+  }
   if (ipKeys.length > 0) {
     html +=
       '<div style="font-size:10px;color:var(--ms-accent);padding:6px 8px 4px;font-weight:600;display:flex;align-items:center;gap:4px;"><i class="fa-solid fa-layer-group" style="font-size:9px;"></i>本分组成员（' +
@@ -2409,7 +2417,7 @@ function buildCharPickerListHTML(kw, allKeys, currentKey, ipGroupInfo) {
       html += renderOneChar(k, true);
       shown.add(k);
     });
-    html +=
+    if (matched.length > shown.size) html +=
       '<div style="font-size:10px;color:var(--SmartThemeQuoteColor,#666);padding:8px 8px 4px;font-weight:600;border-top:1px solid rgba(255,255,255,0.04);margin-top:4px;display:flex;align-items:center;gap:4px;"><i class="fa-solid fa-list" style="font-size:9px;"></i>全部角色</div>';
   }
   var cnt = 0;
@@ -2430,6 +2438,7 @@ function buildCharPickerListHTML(kw, allKeys, currentKey, ipGroupInfo) {
 function showBindCharacterDropdown($p, pid, onChangeCallback) {
   const pr = getPrompt(pid);
   if (!pr) return;
+  const activeKey = getCurrentCharKeySafe();
   var allKeys = [];
   try {
     if (typeof SillyTavern !== "undefined" && SillyTavern.characters) {
@@ -2480,7 +2489,7 @@ function showBindCharacterDropdown($p, pid, onChangeCallback) {
         curBindHtml +
         '<input type="text" class="ms-modal-search" placeholder="搜索角色名或文件名..." id="ms-bind-char-search">' +
         '<div id="ms-bind-char-list">' +
-        buildCharPickerListHTML("", allKeys, pr.character, ipInfo) +
+        buildCharPickerListHTML("", allKeys, pr.character, ipInfo, activeKey) +
         "</div>"
       );
     },
@@ -2497,6 +2506,7 @@ function showBindCharacterDropdown($p, pid, onChangeCallback) {
               allKeys,
               pr.character,
               ipInfo,
+              activeKey,
             ),
           );
       });

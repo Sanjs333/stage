@@ -234,6 +234,79 @@ function renderGroupEdit(v) {
     return getMergedCharKeys().length > 0;
   }
 
+  function buildCharacterRows() {
+    var allChars = [];
+    try {
+      if (typeof SillyTavern !== "undefined" && SillyTavern.characters) {
+        allChars = SillyTavern.characters
+          .map(function (c) {
+            return c.avatar;
+          })
+          .filter(Boolean);
+      }
+    } catch (e) {}
+    var charMap3 = getAllCharactersWithStages();
+    Object.keys(charMap3).forEach(function (k) {
+      if (allChars.indexOf(k) < 0) allChars.push(k);
+    });
+    var boundFromPrompts = getBoundCharKeysFromPrompts();
+    var lkw = _searchKw.toLowerCase();
+    var filteredChars = allChars.filter(function (k) {
+      if (!lkw) return true;
+      return getCharDisplayName(k).toLowerCase().indexOf(lkw) >= 0;
+    });
+    var rows = "";
+    if (filteredChars.length === 0) {
+      rows +=
+        '<div class="ms-empty" style="padding:16px;"><i class="fa-solid fa-magnifying-glass"></i>没有匹配的角色</div>';
+    } else {
+      filteredChars.forEach(function (k) {
+        var inThis = editCharKeys.indexOf(k) >= 0;
+        var isBoundByPrompt = boundFromPrompts.indexOf(k) >= 0;
+        var otherG = !inThis ? getCharGroupOfChar(k) : null;
+        var otherIsMe = otherG && v.groupId && otherG.id === v.groupId;
+        if (otherIsMe) otherG = null;
+        var disabled = otherG ? " disabled" : "";
+        var noteH = "";
+        if (otherG) {
+          noteH =
+            '<span style="font-size:10px;color:var(--SmartThemeQuoteColor,#888);margin-left:4px;">已在「' +
+            esc(otherG.name) +
+            "」</span>";
+        } else if (isBoundByPrompt && !inThis) {
+          noteH =
+            '<span style="font-size:10px;color:var(--ms-accent);margin-left:4px;">剧场绑定</span>';
+        } else if (isBoundByPrompt && inThis) {
+          noteH =
+            '<span style="font-size:10px;color:var(--ms-accent);opacity:0.7;margin-left:4px;">显式 + 剧场</span>';
+        }
+        var dn = getCharDisplayName(k);
+        var avP = getCharAvatarPathSafe(k);
+        var avM = avP
+          ? '<img src="' +
+            esc(avP) +
+            '" loading="lazy" decoding="async" style="width:20px;height:20px;border-radius:4px;object-fit:cover;flex-shrink:0;" onerror="this.style.display=\'none\';this.onerror=null;">'
+          : '<i class="fa-solid fa-user" style="width:20px;color:#b48cc8;flex-shrink:0;"></i>';
+        rows +=
+          '<label class="ms-check-item" style="' +
+          (otherG ? "opacity:0.5;" : "") +
+          '"><input type="checkbox" class="ms-gedit-char-cb" data-key="' +
+          esc(k) +
+          '"' +
+          (inThis ? " checked" : "") +
+          disabled +
+          ">" +
+          avM +
+          "<span>" +
+          esc(dn) +
+          "</span>" +
+          noteH +
+          "</label>";
+      });
+    }
+    return rows;
+  }
+
   function buildBody() {
     var isCustomColor = !GROUP_COLORS.includes(editColor);
     var ipMode = isIPContext();
@@ -350,87 +423,19 @@ function renderGroupEdit(v) {
 
     var charSectionH = "";
     if (showCharSection) {
-      var allChars = [];
-      try {
-        if (typeof SillyTavern !== "undefined" && SillyTavern.characters) {
-          allChars = SillyTavern.characters
-            .map(function (c) {
-              return c.avatar;
-            })
-            .filter(Boolean);
-        }
-      } catch (e) {}
-      var charMap3 = getAllCharactersWithStages();
-      Object.keys(charMap3).forEach(function (k) {
-        if (allChars.indexOf(k) < 0) allChars.push(k);
-      });
-      var boundFromPrompts = getBoundCharKeysFromPrompts();
-      var lkw = _searchKw.toLowerCase();
-      var filteredChars = allChars.filter(function (k) {
-        if (!lkw) return true;
-        return getCharDisplayName(k).toLowerCase().indexOf(lkw) >= 0;
-      });
       var mergedCount = getMergedCharKeys().length;
 
       charSectionH += '<div class="ms-divider"></div>';
       charSectionH +=
-        '<div class="ms-section-label" style="display:flex;align-items:center;gap:6px;"><span>包含角色 (' +
+        '<div class="ms-section-label" style="flex-wrap:wrap;gap:6px;padding-right:0;"><span>包含角色 (' +
         mergedCount +
         ')</span><span style="font-size:9px;font-weight:normal;opacity:0.6;">勾选显式成员 · 剧场绑定的角色会自动标出</span></div>';
       charSectionH +=
-        '<div style="padding:0 14px 6px;"><input type="text" id="ms-gedit-char-search" class="ms-search" placeholder="搜索角色..." value="' +
+        '<input type="text" id="ms-gedit-char-search" class="ms-search" aria-label="搜索角色" placeholder="搜索角色..." value="' +
         esc(_searchKw) +
-        '"></div>';
-      charSectionH +=
-        '<div id="ms-gedit-charlist-scroll" class="ms-page-list" style="--ms-page-list-limit:260px;padding:0 14px;">';
-      if (filteredChars.length === 0) {
-        charSectionH +=
-          '<div class="ms-empty" style="padding:16px;"><i class="fa-solid fa-magnifying-glass"></i>没有匹配的角色</div>';
-      } else {
-        filteredChars.forEach(function (k) {
-          var inThis = editCharKeys.indexOf(k) >= 0;
-          var isBoundByPrompt = boundFromPrompts.indexOf(k) >= 0;
-          var otherG = !inThis ? getCharGroupOfChar(k) : null;
-          var otherIsMe = otherG && v.groupId && otherG.id === v.groupId;
-          if (otherIsMe) otherG = null;
-          var disabled = otherG ? " disabled" : "";
-          var noteH = "";
-          if (otherG) {
-            noteH =
-              '<span style="font-size:10px;color:var(--SmartThemeQuoteColor,#888);margin-left:4px;">已在「' +
-              esc(otherG.name) +
-              "」</span>";
-          } else if (isBoundByPrompt && !inThis) {
-            noteH =
-              '<span style="font-size:10px;color:var(--ms-accent);margin-left:4px;">剧场绑定</span>';
-          } else if (isBoundByPrompt && inThis) {
-            noteH =
-              '<span style="font-size:10px;color:var(--ms-accent);opacity:0.7;margin-left:4px;">显式 + 剧场</span>';
-          }
-          var dn = getCharDisplayName(k);
-          var avP = getCharAvatarPathSafe(k);
-          var avM = avP
-            ? '<img src="' +
-              esc(avP) +
-              '" loading="lazy" decoding="async" style="width:20px;height:20px;border-radius:4px;object-fit:cover;flex-shrink:0;" onerror="this.style.display=\'none\';this.onerror=null;">'
-            : '<i class="fa-solid fa-user" style="width:20px;color:#b48cc8;flex-shrink:0;"></i>';
-          charSectionH +=
-            '<label class="ms-check-item" style="padding:4px 0;display:flex;align-items:center;gap:8px;' +
-            (otherG ? "opacity:0.5;" : "") +
-            '"><input type="checkbox" class="ms-gedit-char-cb" data-key="' +
-            esc(k) +
-            '"' +
-            (inThis ? " checked" : "") +
-            disabled +
-            ">" +
-            avM +
-            "<span>" +
-            esc(dn) +
-            "</span>" +
-            noteH +
-            "</label>";
-        });
-      }
+        '">';
+      charSectionH += '<div id="ms-gedit-charlist-scroll">';
+      charSectionH += buildCharacterRows();
       charSectionH += "</div>";
     }
     var advSectionH = "";
@@ -594,7 +599,7 @@ function renderGroupEdit(v) {
   if (isNew) {
     $p.find("#ms-body").on(
       "input.ms-gd change.ms-gd",
-      "input, textarea, select",
+      "input:not(#ms-gedit-char-search), textarea, select",
       function () {
         groupEditDirty = true;
       },
@@ -607,12 +612,12 @@ function renderGroupEdit(v) {
       },
     );
   } else {
-    $p.find("#ms-body").on("input.ms-gd", "input, textarea", function () {
+    $p.find("#ms-body").on("input.ms-gd", "input:not(#ms-gedit-char-search), textarea", function () {
       _saveGroupEditDebounced();
     });
     $p.find("#ms-body").on(
       "change.ms-gd",
-      "input, textarea, select",
+      "input:not(#ms-gedit-char-search), textarea, select",
       function () {
         if (_gdSaveTimer) {
           clearTimeout(_gdSaveTimer);
@@ -621,7 +626,7 @@ function renderGroupEdit(v) {
         _saveGroupEditNow();
       },
     );
-    $p.find("#ms-body").on("focusout.ms-gd", "input, textarea", function () {
+    $p.find("#ms-body").on("focusout.ms-gd", "input:not(#ms-gedit-char-search), textarea", function () {
       if (_gdSaveTimer) {
         clearTimeout(_gdSaveTimer);
         _gdSaveTimer = null;
@@ -641,7 +646,7 @@ function renderGroupEdit(v) {
     var $body = $p.find("#ms-body");
     var sc = $body.scrollTop();
     var $charList = $p.find("#ms-gedit-charlist-scroll");
-    var charListSc = $p.hasClass("ms-panel-fullscreen") ? null : ($charList.scrollTop() || 0);
+    var charListSc = $charList.scrollTop() || 0;
     var nameVal = $p.find("#ms-gedit-name").val();
     var noteVal = $p.find("#ms-gedit-note").val();
     var authorVal = $p.find("#ms-gedit-author").val();
@@ -670,15 +675,15 @@ function renderGroupEdit(v) {
     }
     $body.scrollTop(sc);
     var $newCharList = $p.find("#ms-gedit-charlist-scroll");
-    if (charListSc !== null) $newCharList.scrollTop(charListSc);
+    $newCharList.scrollTop(charListSc);
     requestAnimationFrame(function () {
       $body.scrollTop(sc);
       var $cl = $p.find("#ms-gedit-charlist-scroll");
-      if (charListSc !== null) $cl.scrollTop(charListSc);
+      $cl.scrollTop(charListSc);
       if (searchFocused) {
         var el = $p.find("#ms-gedit-char-search")[0];
         if (el) {
-          el.focus({ preventScroll: charListSc === null });
+          el.focus({ preventScroll: true });
           try {
             el.setSelectionRange(searchSelStart, searchSelStart);
           } catch (e) {}
@@ -770,11 +775,12 @@ function renderGroupEdit(v) {
 
   var _charSearchTimer = null;
   $p.find("#ms-body").on("input.ms", "#ms-gedit-char-search", function () {
-    var val = $(this).val();
+    const input = this;
+    _searchKw = $(this).val();
     if (_charSearchTimer) clearTimeout(_charSearchTimer);
     _charSearchTimer = setTimeout(function () {
-      _searchKw = val;
-      refreshBody();
+      if (!input.isConnected) return;
+      $p.find("#ms-gedit-charlist-scroll").html(stripZeroWidth(buildCharacterRows())).scrollTop(0);
     }, 200);
   });
 

@@ -3,9 +3,9 @@
 
 (function () {
   "use strict";
-const SCRIPT_BUILD_ID = "ee559f07cf5377f52dc76bc6d3b8bd91257f94c6c76b50a104e3f94b4e5dcefd";
+const SCRIPT_BUILD_ID = "cdf151694a4655d0da323769bbc3ae3c0594c70b966c3c2651b087e901b1466c";
 
-const STAGE_RELEASE = {"serial":1797262499247,"version":"3.9.5","notice":"**角色专属功能升级**\n\n- 支持独立的文件夹管理、系列管理及自定义排序。\n- 支持批量管理及按角色、文件夹导出剧场。\n- 新建剧场时自动继承当前角色及文件夹归属。\n- 角色专属与普通分组独立管理，支持同时归类。\n\n**剧场归类优化**\n\n- 已绑定有效角色的剧场不再显示于「未分组」。\n- 优化角色解绑、失联及重新绑定时的数据处理。\n- 同步优化搜索筛选、导入导出及随机抽取逻辑。","noticeId":"bde6304932b1215afc2a6edc1a5f3ec9c8c18270188e27c3e87c38dd118f08ea"};
+const STAGE_RELEASE = {"serial":1797272031554,"version":"3.9.5","notice":"**角色专属功能升级**\n\n- 支持独立的文件夹管理、系列管理及自定义排序。\n- 支持批量管理及按角色、文件夹导出剧场。\n- 新建剧场时自动继承当前角色及文件夹归属。\n- 角色专属与普通分组独立管理，支持同时归类。\n\n**剧场归类优化**\n\n- 已绑定有效角色的剧场不再显示于「未分组」。\n- 优化角色解绑、失联及重新绑定时的数据处理。\n- 同步优化搜索筛选、导入导出及随机抽取逻辑。","noticeId":"bde6304932b1215afc2a6edc1a5f3ec9c8c18270188e27c3e87c38dd118f08ea"};
 const STAGE_SCRIPT_IMPORT = "function miniStagePackages() {\n  const roots = [\"https://sanjs333.github.io/stage/\", \"https://cdn.jsdelivr.net/gh/Sanjs333/stage@main/\"];\n  const key = \"miniStage_installed\";\n  const file = slot => \"mini-stage-app-\" + slot + \".json\";\n  const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, \"0\")).join(\"\");\n\n  async function digest(text) {\n    const bytes = new TextEncoder().encode(text);\n    if (globalThis.crypto?.subtle) return hex(new Uint8Array(await crypto.subtle.digest(\"SHA-256\", bytes)));\n    const state = new Uint32Array(8), k = new Uint32Array(64);\n    for (let p = 2, i = 0; i < 64; p++) {\n      let prime = true;\n      for (let j = 2; j * j <= p; j++) if (p % j === 0) prime = false;\n      if (!prime) continue;\n      if (i < 8) state[i] = Math.sqrt(p) * 0x100000000;\n      k[i++] = Math.cbrt(p) * 0x100000000;\n    }\n    const padded = new Uint8Array(Math.ceil((bytes.length + 9) / 64) * 64);\n    padded.set(bytes);\n    padded[bytes.length] = 128;\n    const view = new DataView(padded.buffer);\n    view.setUint32(padded.length - 4, bytes.length * 8);\n    const w = new Uint32Array(64);\n    const rot = (x, n) => (x >>> n) | (x << (32 - n));\n    for (let offset = 0; offset < padded.length; offset += 64) {\n      for (let i = 0; i < 16; i++) w[i] = view.getUint32(offset + i * 4);\n      for (let i = 16; i < 64; i++) {\n        const x = w[i - 15], y = w[i - 2];\n        w[i] = w[i - 16] + (rot(x, 7) ^ rot(x, 18) ^ (x >>> 3)) + w[i - 7] + (rot(y, 17) ^ rot(y, 19) ^ (y >>> 10));\n      }\n      let [a,b,c,d,e,f,g,h] = state;\n      for (let i = 0; i < 64; i++) {\n        const t = h + (rot(e, 6) ^ rot(e, 11) ^ rot(e, 25)) + ((e & f) ^ (~e & g)) + k[i] + w[i];\n        const u = (rot(a, 2) ^ rot(a, 13) ^ rot(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));\n        h = g; g = f; f = e; e = (d + t) | 0; d = c; c = b; b = a; a = (t + u) | 0;\n      }\n      [a,b,c,d,e,f,g,h].forEach((v,i) => state[i] += v);\n    }\n    return Array.from(state, x => x.toString(16).padStart(8, \"0\")).join(\"\");\n  }\n\n  function runtime() {\n    for (const host of [window.parent, window]) {\n      const st = host.SillyTavern || globalThis.SillyTavern;\n      for (const api of [st?.getContext?.(), st]) {\n        if (api?.extensionSettings && api.getRequestHeaders && api.saveSettingsDebounced) {\n          return { host, api, settings: api.extensionSettings };\n        }\n      }\n    }\n    throw Error(\"尚未连接酒馆，请稍后刷新\");\n  }\n  async function request(url, body) {\n    const { host, api } = runtime();\n    const remote = url.startsWith(\"https://\");\n    const controller = new AbortController();\n    const timer = setTimeout(() => controller.abort(), remote ? 12000 : 20000);\n    try {\n      const response = await host.fetch(url, {\n        signal: controller.signal, cache: \"no-store\", credentials: remote ? \"omit\" : \"same-origin\",\n        redirect: \"error\", referrerPolicy: \"no-referrer\",\n        ...(body && { method: \"POST\", headers: api.getRequestHeaders(), body: JSON.stringify(body) }),\n      });\n      if (!response.ok) throw Error(\"HTTP \" + response.status);\n      return await response.text();\n    } finally { clearTimeout(timer); }\n  }\n  async function saveFile(name, value) {\n    const json = JSON.stringify(value);\n    const bytes = new TextEncoder().encode(json);\n    const chunks = [];\n    for (let i = 0; i < bytes.length; i += 8192) chunks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));\n    await request(\"/api/files/upload\", { name, data: btoa(chunks.join(\"\")) });\n    if (await request(\"/user/files/\" + name) !== json) throw Error(\"酒馆文件写入校验失败\");\n  }\n\n  function valid(info) {\n    return Number.isSafeInteger(info?.serial) && info.serial > 0 && /^\\d+(?:\\.\\d+)*$/.test(info.version) && /^[a-f0-9]{64}$/.test(info.build);\n  }\n  async function verify(source, expected) {\n    const line = /^const SCRIPT_BUILD_ID = \"([a-f0-9]{64})\";\\n/m;\n    const build = source.match(line)?.[1];\n    const release = JSON.parse(source.match(/^const STAGE_RELEASE = (.+);$/m)?.[1] || \"null\");\n    const info = { ...release, build };\n    if (!valid(info) || (expected && (build !== expected.build || info.serial !== expected.serial || info.version !== expected.version)) ||\n        !source.startsWith(\"// Auto-generated from src/parts\") || !source.endsWith(\"\\n})();\\n\") ||\n        await digest(source.replace(line, \"\")) !== build) throw Error(\"小剧场构建校验失败\");\n    return { ...info, source };\n  }\n  async function fromSites(read) {\n    for (const root of roots) {\n      try { return await read(root); }\n      catch { continue; }\n    }\n    throw Error(\"两条线路都未取得可用版本，请稍后重试\");\n  }\n  function latest() {\n    return fromSites(async root => {\n      const info = JSON.parse(await request(root + \"src/parts/stage-release.json?t=\" + Date.now()));\n      if (!valid(info)) throw Error(\"版本清单无效\");\n      return info;\n    });\n  }\n  function download(expected, minimum = 0) {\n    return fromSites(async root => {\n      const source = await request(root + \"stage.js?t=\" + Date.now());\n      const pkg = await verify(source.replace(/\\r\\n/g, \"\\n\"), expected);\n      if (pkg.serial < minimum) throw Error(\"线路上的脚本版本过旧\");\n      return pkg;\n    });\n  }\n  function state() { return runtime().settings[key] || {}; }\n  async function persist(api) {\n    const event = (api.eventTypes || api.event_types)?.SETTINGS_UPDATED;\n    const events = api.eventSource;\n    if (!event || !events?.on || !events?.removeListener) return api.saveSettingsDebounced();\n    let timer, done;\n    const saved = new Promise((resolve, reject) => {\n      done = resolve;\n      timer = setTimeout(() => reject(Error(\"酒馆未确认保存设置，请稍后重试\")), 20000);\n      events.on(event, done);\n    });\n    try {\n      api.saveSettingsDebounced();\n      await saved;\n    } finally {\n      clearTimeout(timer);\n      events.removeListener(event, done);\n    }\n  }\n  async function local(info) {\n    if (!valid(info) || ![0, 1].includes(info.slot)) throw Error(\"无本地副本\");\n    const record = JSON.parse(await request(\"/user/files/\" + file(info.slot)));\n    return verify(record.source, info);\n  }\n  async function install(pkg, runningBuild) {\n    const { host, api, settings } = runtime();\n    const commit = async () => {\n      const { current, previous } = state();\n      if (current && (current.serial > pkg.serial || (current.serial === pkg.serial && current.build !== pkg.build))) {\n        throw Error(\"已保存更新的版本，未覆盖\");\n      }\n      const keep = previous && previous.build === runningBuild ? previous : current;\n      const slot = keep?.slot === 0 ? 1 : 0;\n      await saveFile(file(slot), { source: pkg.source });\n      if (state().current?.build !== current?.build) throw Error(\"另一个页面正在更新，请刷新\");\n      const { serial, build, version } = pkg;\n      const before = settings[key];\n      settings[key] = { current: { serial, build, version, slot }, previous: keep };\n      try { await persist(api); }\n      catch (error) {\n        if (settings[key]?.current?.build === build) settings[key] = before;\n        throw error;\n      }\n      return pkg;\n    };\n    return host.navigator?.locks ? host.navigator.locks.request(\"mini-stage:install\", commit) : commit();\n  }\n  return { runtime, saveFile, state, local, latest, download, install, digest };\n}\n\nasync function startMiniStage() {\n  // 停用时放弃仍在加载的副本。往返缓存恢复时继续使用同一个实例。\n  let stopped = false;\n  function onHide(event) {\n    if (!event.persisted) stopped = true;\n  }\n  window.addEventListener(\"pagehide\", onHide);\n  try {\n    await loadMiniStage(() => stopped);\n  } catch (error) {\n    if (!stopped) throw error;\n  } finally {\n    window.removeEventListener(\"pagehide\", onHide);\n  }\n}\n\nasync function loadMiniStage(isStopped) {\n  const packages = miniStagePackages();\n  for (let i = 0; i < 40; i++) {\n    if (isStopped()) return;\n    try { packages.runtime(); break; }\n    catch { await new Promise(resolve => setTimeout(resolve, 250)); }\n  }\n  const { current, previous } = packages.state();\n  let app;\n  for (const info of [current, previous]) {\n    if (!info) continue;\n    try { app = await packages.local(info); break; }\n    catch { continue; }\n  }\n  if (isStopped()) return;\n  if (!app) {\n    const pkg = await packages.download(null, current?.serial);\n    if (isStopped()) return;\n    app = await packages.install(pkg);\n  }\n  if (isStopped()) return;\n  globalThis.__miniStageLocalBuild = app.build;\n  const url = URL.createObjectURL(new Blob([app.source], { type: \"text/javascript\" }));\n  try { await import(url); }\n  finally { URL.revokeObjectURL(url); }\n}\n\nstartMiniStage().catch(() => {\n  const message = \"小剧场启动失败，请检查网络和酒馆文件权限后刷新重试。\";\n  if (globalThis.toastr?.error) toastr.error(message);\n  else window.parent.alert(message);\n});";
 function miniStagePackages() {
   const roots = ["https://sanjs333.github.io/stage/", "https://cdn.jsdelivr.net/gh/Sanjs333/stage@main/"];
@@ -6242,6 +6242,7 @@ function buildExportPayload(
     cp.lastUsedAt = null;
     cp.usageCount = 0;
     delete cp._lastSubFingerprint;
+    delete cp._lastSubMeta;
     return cp;
   });
   var exportCharGroups = [];
@@ -7997,6 +7998,10 @@ function getCSS() {
 .ms-toolbar{display:flex;align-items:center;gap:6px;padding:8px 12px;border-bottom:none;flex-shrink:0;flex-wrap:wrap;}
 .ms-search{appearance:none!important;-webkit-appearance:none!important;flex:1;min-width:100px;padding:6px 10px;background-color:var(--ms-themed-input-bg,var(--SmartThemeBlurTintColor,#222))!important;background-image:none!important;border:var(--ms-themed-input-border,1px solid var(--SmartThemeBorderColor,#444))!important;border-radius:var(--ms-themed-input-radius,8px)!important;box-shadow:var(--ms-themed-input-shadow,none)!important;color:var(--ms-themed-input-color,var(--SmartThemeBodyColor,#ccc))!important;font-size:13px;font-family:inherit;outline:none;}
 .ms-search:focus{border-color:var(--SmartThemeQuoteColor,#666);}
+#ms-gedit-char-search{box-sizing:border-box;flex:none;width:100%;min-width:0;margin:0;}
+#ms-gedit-charlist-scroll{flex:none;height:220px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;}
+#ms-gedit-charlist-scroll .ms-check-item{box-sizing:border-box;min-height:36px;padding:4px 0;overflow-wrap:anywhere;}
+@media(max-width:500px),(pointer:coarse){#ms-gedit-charlist-scroll .ms-check-item{min-height:44px;}}
 .ms-toolbar-actions{display:flex;gap:4px;margin-left:auto;flex-shrink:0;}
 .ms-tbtn{padding:5px 10px;border:1px solid var(--SmartThemeBorderColor,#444);background:transparent;color:var(--SmartThemeBodyColor,#aaa);border-radius:8px;cursor:pointer;font-size:12px;font-family:inherit;white-space:nowrap;transition:background 0.15s,color 0.15s;box-sizing:border-box;}
 .ms-tbtn:hover{background:rgba(255,255,255,0.06);}
@@ -11350,7 +11355,7 @@ function showBatchAuthorDialog() {
   });
 }
 
-function buildCharPickerListHTML(kw, allKeys, currentKey, ipGroupInfo) {
+function buildCharPickerListHTML(kw, allKeys, currentKey, ipGroupInfo, activeKey) {
   var lkw = (kw || "").trim().toLowerCase();
   var matched = allKeys.filter(function (k) {
     if (!lkw) return true;
@@ -11364,7 +11369,7 @@ function buildCharPickerListHTML(kw, allKeys, currentKey, ipGroupInfo) {
   var ipName = "";
   if (!lkw && ipGroupInfo && ipGroupInfo.keys && ipGroupInfo.keys.length > 0) {
     ipKeys = ipGroupInfo.keys.filter(function (k) {
-      return allKeys.indexOf(k) >= 0;
+      return k !== activeKey && allKeys.indexOf(k) >= 0;
     });
     ipName = ipGroupInfo.name || "";
   }
@@ -11403,6 +11408,10 @@ function buildCharPickerListHTML(kw, allKeys, currentKey, ipGroupInfo) {
         : "") +
       "</div>" +
       '<div class="ms-modal-list-desc">' +
+      (k === activeKey
+        ? '<span style="color:var(--ms-accent);">' +
+          (isCur ? "已绑定到当前角色" : "绑定到当前角色") + "</span> · "
+        : "") +
       esc(fname) +
       "</div>" +
       "</div></div>"
@@ -11412,6 +11421,10 @@ function buildCharPickerListHTML(kw, allKeys, currentKey, ipGroupInfo) {
   var html =
     '<div class="ms-modal-list ms-page-list" style="--ms-page-list-limit:300px;">';
   var shown = new Set();
+  if (activeKey && matched.includes(activeKey)) {
+    html += renderOneChar(activeKey, false);
+    shown.add(activeKey);
+  }
   if (ipKeys.length > 0) {
     html +=
       '<div style="font-size:10px;color:var(--ms-accent);padding:6px 8px 4px;font-weight:600;display:flex;align-items:center;gap:4px;"><i class="fa-solid fa-layer-group" style="font-size:9px;"></i>本分组成员（' +
@@ -11421,7 +11434,7 @@ function buildCharPickerListHTML(kw, allKeys, currentKey, ipGroupInfo) {
       html += renderOneChar(k, true);
       shown.add(k);
     });
-    html +=
+    if (matched.length > shown.size) html +=
       '<div style="font-size:10px;color:var(--SmartThemeQuoteColor,#666);padding:8px 8px 4px;font-weight:600;border-top:1px solid rgba(255,255,255,0.04);margin-top:4px;display:flex;align-items:center;gap:4px;"><i class="fa-solid fa-list" style="font-size:9px;"></i>全部角色</div>';
   }
   var cnt = 0;
@@ -11442,6 +11455,7 @@ function buildCharPickerListHTML(kw, allKeys, currentKey, ipGroupInfo) {
 function showBindCharacterDropdown($p, pid, onChangeCallback) {
   const pr = getPrompt(pid);
   if (!pr) return;
+  const activeKey = getCurrentCharKeySafe();
   var allKeys = [];
   try {
     if (typeof SillyTavern !== "undefined" && SillyTavern.characters) {
@@ -11492,7 +11506,7 @@ function showBindCharacterDropdown($p, pid, onChangeCallback) {
         curBindHtml +
         '<input type="text" class="ms-modal-search" placeholder="搜索角色名或文件名..." id="ms-bind-char-search">' +
         '<div id="ms-bind-char-list">' +
-        buildCharPickerListHTML("", allKeys, pr.character, ipInfo) +
+        buildCharPickerListHTML("", allKeys, pr.character, ipInfo, activeKey) +
         "</div>"
       );
     },
@@ -11509,6 +11523,7 @@ function showBindCharacterDropdown($p, pid, onChangeCallback) {
               allKeys,
               pr.character,
               ipInfo,
+              activeKey,
             ),
           );
       });
@@ -17040,6 +17055,79 @@ function renderGroupEdit(v) {
     return getMergedCharKeys().length > 0;
   }
 
+  function buildCharacterRows() {
+    var allChars = [];
+    try {
+      if (typeof SillyTavern !== "undefined" && SillyTavern.characters) {
+        allChars = SillyTavern.characters
+          .map(function (c) {
+            return c.avatar;
+          })
+          .filter(Boolean);
+      }
+    } catch (e) {}
+    var charMap3 = getAllCharactersWithStages();
+    Object.keys(charMap3).forEach(function (k) {
+      if (allChars.indexOf(k) < 0) allChars.push(k);
+    });
+    var boundFromPrompts = getBoundCharKeysFromPrompts();
+    var lkw = _searchKw.toLowerCase();
+    var filteredChars = allChars.filter(function (k) {
+      if (!lkw) return true;
+      return getCharDisplayName(k).toLowerCase().indexOf(lkw) >= 0;
+    });
+    var rows = "";
+    if (filteredChars.length === 0) {
+      rows +=
+        '<div class="ms-empty" style="padding:16px;"><i class="fa-solid fa-magnifying-glass"></i>没有匹配的角色</div>';
+    } else {
+      filteredChars.forEach(function (k) {
+        var inThis = editCharKeys.indexOf(k) >= 0;
+        var isBoundByPrompt = boundFromPrompts.indexOf(k) >= 0;
+        var otherG = !inThis ? getCharGroupOfChar(k) : null;
+        var otherIsMe = otherG && v.groupId && otherG.id === v.groupId;
+        if (otherIsMe) otherG = null;
+        var disabled = otherG ? " disabled" : "";
+        var noteH = "";
+        if (otherG) {
+          noteH =
+            '<span style="font-size:10px;color:var(--SmartThemeQuoteColor,#888);margin-left:4px;">已在「' +
+            esc(otherG.name) +
+            "」</span>";
+        } else if (isBoundByPrompt && !inThis) {
+          noteH =
+            '<span style="font-size:10px;color:var(--ms-accent);margin-left:4px;">剧场绑定</span>';
+        } else if (isBoundByPrompt && inThis) {
+          noteH =
+            '<span style="font-size:10px;color:var(--ms-accent);opacity:0.7;margin-left:4px;">显式 + 剧场</span>';
+        }
+        var dn = getCharDisplayName(k);
+        var avP = getCharAvatarPathSafe(k);
+        var avM = avP
+          ? '<img src="' +
+            esc(avP) +
+            '" loading="lazy" decoding="async" style="width:20px;height:20px;border-radius:4px;object-fit:cover;flex-shrink:0;" onerror="this.style.display=\'none\';this.onerror=null;">'
+          : '<i class="fa-solid fa-user" style="width:20px;color:#b48cc8;flex-shrink:0;"></i>';
+        rows +=
+          '<label class="ms-check-item" style="' +
+          (otherG ? "opacity:0.5;" : "") +
+          '"><input type="checkbox" class="ms-gedit-char-cb" data-key="' +
+          esc(k) +
+          '"' +
+          (inThis ? " checked" : "") +
+          disabled +
+          ">" +
+          avM +
+          "<span>" +
+          esc(dn) +
+          "</span>" +
+          noteH +
+          "</label>";
+      });
+    }
+    return rows;
+  }
+
   function buildBody() {
     var isCustomColor = !GROUP_COLORS.includes(editColor);
     var ipMode = isIPContext();
@@ -17156,87 +17244,19 @@ function renderGroupEdit(v) {
 
     var charSectionH = "";
     if (showCharSection) {
-      var allChars = [];
-      try {
-        if (typeof SillyTavern !== "undefined" && SillyTavern.characters) {
-          allChars = SillyTavern.characters
-            .map(function (c) {
-              return c.avatar;
-            })
-            .filter(Boolean);
-        }
-      } catch (e) {}
-      var charMap3 = getAllCharactersWithStages();
-      Object.keys(charMap3).forEach(function (k) {
-        if (allChars.indexOf(k) < 0) allChars.push(k);
-      });
-      var boundFromPrompts = getBoundCharKeysFromPrompts();
-      var lkw = _searchKw.toLowerCase();
-      var filteredChars = allChars.filter(function (k) {
-        if (!lkw) return true;
-        return getCharDisplayName(k).toLowerCase().indexOf(lkw) >= 0;
-      });
       var mergedCount = getMergedCharKeys().length;
 
       charSectionH += '<div class="ms-divider"></div>';
       charSectionH +=
-        '<div class="ms-section-label" style="display:flex;align-items:center;gap:6px;"><span>包含角色 (' +
+        '<div class="ms-section-label" style="flex-wrap:wrap;gap:6px;padding-right:0;"><span>包含角色 (' +
         mergedCount +
         ')</span><span style="font-size:9px;font-weight:normal;opacity:0.6;">勾选显式成员 · 剧场绑定的角色会自动标出</span></div>';
       charSectionH +=
-        '<div style="padding:0 14px 6px;"><input type="text" id="ms-gedit-char-search" class="ms-search" placeholder="搜索角色..." value="' +
+        '<input type="text" id="ms-gedit-char-search" class="ms-search" aria-label="搜索角色" placeholder="搜索角色..." value="' +
         esc(_searchKw) +
-        '"></div>';
-      charSectionH +=
-        '<div id="ms-gedit-charlist-scroll" class="ms-page-list" style="--ms-page-list-limit:260px;padding:0 14px;">';
-      if (filteredChars.length === 0) {
-        charSectionH +=
-          '<div class="ms-empty" style="padding:16px;"><i class="fa-solid fa-magnifying-glass"></i>没有匹配的角色</div>';
-      } else {
-        filteredChars.forEach(function (k) {
-          var inThis = editCharKeys.indexOf(k) >= 0;
-          var isBoundByPrompt = boundFromPrompts.indexOf(k) >= 0;
-          var otherG = !inThis ? getCharGroupOfChar(k) : null;
-          var otherIsMe = otherG && v.groupId && otherG.id === v.groupId;
-          if (otherIsMe) otherG = null;
-          var disabled = otherG ? " disabled" : "";
-          var noteH = "";
-          if (otherG) {
-            noteH =
-              '<span style="font-size:10px;color:var(--SmartThemeQuoteColor,#888);margin-left:4px;">已在「' +
-              esc(otherG.name) +
-              "」</span>";
-          } else if (isBoundByPrompt && !inThis) {
-            noteH =
-              '<span style="font-size:10px;color:var(--ms-accent);margin-left:4px;">剧场绑定</span>';
-          } else if (isBoundByPrompt && inThis) {
-            noteH =
-              '<span style="font-size:10px;color:var(--ms-accent);opacity:0.7;margin-left:4px;">显式 + 剧场</span>';
-          }
-          var dn = getCharDisplayName(k);
-          var avP = getCharAvatarPathSafe(k);
-          var avM = avP
-            ? '<img src="' +
-              esc(avP) +
-              '" loading="lazy" decoding="async" style="width:20px;height:20px;border-radius:4px;object-fit:cover;flex-shrink:0;" onerror="this.style.display=\'none\';this.onerror=null;">'
-            : '<i class="fa-solid fa-user" style="width:20px;color:#b48cc8;flex-shrink:0;"></i>';
-          charSectionH +=
-            '<label class="ms-check-item" style="padding:4px 0;display:flex;align-items:center;gap:8px;' +
-            (otherG ? "opacity:0.5;" : "") +
-            '"><input type="checkbox" class="ms-gedit-char-cb" data-key="' +
-            esc(k) +
-            '"' +
-            (inThis ? " checked" : "") +
-            disabled +
-            ">" +
-            avM +
-            "<span>" +
-            esc(dn) +
-            "</span>" +
-            noteH +
-            "</label>";
-        });
-      }
+        '">';
+      charSectionH += '<div id="ms-gedit-charlist-scroll">';
+      charSectionH += buildCharacterRows();
       charSectionH += "</div>";
     }
     var advSectionH = "";
@@ -17400,7 +17420,7 @@ function renderGroupEdit(v) {
   if (isNew) {
     $p.find("#ms-body").on(
       "input.ms-gd change.ms-gd",
-      "input, textarea, select",
+      "input:not(#ms-gedit-char-search), textarea, select",
       function () {
         groupEditDirty = true;
       },
@@ -17413,12 +17433,12 @@ function renderGroupEdit(v) {
       },
     );
   } else {
-    $p.find("#ms-body").on("input.ms-gd", "input, textarea", function () {
+    $p.find("#ms-body").on("input.ms-gd", "input:not(#ms-gedit-char-search), textarea", function () {
       _saveGroupEditDebounced();
     });
     $p.find("#ms-body").on(
       "change.ms-gd",
-      "input, textarea, select",
+      "input:not(#ms-gedit-char-search), textarea, select",
       function () {
         if (_gdSaveTimer) {
           clearTimeout(_gdSaveTimer);
@@ -17427,7 +17447,7 @@ function renderGroupEdit(v) {
         _saveGroupEditNow();
       },
     );
-    $p.find("#ms-body").on("focusout.ms-gd", "input, textarea", function () {
+    $p.find("#ms-body").on("focusout.ms-gd", "input:not(#ms-gedit-char-search), textarea", function () {
       if (_gdSaveTimer) {
         clearTimeout(_gdSaveTimer);
         _gdSaveTimer = null;
@@ -17447,7 +17467,7 @@ function renderGroupEdit(v) {
     var $body = $p.find("#ms-body");
     var sc = $body.scrollTop();
     var $charList = $p.find("#ms-gedit-charlist-scroll");
-    var charListSc = $p.hasClass("ms-panel-fullscreen") ? null : ($charList.scrollTop() || 0);
+    var charListSc = $charList.scrollTop() || 0;
     var nameVal = $p.find("#ms-gedit-name").val();
     var noteVal = $p.find("#ms-gedit-note").val();
     var authorVal = $p.find("#ms-gedit-author").val();
@@ -17476,15 +17496,15 @@ function renderGroupEdit(v) {
     }
     $body.scrollTop(sc);
     var $newCharList = $p.find("#ms-gedit-charlist-scroll");
-    if (charListSc !== null) $newCharList.scrollTop(charListSc);
+    $newCharList.scrollTop(charListSc);
     requestAnimationFrame(function () {
       $body.scrollTop(sc);
       var $cl = $p.find("#ms-gedit-charlist-scroll");
-      if (charListSc !== null) $cl.scrollTop(charListSc);
+      $cl.scrollTop(charListSc);
       if (searchFocused) {
         var el = $p.find("#ms-gedit-char-search")[0];
         if (el) {
-          el.focus({ preventScroll: charListSc === null });
+          el.focus({ preventScroll: true });
           try {
             el.setSelectionRange(searchSelStart, searchSelStart);
           } catch (e) {}
@@ -17576,11 +17596,12 @@ function renderGroupEdit(v) {
 
   var _charSearchTimer = null;
   $p.find("#ms-body").on("input.ms", "#ms-gedit-char-search", function () {
-    var val = $(this).val();
+    const input = this;
+    _searchKw = $(this).val();
     if (_charSearchTimer) clearTimeout(_charSearchTimer);
     _charSearchTimer = setTimeout(function () {
-      _searchKw = val;
-      refreshBody();
+      if (!input.isConnected) return;
+      $p.find("#ms-gedit-charlist-scroll").html(stripZeroWidth(buildCharacterRows())).scrollTop(0);
     }, 200);
   });
 
@@ -24189,6 +24210,7 @@ function renderReorderPrompts(v) {
             id: p.sourceId || p.id,
             title: p.title || "",
             content: p.content || "",
+            description: p.description || undefined,
             author: p.author || "",
             series: p.series || "",
             tags: (p.tags || []).slice().sort(),
@@ -24336,11 +24358,31 @@ function renderReorderPrompts(v) {
     return fastDualHash(stableContent);
   }
 
+  // Compare final local values, after group IDs and prefix assignments have been mapped.
+  function subscriptionGroupState(g) {
+    return JSON.stringify([
+      g.color || "", g.note || "", g.defaultAuthor || "", g.stagePrefix || "", g.multiStagePrefix || "",
+      g.charKeys || [], g.charDisplayOrder || [], !!g.subGroupEnabled, g.subGroups || [],
+      !!g.multiPrefixEnabled, g.prefixTemplates || [], Object.entries(g.prefixAssignments || {}).sort(),
+    ]);
+  }
+
+  function applySubscriptionPrompt(existing, changes, fp) {
+    if (changes.character) setStageCharacter(existing, changes.character);
+    Object.assign(existing, changes);
+    existing.fingerprint = contentFingerprint(existing);
+    existing._lastSubFingerprint = fp;
+    existing.updatedAt = Date.now();
+    _invalidateLc(existing);
+  }
+
   function mergeSubscriptionData(sub, imported) {
     var ig = imported.groups || [];
     var ip = imported.prompts || [];
     var itags = imported.tags || [];
     var conflicts = [];
+    const oldGroups = new Map(data.groups.map(g => [g, subscriptionGroupState(g)]));
+    const oldTags = new Map((data.settings.definedTags || []).map(t => [t, t.color || ""]));
     var _subNameMap = _buildLocalNameIndex();
     // A card can have a different filename on the reader's device. Use the
     // same unambiguous match for the prompt, IP membership and birthday data.
@@ -24369,7 +24411,7 @@ function renderReorderPrompts(v) {
       console.warn("[小剧场] 订阅智能匹配角色失败", e);
     }
 
-    var sourceIdIndex = {};
+    var sourceIdIndex = Object.create(null);
     data.prompts.forEach(function (p) {
       if (p.sourceId) sourceIdIndex[p.sourceId] = p;
     });
@@ -24450,72 +24492,62 @@ function renderReorderPrompts(v) {
     ip.forEach(function (p) {
       var importSourceId = p.sourceId || p.id;
       var fp = contentFingerprint(p);
-      var existingBySource = sourceIdIndex[importSourceId];
-      if (existingBySource) {
-        var existingFp =
-          existingBySource.fingerprint || contentFingerprint(existingBySource);
-        if (fp === existingFp) {
-          if (sub.updateExisting !== false && !existingBySource.character && p.character && isLocalCharKey(p.character)) {
-            setStageCharacter(existingBySource, p.character);
-            updated++;
-            return;
-          }
-          skipped++;
-          return;
+      const existing = sourceIdIndex[importSourceId];
+      const mappedGroup = sub.importGroups && gidMap[p.groupId];
+      const mappedFolder = subSgidMap[_subSgKey(p.groupId, p.subGroupId)] || null;
+      const tags = sub.importTags && Array.isArray(p.tags)
+        ? [...new Set(p.tags.map(tid => tagIdMap[tid] || tid))] : null;
+      const meta = {};
+      for (const key of ["author", "series", "description"]) {
+        if (typeof p[key] === "string") meta[key] = p[key];
+      }
+      if (mappedGroup) {
+        meta.groupId = mappedGroup;
+        meta.subGroupId = mappedFolder;
+      }
+      if (tags) meta.tags = tags;
+      // Remember the source values separately so an unrelated release won't undo local edits.
+      const baseline = {};
+      for (const [key, value] of Object.entries(meta)) {
+        baseline[key] = key === "tags" ? JSON.stringify(value.slice().sort())
+          : key === "description" ? fastDualHash(value) : value;
+      }
+      if (existing) {
+        const changes = {};
+        const previous = existing._lastSubMeta || {};
+        let metadataConflict = false;
+        for (const [key, value] of Object.entries(meta)) {
+          if (previous[key] === baseline[key] && !(key === "subGroupId" && changes.groupId)) continue;
+          const current = key === "tags" ? JSON.stringify((existing.tags || []).slice().sort())
+            : key === "description" ? fastDualHash(existing[key] || "") : existing[key];
+          if ((current || "") === (baseline[key] || "")) continue;
+          changes[key] = value;
+          // Older subscriptions have no metadata baseline. Ask before replacing a local value.
+          const hasValue = key === "tags" ? existing.tags?.length : existing[key];
+          if (previous[key] === undefined ? hasValue : current !== previous[key]) metadataConflict = true;
+        }
+        if (!existing.character && p.character && isLocalCharKey(p.character)) changes.character = p.character;
+        const existingFp = existing.fingerprint || contentFingerprint(existing);
+        const last = existing._lastSubFingerprint;
+        const textChanged = fp !== existingFp && fp !== last;
+        if (textChanged) {
+          if (p.title) changes.title = p.title;
+          if (p.content !== undefined) changes.content = p.content;
         }
         if (sub.updateExisting === false) {
-          skipped++;
+          if (Object.keys(changes).length) skipped++;
           return;
         }
-        var lastSubFp = existingBySource._lastSubFingerprint;
-        var localModified = lastSubFp && lastSubFp !== existingFp;
-        if (localModified) {
-          if (!Array.isArray(conflicts)) conflicts = [];
-          conflicts.push({
-            existing: existingBySource,
-            incoming: p,
-            gidMap: gidMap,
-            tagIdMap: tagIdMap,
-            subId: sub.id,
-            newFingerprint: fp,
-          });
-          skipped++;
+        if (metadataConflict || (textChanged && last && last !== existingFp)) {
+          conflicts.push({ existing, incoming: p, changes, newFingerprint: fp, baseline,
+            groupId: mappedGroup || existing.groupId, subGroupId: mappedGroup ? mappedFolder : existing.subGroupId,
+            tags: tags || [] });
           return;
         }
-        existingBySource.title = p.title || existingBySource.title;
-        existingBySource.content =
-          p.content !== undefined ? p.content : existingBySource.content;
-        existingBySource.author = p.author || existingBySource.author;
-        existingBySource.series =
-          p.series !== undefined ? p.series : existingBySource.series;
-        if (
-          !existingBySource.character &&
-          p.character &&
-          isLocalCharKey(p.character)
-        ) {
-          setStageCharacter(existingBySource, p.character);
-        }
-        existingBySource.fingerprint = fp;
-        existingBySource._lastSubFingerprint = fp;
-        existingBySource.updatedAt = Date.now();
-        if (sub.importGroups && p.groupId) {
-          existingBySource.groupId = gidMap[p.groupId] || p.groupId;
-          var _impGSg = (ig || []).find(function (x) {
-            return x && x.id === p.groupId;
-          });
-          if (
-            _impGSg &&
-            Array.isArray(_impGSg.subGroups) &&
-            _impGSg.subGroups.length > 0
-          ) {
-            var _mappedSg = subSgidMap[_subSgKey(p.groupId, p.subGroupId)];
-            if (_mappedSg) existingBySource.subGroupId = _mappedSg;
-          }
-        }
-        if (sub.importTags && p.tags)
-          existingBySource.tags = p.tags.map(function (tid) {
-            return tagIdMap[tid] || tid;
-          });
+        existing._lastSubMeta = baseline;
+        if (fp === existingFp) existing._lastSubFingerprint = fp;
+        if (!Object.keys(changes).length) return;
+        applySubscriptionPrompt(existing, changes, fp);
         updated++;
         return;
       }
@@ -24532,6 +24564,7 @@ function renderReorderPrompts(v) {
         pinned: false,
         fingerprint: fp,
         _lastSubFingerprint: fp,
+        _lastSubMeta: baseline,
         usageCount: 0,
         lastUsedAt: null,
         history: [],
@@ -24546,12 +24579,7 @@ function renderReorderPrompts(v) {
       np.subGroupId = sub.importGroups
         ? subSgidMap[_subSgKey(p.groupId, p.subGroupId)] || null
         : null;
-      np.tags = sub.importTags
-        ? (p.tags || []).map(function (tid) {
-            return tagIdMap[tid] || tid;
-          })
-        : [];
-      if (!Array.isArray(np.tags)) np.tags = [];
+      np.tags = tags || [];
       data.prompts.push(np);
       existFingerprints.add(fp);
       added++;
@@ -24738,6 +24766,7 @@ function renderReorderPrompts(v) {
         if (found) _expIdToLocal[p.id] = found.id;
       });
       function _remapAssign(localGroup, srcAssign) {
+        if (sub.updateExisting === false && oldGroups.has(localGroup)) return;
         if (!localGroup || !srcAssign || typeof srcAssign !== "object") return;
         if (!localGroup.prefixAssignments) localGroup.prefixAssignments = {};
         Object.keys(srcAssign).forEach(function (oldPid) {
@@ -24751,14 +24780,14 @@ function renderReorderPrompts(v) {
           if (newPid) localGroup.prefixAssignments[newPid] = srcAssign[oldPid];
         });
       }
-      (ig || []).forEach(function (impG) {
+      if (sub.importGroups) ig.forEach(function (impG) {
         if (!impG || !impG.prefixAssignments) return;
         var localG = data.groups.find(function (g) {
           return g.name === impG.name;
         });
         _remapAssign(localG, impG.prefixAssignments);
       });
-      (Array.isArray(imported.charGroups) ? imported.charGroups : []).forEach(
+      if (sub.importCharGroups !== false && Array.isArray(imported.charGroups)) imported.charGroups.forEach(
         function (icg) {
           if (!icg || !icg.prefixAssignments) return;
           var localG = data.groups.find(function (g) {
@@ -24771,8 +24800,9 @@ function renderReorderPrompts(v) {
     dedupePromptTags();
     cleanOrphanSubGroupIds();
     _invalidateCharGroupCache();
-    saveData();
     return {
+      groupsUpdated: data.groups.filter(g => oldGroups.get(g) !== subscriptionGroupState(g)).length,
+      tagsUpdated: (data.settings.definedTags || []).filter(t => oldTags.get(t) !== (t.color || "")).length,
       added: added,
       updated: updated,
       skipped: skipped,
@@ -24781,6 +24811,63 @@ function renderReorderPrompts(v) {
       birthdayDateConflicts: birthdayDateConflicts,
       birthdayMessageConflicts: birthdayMessageConflicts,
     };
+  }
+
+  const subscriptionCountKeys = ["added", "updated", "groupsUpdated", "tagsUpdated", "birthdayUpdated"];
+
+  function subscriptionChangeCount(counts) {
+    return subscriptionCountKeys.reduce((sum, key) => sum + (Number(counts[key]) || 0), 0);
+  }
+
+  function subscriptionSummary(counts) {
+    const parts = [];
+    if (counts.added > 0) parts.push("新增 " + Number(counts.added) + " 篇");
+    if (counts.updated > 0) parts.push("更新 " + Number(counts.updated) + " 篇");
+    if (counts.groupsUpdated > 0) parts.push("分组 " + Number(counts.groupsUpdated) + " 个");
+    if (counts.tagsUpdated > 0) parts.push("标签 " + Number(counts.tagsUpdated) + " 个");
+    if (counts.birthdayUpdated > 0) parts.push("生日数据 " + Number(counts.birthdayUpdated) + " 项");
+    if (counts.skipped > 0) parts.push("跳过 " + Number(counts.skipped) + " 篇");
+    const conflicts = (counts.conflicts?.length || 0) + (counts.birthdayDateConflicts?.length || 0) +
+      (counts.birthdayMessageConflicts?.length || 0);
+    if (conflicts) parts.push("待处理冲突 " + conflicts + " 项");
+    return parts;
+  }
+
+  function syncSubscription(sub, imported, hash, initial = false) {
+    // Compute the hash before matching character keys to this device.
+    const result = mergeSubscriptionData(sub, imported);
+    sub.lastHash = hash;
+    sub.lastChecked = Date.now();
+    if (!Array.isArray(sub.updateLog)) sub.updateLog = [];
+    const log = { skipped: result.skipped };
+    for (const key of subscriptionCountKeys) log[key] = result[key];
+    // Both conflict dialogs can finish after other subscriptions have been checked.
+    // Keep a reference to this check's own row, creating it only on the first change.
+    function record(count) {
+      if (!count) return;
+      if (log.time === undefined) {
+        log.time = Date.now();
+        sub.updateLog.push(log);
+        if (sub.updateLog.length > 20) sub.updateLog.splice(0, sub.updateLog.length - 20);
+      }
+      if (!initial) data.settings.subUpdatesPending = (data.settings.subUpdatesPending || 0) + count;
+    }
+    record(subscriptionChangeCount(log));
+    function applied(key) {
+      log[key]++;
+      record(1);
+    }
+    for (const conflict of [...result.conflicts, ...result.birthdayDateConflicts, ...result.birthdayMessageConflicts]) {
+      conflict.onApplied = applied;
+    }
+    return result;
+  }
+
+  function showSubscriptionConflicts(result) {
+    if (result.conflicts.length) showSubConflictDialog(result.conflicts);
+    if (result.birthdayDateConflicts.length || result.birthdayMessageConflicts.length) {
+      showBirthdayConflictDialog(result.birthdayDateConflicts, result.birthdayMessageConflicts);
+    }
   }
 
   async function checkSubscription(subId, quiet) {
@@ -24819,52 +24906,11 @@ function renderReorderPrompts(v) {
         if (!quiet) toast("info", sub.name + ": 没有新更新");
         return { added: 0, updated: 0, skipped: 0 };
       }
-      var result = mergeSubscriptionData(sub, imported);
-      sub.lastChecked = Date.now();
-      sub.lastHash = newHash;
-      if (!Array.isArray(sub.updateLog)) sub.updateLog = [];
-      sub.updateLog.push({
-        time: Date.now(),
-        added: result.added,
-        updated: result.updated,
-        skipped: result.skipped,
-        birthdayUpdated: result.birthdayUpdated,
-      });
-      if (sub.updateLog.length > 20) sub.updateLog.shift();
-      if (result.added > 0 || result.updated > 0 || result.birthdayUpdated > 0) {
-        data.settings.subUpdatesPending =
-          (data.settings.subUpdatesPending || 0) +
-          result.added +
-          result.updated + result.birthdayUpdated;
-      }
+      const result = syncSubscription(sub, imported, newHash);
       saveData();
       if (!quiet) {
-        var parts = [];
-        if (result.added > 0) parts.push("新增 " + result.added + " 条");
-        if (result.updated > 0) parts.push("更新 " + result.updated + " 条");
-        if (result.skipped > 0) parts.push("跳过 " + result.skipped + " 条");
-        if (result.birthdayUpdated > 0)
-          parts.push("生日数据 " + result.birthdayUpdated + " 项");
-        if (result.conflicts && result.conflicts.length > 0)
-          parts.push("冲突 " + result.conflicts.length + " 条");
-        toast(
-          "success",
-          sub.name + ": " + (parts.length > 0 ? parts.join("，") : "无变化"),
-        );
-      }
-      if (result.conflicts && result.conflicts.length > 0) {
-        showSubConflictDialog(result.conflicts);
-      }
-      if (
-        (result.birthdayDateConflicts &&
-          result.birthdayDateConflicts.length > 0) ||
-        (result.birthdayMessageConflicts &&
-          result.birthdayMessageConflicts.length > 0)
-      ) {
-        showBirthdayConflictDialog(
-          result.birthdayDateConflicts || [],
-          result.birthdayMessageConflicts || [],
-        );
+        toast("success", sub.name + "：" + (subscriptionSummary(result).join("，") || "无变化"));
+        showSubscriptionConflicts(result);
       }
       return result;
     } catch (e) {
@@ -24881,40 +24927,28 @@ function renderReorderPrompts(v) {
     }
     if (!silent)
       toast("info", "正在检查" + data.subscriptions.length + " 个订阅...");
-    var totalAdded = 0,
-      totalUpdated = 0,
-      totalSkipped = 0,
-      totalBirthdayUpdated = 0,
-      errors = 0;
-    var allConflicts = [];
-    for (var i = 0; i < data.subscriptions.length; i++) {
-      var result = await checkSubscription(data.subscriptions[i].id, true);
-      if (result) {
-        totalAdded += result.added;
-        totalUpdated += result.updated;
-        totalSkipped += result.skipped;
-        totalBirthdayUpdated += result.birthdayUpdated || 0;
-        if (result.conflicts && result.conflicts.length > 0) {
-          allConflicts = allConflicts.concat(result.conflicts);
-        }
-      } else errors++;
+    const total = { conflicts: [], birthdayDateConflicts: [], birthdayMessageConflicts: [] };
+    const keys = [...subscriptionCountKeys, "skipped"];
+    for (const key of keys) total[key] = 0;
+    let errors = 0;
+    for (const sub of data.subscriptions) {
+      const result = await checkSubscription(sub.id, true);
+      if (!result) {
+        errors++;
+        continue;
+      }
+      for (const key of keys) total[key] += result[key] || 0;
+      for (const key of ["conflicts", "birthdayDateConflicts", "birthdayMessageConflicts"]) {
+        if (result[key]) total[key].push(...result[key]);
+      }
     }
-    var parts = [];
-    if (totalAdded > 0) parts.push("新增 " + totalAdded + " 条");
-    if (totalUpdated > 0) parts.push("更新 " + totalUpdated + " 条");
-    if (totalBirthdayUpdated > 0)
-      parts.push("生日数据 " + totalBirthdayUpdated + " 项");
-    if (errors > 0) parts.push(errors + " 个失败");
-    if (parts.length === 0) parts.push("全部已是最新");
-    if (!silent || totalAdded > 0 || totalUpdated > 0 || totalBirthdayUpdated > 0 || errors > 0) {
-      toast(
-        errors > 0 ? "warning" : "success",
-        (silent ? "订阅自动检查: " : "检查完毕: ") + parts.join("，"),
-      );
+    const parts = subscriptionSummary(total);
+    if (errors) parts.push(errors + " 个失败");
+    if (!silent || subscriptionChangeCount(total) || errors) {
+      toast(errors ? "warning" : "success",
+        (silent ? "订阅自动检查：" : "检查完毕：") + (parts.join("，") || "全部已是最新"));
     }
-    if (allConflicts.length > 0) {
-      showSubConflictDialog(allConflicts);
-    }
+    showSubscriptionConflicts(total);
     if (currentView().name === "subscriptions") renderView();
   }
 
@@ -24925,7 +24959,7 @@ function renderReorderPrompts(v) {
       '<i class="fa-solid fa-triangle-exclamation" style="color:#f0a040;margin-right:4px;"></i>' +
       "检测到 <strong>" +
       conflicts.length +
-      "</strong> 条剧场你修改过本地版本，作者也有更新。请逐条选择处理方式：</div>";
+      "</strong> 篇剧场的本地版本与订阅版本有差异，请逐条选择处理方式。</div>";
     html +=
       '<div style="display:flex;gap:6px;margin-bottom:10px;">' +
       '<button class="ms-tbtn" id="ms-cf-all-keep" style="font-size:11px;padding:4px 10px;flex:1;">全部保留我的</button>' +
@@ -24934,8 +24968,24 @@ function renderReorderPrompts(v) {
       "</div>";
     html += '<div style="max-height:50vh;overflow-y:auto;">';
     conflicts.forEach(function (c, i) {
-      var localPreview = esc(truncate(c.existing.content || "", 80));
-      var remotePreview = esc(truncate(c.incoming.content || "", 80));
+      function preview(prompt) {
+        const lines = [];
+        if (c.changes.title !== undefined) lines.push(esc(prompt.title || ""));
+        if (c.changes.content !== undefined) lines.push(esc(truncate(prompt.content || "", 80)));
+        const names = { author: "作者", series: "系列", description: "简介", groupId: "分组", subGroupId: "文件夹", tags: "标签" };
+        const group = data.groups.find(g => g.id === prompt.groupId);
+        for (const key of Object.keys(names)) {
+          if (!(key in c.changes)) continue;
+          let value = prompt[key];
+          if (key === "groupId") value = group?.name;
+          if (key === "subGroupId") value = group?.subGroups?.find(s => s.id === value)?.name;
+          if (key === "tags") value = (value || []).map(id => data.settings.definedTags.find(t => t.id === id)?.name || id).join("、");
+          lines.push(names[key] + " · " + esc(truncate(value || "无", 80)));
+        }
+        return lines.join("<br>");
+      }
+      var localPreview = preview(c.existing);
+      var remotePreview = preview({ ...c.existing, ...c.changes });
       html +=
         '<div style="padding:10px 12px;margin-bottom:8px;border:1px solid var(--SmartThemeBorderColor,#444);border-radius:6px;background:rgba(255,255,255,0.02);">' +
         '<div style="font-weight:600;font-size:13px;margin-bottom:6px;color:var(--SmartThemeBodyColor,#ddd);">' +
@@ -25117,6 +25167,7 @@ function renderReorderPrompts(v) {
                 if (data.settings.ownBirthdays) {
                   delete data.settings.ownBirthdays[c.charKey];
                 }
+                c.onApplied?.("birthdayUpdated");
                 changed++;
               }
             });
@@ -25136,12 +25187,14 @@ function renderReorderPrompts(v) {
                   isOwn: false,
                 });
                 data.settings.charBirthdayMessages[c.charKey] = bdMsg;
+                c.onApplied?.("birthdayUpdated");
                 changed++;
               }
             });
             if (changed > 0) {
               saveData();
               toast("success", "已应用 " + changed + " 项变更");
+              if (panelVisible && ["subscriptions", "subscription-detail"].includes(currentView().name)) renderView();
             } else {
               toast("info", "全部保留了你自己的版本");
             }
@@ -25169,27 +25222,13 @@ function renderReorderPrompts(v) {
       var existing = c.existing;
       var incoming = c.incoming;
       var fp = c.newFingerprint;
+      existing._lastSubMeta = c.baseline;
       if (r.action === "keep") {
         existing._lastSubFingerprint = fp;
         keepCnt++;
       } else if (r.action === "apply") {
-        existing.title = incoming.title || existing.title;
-        existing.content =
-          incoming.content !== undefined ? incoming.content : existing.content;
-        existing.author = incoming.author || existing.author;
-        existing.series =
-          incoming.series !== undefined ? incoming.series : existing.series;
-        existing.fingerprint = fp;
-        existing._lastSubFingerprint = fp;
-        existing.updatedAt = Date.now();
-        if (incoming.groupId && c.gidMap[incoming.groupId]) {
-          existing.groupId = c.gidMap[incoming.groupId];
-        }
-        if (incoming.tags && Array.isArray(incoming.tags)) {
-          existing.tags = incoming.tags.map(function (tid) {
-            return c.tagIdMap[tid] || tid;
-          });
-        }
+        applySubscriptionPrompt(existing, c.changes, fp);
+        c.onApplied("updated");
         applyCnt++;
       } else if (r.action === "copy") {
         var newPrompt = Object.assign({}, incoming, {
@@ -25206,20 +25245,13 @@ function renderReorderPrompts(v) {
           usageByCharacter: {},
           title: (incoming.title || existing.title) + " (作者新版)",
         });
-        if (incoming.groupId && c.gidMap[incoming.groupId]) {
-          newPrompt.groupId = c.gidMap[incoming.groupId];
-        } else {
-          newPrompt.groupId = existing.groupId;
-        }
-        if (incoming.tags && Array.isArray(incoming.tags)) {
-          newPrompt.tags = incoming.tags.map(function (tid) {
-            return c.tagIdMap[tid] || tid;
-          });
-        } else {
-          newPrompt.tags = [];
-        }
+        newPrompt.groupId = c.groupId;
+        newPrompt.subGroupId = c.subGroupId;
+        newPrompt.tags = c.tags;
+        newPrompt.fingerprint = contentFingerprint(newPrompt);
         existing._lastSubFingerprint = fp;
         data.prompts.push(newPrompt);
+        c.onApplied("added");
         copyCnt++;
       }
     });
@@ -27798,25 +27830,12 @@ function renderSubscriptions() {
       '<div class="ms-empty"><i class="fa-solid fa-rss"></i>还没有订阅<br><span style="font-size:11px;opacity:0.6;margin-top:6px;display:block;">粘贴作者分享的 JSON 链接<br>即可一键同步更新</span></div>';
   } else {
     data.subscriptions.forEach(function (sub) {
-      var lastCheck = sub.lastChecked
-        ? formatDate(sub.lastChecked)
-        : "从未检查";
-      var lastLog =
-        sub.updateLog && sub.updateLog.length > 0
-          ? sub.updateLog[sub.updateLog.length - 1]
-          : null;
-      var statusH = "";
-      if (lastLog) {
-        var ps = [];
-        if (lastLog.added > 0) ps.push("+" + lastLog.added);
-        if (lastLog.updated > 0) ps.push("↑" + lastLog.updated);
-        if (lastLog.birthdayUpdated > 0) ps.push("生日 " + Number(lastLog.birthdayUpdated) + " 项");
-        if (ps.length > 0)
-          statusH =
-            '<span style="color:var(--ms-accent);font-size:10px;">' +
-            ps.join(" ") +
-            "</span>";
-      }
+      const lastCheck = sub.lastChecked ? "上次检查 " + formatDate(sub.lastChecked) : "从未检查";
+      const lastLog = (sub.updateLog || []).slice().reverse().find(log => subscriptionChangeCount(log) > 0);
+      const statusH = lastLog
+        ? '<div class="ms-nav-note" style="display:block;">上次更新 ' + formatDate(lastLog.time) +
+          ' · <span style="color:var(--ms-accent);">' + subscriptionSummary(lastLog).join(" · ") + "</span></div>"
+        : "";
       html +=
         '<div class="ms-nav-item" data-sub-id="' +
         sub.id +
@@ -27827,8 +27846,7 @@ function renderSubscriptions() {
         "</div>" +
         '<div class="ms-nav-note">' +
         lastCheck +
-        (statusH ? " · " + statusH : "") +
-        "</div></div>" +
+        "</div>" + statusH + "</div>" +
         '<i class="ms-nav-chevron fa-solid fa-angle-right"></i></div>';
     });
   }
@@ -27974,32 +27992,12 @@ function renderSubscriptionAdd() {
         addedAt: Date.now(),
         updateLog: [],
       };
-      // Hash the source before character keys are matched to this device.
-      sub.lastHash = computeSubscriptionHash(imported);
+      const result = syncSubscription(sub, imported, computeSubscriptionHash(imported), true);
       data.subscriptions.push(sub);
-      var result = mergeSubscriptionData(sub, imported);
-      sub.lastChecked = Date.now();
-      sub.updateLog.push({
-        time: Date.now(),
-        added: result.added,
-        updated: result.updated,
-        skipped: result.skipped,
-        birthdayUpdated: result.birthdayUpdated,
-      });
       saveData();
-      var parts = [];
-      if (result.added > 0) parts.push("新增 " + result.added + " 条");
-      if (result.updated > 0) parts.push("更新 " + result.updated + " 条");
-      if (result.skipped > 0) parts.push("跳过 " + result.skipped + " 条");
-      if (result.birthdayUpdated > 0) parts.push("生日数据 " + result.birthdayUpdated + " 项");
-      toast(
-        "success",
-        "订阅成功！" + (parts.length > 0 ? parts.join("，") : "数据已是最新"),
-      );
+      toast("success", "订阅成功！" + (subscriptionSummary(result).join("，") || "数据已是最新"));
       navigateBack();
-      if (result.birthdayDateConflicts.length || result.birthdayMessageConflicts.length) {
-        showBirthdayConflictDialog(result.birthdayDateConflicts, result.birthdayMessageConflicts);
-      }
+      showSubscriptionConflicts(result);
     } catch (e) {
       if (isShutdownFetchError(e)) return;
       toast("error", "验证失败: " + e.message);
@@ -28029,22 +28027,7 @@ function renderSubscriptionDetail(v) {
   } else {
     var revLogs = [].concat(logs).reverse();
     revLogs.forEach(function (log) {
-      var ps = [];
-      if (log.added > 0)
-        ps.push('<span style="color:#7dce7d;">+' + log.added + " 新增</span>");
-      if (log.updated > 0)
-        ps.push(
-          '<span style="color:var(--ms-accent);">↑' +
-            log.updated +
-            " 更新</span>",
-        );
-      if (log.birthdayUpdated > 0) ps.push('生日数据 ' + Number(log.birthdayUpdated) + ' 项');
-      if (log.skipped > 0)
-        ps.push(
-          '<span style="color:var(--SmartThemeQuoteColor,#888);">' +
-            log.skipped +
-            " 跳过</span>",
-        );
+      const ps = subscriptionSummary(log);
       logH +=
         '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,0.04);font-size:12px;">' +
         '<span style="color:var(--SmartThemeQuoteColor,#666);font-size:11px;flex-shrink:0;">' +
@@ -28161,12 +28144,15 @@ function renderSubscriptionDetail(v) {
     }
 
     sub.name = newName;
-    if (newUrl !== sub.url) sub.lastHash = "";
-    sub.url = newUrl;
-    sub.importGroups = $p.find("#ms-sub-d-groups").is(":checked");
-    sub.importTags = $p.find("#ms-sub-d-tags").is(":checked");
-    sub.importCharGroups = $p.find("#ms-sub-d-cgroups").is(":checked");
-    sub.updateExisting = $p.find("#ms-sub-d-update").is(":checked");
+    const options = {
+      url: newUrl,
+      importGroups: $p.find("#ms-sub-d-groups").is(":checked"),
+      importTags: $p.find("#ms-sub-d-tags").is(":checked"),
+      importCharGroups: $p.find("#ms-sub-d-cgroups").is(":checked"),
+      updateExisting: $p.find("#ms-sub-d-update").is(":checked"),
+    };
+    if (Object.keys(options).some(key => sub[key] !== options[key])) sub.lastHash = "";
+    Object.assign(sub, options);
     sub.targetGroupId = !sub.importGroups
       ? $p.find("#ms-sub-d-target").val() || null
       : null;

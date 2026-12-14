@@ -2560,25 +2560,12 @@ function renderSubscriptions() {
       '<div class="ms-empty"><i class="fa-solid fa-rss"></i>还没有订阅<br><span style="font-size:11px;opacity:0.6;margin-top:6px;display:block;">粘贴作者分享的 JSON 链接<br>即可一键同步更新</span></div>';
   } else {
     data.subscriptions.forEach(function (sub) {
-      var lastCheck = sub.lastChecked
-        ? formatDate(sub.lastChecked)
-        : "从未检查";
-      var lastLog =
-        sub.updateLog && sub.updateLog.length > 0
-          ? sub.updateLog[sub.updateLog.length - 1]
-          : null;
-      var statusH = "";
-      if (lastLog) {
-        var ps = [];
-        if (lastLog.added > 0) ps.push("+" + lastLog.added);
-        if (lastLog.updated > 0) ps.push("↑" + lastLog.updated);
-        if (lastLog.birthdayUpdated > 0) ps.push("生日 " + Number(lastLog.birthdayUpdated) + " 项");
-        if (ps.length > 0)
-          statusH =
-            '<span style="color:var(--ms-accent);font-size:10px;">' +
-            ps.join(" ") +
-            "</span>";
-      }
+      const lastCheck = sub.lastChecked ? "上次检查 " + formatDate(sub.lastChecked) : "从未检查";
+      const lastLog = (sub.updateLog || []).slice().reverse().find(log => subscriptionChangeCount(log) > 0);
+      const statusH = lastLog
+        ? '<div class="ms-nav-note" style="display:block;">上次更新 ' + formatDate(lastLog.time) +
+          ' · <span style="color:var(--ms-accent);">' + subscriptionSummary(lastLog).join(" · ") + "</span></div>"
+        : "";
       html +=
         '<div class="ms-nav-item" data-sub-id="' +
         sub.id +
@@ -2589,8 +2576,7 @@ function renderSubscriptions() {
         "</div>" +
         '<div class="ms-nav-note">' +
         lastCheck +
-        (statusH ? " · " + statusH : "") +
-        "</div></div>" +
+        "</div>" + statusH + "</div>" +
         '<i class="ms-nav-chevron fa-solid fa-angle-right"></i></div>';
     });
   }
@@ -2736,32 +2722,12 @@ function renderSubscriptionAdd() {
         addedAt: Date.now(),
         updateLog: [],
       };
-      // Hash the source before character keys are matched to this device.
-      sub.lastHash = computeSubscriptionHash(imported);
+      const result = syncSubscription(sub, imported, computeSubscriptionHash(imported), true);
       data.subscriptions.push(sub);
-      var result = mergeSubscriptionData(sub, imported);
-      sub.lastChecked = Date.now();
-      sub.updateLog.push({
-        time: Date.now(),
-        added: result.added,
-        updated: result.updated,
-        skipped: result.skipped,
-        birthdayUpdated: result.birthdayUpdated,
-      });
       saveData();
-      var parts = [];
-      if (result.added > 0) parts.push("新增 " + result.added + " 条");
-      if (result.updated > 0) parts.push("更新 " + result.updated + " 条");
-      if (result.skipped > 0) parts.push("跳过 " + result.skipped + " 条");
-      if (result.birthdayUpdated > 0) parts.push("生日数据 " + result.birthdayUpdated + " 项");
-      toast(
-        "success",
-        "订阅成功！" + (parts.length > 0 ? parts.join("，") : "数据已是最新"),
-      );
+      toast("success", "订阅成功！" + (subscriptionSummary(result).join("，") || "数据已是最新"));
       navigateBack();
-      if (result.birthdayDateConflicts.length || result.birthdayMessageConflicts.length) {
-        showBirthdayConflictDialog(result.birthdayDateConflicts, result.birthdayMessageConflicts);
-      }
+      showSubscriptionConflicts(result);
     } catch (e) {
       if (isShutdownFetchError(e)) return;
       toast("error", "验证失败: " + e.message);
@@ -2791,22 +2757,7 @@ function renderSubscriptionDetail(v) {
   } else {
     var revLogs = [].concat(logs).reverse();
     revLogs.forEach(function (log) {
-      var ps = [];
-      if (log.added > 0)
-        ps.push('<span style="color:#7dce7d;">+' + log.added + " 新增</span>");
-      if (log.updated > 0)
-        ps.push(
-          '<span style="color:var(--ms-accent);">↑' +
-            log.updated +
-            " 更新</span>",
-        );
-      if (log.birthdayUpdated > 0) ps.push('生日数据 ' + Number(log.birthdayUpdated) + ' 项');
-      if (log.skipped > 0)
-        ps.push(
-          '<span style="color:var(--SmartThemeQuoteColor,#888);">' +
-            log.skipped +
-            " 跳过</span>",
-        );
+      const ps = subscriptionSummary(log);
       logH +=
         '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,0.04);font-size:12px;">' +
         '<span style="color:var(--SmartThemeQuoteColor,#666);font-size:11px;flex-shrink:0;">' +
@@ -2923,12 +2874,15 @@ function renderSubscriptionDetail(v) {
     }
 
     sub.name = newName;
-    if (newUrl !== sub.url) sub.lastHash = "";
-    sub.url = newUrl;
-    sub.importGroups = $p.find("#ms-sub-d-groups").is(":checked");
-    sub.importTags = $p.find("#ms-sub-d-tags").is(":checked");
-    sub.importCharGroups = $p.find("#ms-sub-d-cgroups").is(":checked");
-    sub.updateExisting = $p.find("#ms-sub-d-update").is(":checked");
+    const options = {
+      url: newUrl,
+      importGroups: $p.find("#ms-sub-d-groups").is(":checked"),
+      importTags: $p.find("#ms-sub-d-tags").is(":checked"),
+      importCharGroups: $p.find("#ms-sub-d-cgroups").is(":checked"),
+      updateExisting: $p.find("#ms-sub-d-update").is(":checked"),
+    };
+    if (Object.keys(options).some(key => sub[key] !== options[key])) sub.lastHash = "";
+    Object.assign(sub, options);
     sub.targetGroupId = !sub.importGroups
       ? $p.find("#ms-sub-d-target").val() || null
       : null;

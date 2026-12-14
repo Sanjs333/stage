@@ -34,6 +34,10 @@ function getCSS() {
 .ms-toolbar{display:flex;align-items:center;gap:6px;padding:8px 12px;border-bottom:none;flex-shrink:0;flex-wrap:wrap;}
 .ms-search{appearance:none!important;-webkit-appearance:none!important;flex:1;min-width:100px;padding:6px 10px;background-color:var(--ms-themed-input-bg,var(--SmartThemeBlurTintColor,#222))!important;background-image:none!important;border:var(--ms-themed-input-border,1px solid var(--SmartThemeBorderColor,#444))!important;border-radius:var(--ms-themed-input-radius,8px)!important;box-shadow:var(--ms-themed-input-shadow,none)!important;color:var(--ms-themed-input-color,var(--SmartThemeBodyColor,#ccc))!important;font-size:13px;font-family:inherit;outline:none;}
 .ms-search:focus{border-color:var(--SmartThemeQuoteColor,#666);}
+#ms-gedit-char-search{box-sizing:border-box;flex:none;width:100%;min-width:0;margin:0;}
+#ms-gedit-charlist-scroll{flex:none;height:220px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;}
+#ms-gedit-charlist-scroll .ms-check-item{box-sizing:border-box;min-height:36px;padding:4px 0;overflow-wrap:anywhere;}
+@media(max-width:500px),(pointer:coarse){#ms-gedit-charlist-scroll .ms-check-item{min-height:44px;}}
 .ms-toolbar-actions{display:flex;gap:4px;margin-left:auto;flex-shrink:0;}
 .ms-tbtn{padding:5px 10px;border:1px solid var(--SmartThemeBorderColor,#444);background:transparent;color:var(--SmartThemeBodyColor,#aaa);border-radius:8px;cursor:pointer;font-size:12px;font-family:inherit;white-space:nowrap;transition:background 0.15s,color 0.15s;box-sizing:border-box;}
 .ms-tbtn:hover{background:rgba(255,255,255,0.06);}
